@@ -204,12 +204,18 @@ gets a shell in the same folder; the guards matter for the `read-only` and
 `workspace` turns, whose agent may write `.git` but not run it, and for the
 read after such a turn.
 
-**Limits.** The user's global config is not read, so neither are its
-`core.excludesFile` and its Git LFS filter: a file only a global ignore list
+**Limits.** The user's global config is not read, so neither are a
+`core.excludesFile` it names nor its Git LFS filter: a file only that list
 hides shows as untracked, and an LFS file whose stat changed shows as
-changed. A `.git` swapped between the checks and Git's own reads is not
-caught. A turn's prompt record is written after the first read, so for up to
-7 s a second turn in the same folder is not yet refused.
+changed. Git's default ignore file, `~/.config/git/ignore` (or under
+`$XDG_CONFIG_HOME`), is still read. `--ignore-submodules=all` leaves a
+nested repository's changed commit out of `changed`. A path is kept whole, so
+a record holds at most 100 entries of at most 8 KiB in each list (an entry
+longer than that fails the read): about 1.6 MB at worst, against a few
+kilobytes for an ordinary project. A `.git` swapped between the checks and
+Git's own reads is not caught. A turn's prompt record is written after the
+first read, so for up to 7 s a second turn in the same folder is not yet
+refused.
 
 ## Using a different CLI build
 

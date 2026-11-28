@@ -42,8 +42,22 @@ FIXED = ["-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false", "-c", "c
 def fixture_env() -> dict:
     """For the Git that builds fixtures: no GIT_* variable, no user or system config, a throwaway HOME."""
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
-    env.update(HOME=str(HOME), USERPROFILE=str(HOME), GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(HOME / "empty.gitconfig"))
+    env.update(HOME=str(HOME), USERPROFILE=str(HOME), XDG_CONFIG_HOME=str(HOME / ".config"))
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(HOME / "empty.gitconfig"))
     return env
+
+
+_home = mock.patch.dict(os.environ, {"HOME": str(HOME), "USERPROFILE": str(HOME), "XDG_CONFIG_HOME": str(HOME / ".config")})
+
+
+def setUpModule():
+    # The read keeps HOME, so Git's default ignore file (~/.config/git/ignore) is the throwaway one.
+    _home.start()
+
+
+def tearDownModule():
+    _home.stop()
+    shutil.rmtree(TEMP, ignore_errors=True)
 
 
 GIT = shutil.which("git")
@@ -280,6 +294,19 @@ class WhichGitTest(unittest.TestCase):
         # A link elsewhere whose real path lies in the folder is skipped too.
         self.assertIsNone(find_git({"PATH": "/usr/local/bin"}, ("/work/P",), "linux", exists, lambda p: "/work/P/bin/git"))
 
+    @unittest.skipIf(os.name == "nt", "a planted git.exe is not made here")
+    def test_a_git_inside_the_folder_is_never_run(self):
+        d = folder()
+        (d / ".git").mkdir()
+        (d / "bin").mkdir()
+        script, marker = planted("planted-git")
+        shutil.copy(script, d / "bin" / "git")
+        env = {**os.environ, "PATH": str(d / "bin")}
+        # The control: without `outside`, the lookup takes the planted git.
+        self.assertEqual(find_git(git_env(env)), str(d / "bin" / "git"))
+        self.assertEqual(read_git(str(d), env=env), {"reason": "git-not-found"})
+        self.assertFalse(marker.exists())
+
     def test_windows_takes_only_git_exe_or_com(self):
         exists = {r"C:\Git\cmd\git.cmd", r"C:\Git\bin\git.exe"}.__contains__
         env = {"Path": r'C:\Git\cmd;"C:\Git\bin"'}
@@ -302,6 +329,11 @@ class WhichGitTest(unittest.TestCase):
 
 @needs_git
 class HostileTest(unittest.TestCase):
+    def fired(self, marker: Path, what: str) -> None:
+        """A control that cannot fire here shows nothing about the guard, so the test skips."""
+        if not marker.exists():
+            self.skipTest(f"the control did not {what} on {sys.platform} with Git {VERSION}")
+
     def assertNoMarker(self, marker: Path, state: dict, reason=None):
         self.assertFalse(marker.exists(), "the guarded read ran the planted program")
         if reason:
@@ -323,14 +355,14 @@ class HostileTest(unittest.TestCase):
         self.assertFalse(marker.exists())
         stale(d / "a.txt", 946684900)
         control(without(guarded(d), "--no-optional-locks", hooks), d)  # the control
-        self.assertTrue(marker.exists(), "the control did not run the hook")
+        self.fired(marker, "run the hook")
 
     def test_fsmonitor(self):
         d = repo()
         script, marker = planted("fsmonitor")
         git(d, "config", "core.fsmonitor", str(script))
         control(without(guarded(d), ("-c", "core.fsmonitor=false")), d)
-        self.assertTrue(marker.exists(), "the control did not run the fsmonitor hook")
+        self.fired(marker, "run the fsmonitor hook")
         marker.unlink()
         self.assertNoMarker(marker, read_git(str(d)))
 
@@ -350,7 +382,7 @@ class HostileTest(unittest.TestCase):
                 stale(d / "sub" / "b.txt")
                 self.assertNoMarker(marker, read_git(str(d)))
                 control(without(guarded(d), f"--attr-source={git_state.EMPTY_TREE['sha1']}"), d)
-                self.assertTrue(marker.exists(), "the control did not run the filter")
+                self.fired(marker, "run the filter")
 
     def test_info_attributes_filter_is_refused(self):
         d = repo()
@@ -361,7 +393,7 @@ class HostileTest(unittest.TestCase):
         stale(d / "a.txt")
         self.assertNoMarker(marker, read_git(str(d), log=lambda line: None), "refused")
         control(guarded(d), d)  # the control is the guarded status itself: --attr-source does not cover this file
-        self.assertTrue(marker.exists(), "the control did not run the filter")
+        self.fired(marker, "run the filter")
 
     def test_include_if_config(self):
         d = repo()
@@ -370,7 +402,7 @@ class HostileTest(unittest.TestCase):
         extra.write_text(f'[core]\n\tfsmonitor = "{script.as_posix()}"\n', encoding="utf-8")
         git(d, "config", "includeIf.onbranch:main.path", str(extra))
         control(without(guarded(d), ("-c", "core.fsmonitor=false")), d)
-        self.assertTrue(marker.exists(), "the control did not read the included config")
+        self.fired(marker, "read the included config")
         marker.unlink()
         self.assertNoMarker(marker, read_git(str(d)))
 
@@ -388,7 +420,32 @@ class HostileTest(unittest.TestCase):
         stale(inner / "i.txt")
         self.assertNoMarker(marker, read_git(str(outer)))
         control(without(guarded(outer), "--ignore-submodules=all"), outer)
-        self.assertTrue(marker.exists(), "the control did not start a git in the nested repository")
+        self.fired(marker, "start a git in the nested repository")
+
+    def test_git_variables_are_dropped(self):
+        d = repo()
+        other = repo({"b.txt": "b\n"})
+        index = str(other / ".git" / "index")  # --git-dir does not override GIT_INDEX_FILE
+        out = subprocess.run(guarded(d), cwd=d, env={**git_env(), "GIT_INDEX_FILE": index}, capture_output=True).stdout
+        if b"b.txt" not in out:
+            self.skipTest(f"the control did not read another index on {sys.platform} with Git {VERSION}")
+        state = read_git(str(d), env={**os.environ, "GIT_INDEX_FILE": index})
+        self.assertEqual(state, clean_state(head=head(d), branch="main"))
+
+    def test_global_config_is_not_read(self):
+        home = folder()
+        hide = home / "hide-txt"
+        hide.write_text("*.txt\n", encoding="utf-8")
+        (home / ".gitconfig").write_text(f'[core]\n\texcludesFile = "{hide.as_posix()}"\n', encoding="utf-8")
+        d = repo()
+        (d / "u.txt").write_text("u\n", encoding="utf-8")
+        env = {**os.environ, "HOME": str(home), "USERPROFILE": str(home)}
+        unguarded = git_env(env)
+        del unguarded["GIT_CONFIG_GLOBAL"]
+        out = subprocess.run(guarded(d), cwd=d, env=unguarded, capture_output=True).stdout
+        if b"u.txt" in out:
+            self.skipTest(f"the control did not read the global config on {sys.platform} with Git {VERSION}")
+        self.assertEqual(read_git(str(d), env=env)["untracked"], ["u.txt"])
 
     def _elsewhere(self):
         """A repository elsewhere whose config runs a program, for .git files and links to point at."""
@@ -403,7 +460,7 @@ class HostileTest(unittest.TestCase):
         (d / "a.txt").write_text("a\n", encoding="utf-8")
         (d / ".git").write_text(f"gitdir: {(target / '.git').as_posix()}\n", encoding="utf-8")
         control([FOUND, "status", "--porcelain=v2"], d)  # an unguarded read discovers through the file
-        self.assertTrue(marker.exists(), "the control did not follow the .git file")
+        self.fired(marker, "follow the .git file")
         marker.unlink()
         self.assertNoMarker(marker, read_git(str(d)), "git-file-or-link")
 
@@ -415,7 +472,7 @@ class HostileTest(unittest.TestCase):
         except (OSError, NotImplementedError) as exc:
             self.skipTest(f"this OS or account cannot make a link: {exc}")
         control([FOUND, "status", "--porcelain=v2"], d)
-        self.assertTrue(marker.exists(), "the control did not follow the .git link")
+        self.fired(marker, "follow the .git link")
         marker.unlink()
         self.assertNoMarker(marker, read_git(str(d)), "git-file-or-link")
 
@@ -428,7 +485,7 @@ class HostileTest(unittest.TestCase):
         (d / ".git" / "commondir").write_text(str(target / ".git") + "\n", encoding="utf-8")
         (d / "a.txt").write_text("a\n", encoding="utf-8")
         control(without(guarded(d), ("-c", "core.fsmonitor=false")), d)
-        self.assertTrue(marker.exists(), "the control did not read the other repository's config")
+        self.fired(marker, "read the other repository's config")
         marker.unlink()
         self.assertNoMarker(marker, read_git(str(d), log=lambda line: None), "refused")
 
@@ -525,10 +582,6 @@ class TurnTest(unittest.TestCase):
         done = SessionStore(self.store.root).load(session.id).last_done
         self.assertEqual(done["error"], "stopped by the user")
         self.assertIn("git", done)
-
-
-def tearDownModule():
-    shutil.rmtree(TEMP, ignore_errors=True)
 
 
 if __name__ == "__main__":

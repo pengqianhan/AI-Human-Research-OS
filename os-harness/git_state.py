@@ -32,7 +32,7 @@ from core import NO_WINDOW, kill_tree
 DEADLINE = 5.0  # seconds for the whole read, every command in it included
 KILL_GRACE = 1.0  # seconds to reap a Git killed at the deadline, and again for its pipes
 LIST_CAP = 100  # paths kept in `changed`, and in `untracked`; `counts` holds the true numbers
-TOKEN_CAP = 64 * 1024  # bytes in one status entry; a longer one fails the read
+TOKEN_CAP = 8 * 1024  # bytes in one status entry (a path is at most 4 KiB on Linux); a longer one fails the read
 SMALL_CAP = 4 * 1024  # bytes of output from --version, rev-parse, and symbolic-ref
 STDERR_CAP = 16 * 1024  # bytes of Git's stderr kept for the harness's log
 MIN_GIT = (2, 45)  # --no-lazy-fetch is 2.45 (the Code view's floor); --attr-source is 2.40
