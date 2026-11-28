@@ -255,6 +255,11 @@ class _Run:
             thread.join(timeout=KILL_GRACE / 2)
             if thread.is_alive():  # a pipe still held open: what was read is not the whole answer
                 self.timed_out = True
+        for stream in (self.proc.stdout, self.proc.stderr):
+            try:
+                stream.close()
+            except OSError:
+                pass
 
     def _kill(self) -> None:
         try:
