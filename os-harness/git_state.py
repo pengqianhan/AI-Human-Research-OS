@@ -251,6 +251,9 @@ class _Run:
                 self.code = self.proc.wait(timeout=KILL_GRACE)
             except subprocess.TimeoutExpired:
                 self.code = None
+        except BaseException:  # `stop` interrupts the worker mid-read: no Git is left running
+            self._kill()
+            raise
         for thread in (out, err):
             thread.join(timeout=KILL_GRACE / 2)
             if thread.is_alive():  # a pipe still held open: what was read is not the whole answer
