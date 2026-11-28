@@ -26,6 +26,7 @@ from pathlib import Path
 from adapter_claude import ClaudeAdapter
 from adapter_codex import CodexAdapter
 from core import MODES, NO_WINDOW, HarnessError, SessionStore, child_env, clip, event, kill_tree, pid_alive, run_turn
+from git_state import read_git
 
 ADAPTERS = {"claude": ClaudeAdapter, "codex": CodexAdapter}
 HERE = Path(__file__).resolve()
@@ -258,7 +259,7 @@ def cmd_stop(args) -> int:
         time.sleep(0.2)
     session = SessionStore().load(session.id)
     if session.open_prompt:  # killed before it could record the end of the turn
-        record = event("done", ok=False, error="stopped by the user", turn=session.turns)
+        record = event("done", ok=False, error="stopped by the user", turn=session.turns, git=read_git(session.cwd))
         session.append({**record, "time": time.strftime("%Y-%m-%dT%H:%M:%S")})
     print(f"session {session.id} stopped")
     return 0
