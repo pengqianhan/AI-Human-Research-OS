@@ -104,6 +104,31 @@ describe("chat routes", () => {
     assert.equal((await api(request("GET", "/session", undefined, "id=missing"))).status, 404);
   });
 
+  test("GET /session keeps each record's git, in the root agent's sessions and a project's", async () => {
+    const root = repo();
+    const ctx = context(root);
+    const start = { head: "c4d4a85b2e90d5e3c61f84a7d09b3e2c5f716a48", branch: "main", changed: [], untracked: ["notes.txt"], counts: { changed: 0, untracked: 1 }, truncated: false };
+    const end = { ...start, changed: ["a.txt"], counts: { changed: 1, untracked: 1 } };
+    for (const [id, cwd] of [["s-root", root], ["s-alpha", join(root, "projects-folder", "Alpha")]] as const) {
+      writeTrace(ctx.sessionsDir, id, { agent: "claude", cwd }, [
+        { type: "prompt", text: "x", pid: DEAD_PID, git: start },
+        { type: "started", model: "fake-claude", auth: "subscription" },
+        { type: "done", ok: true, git: end },
+        { type: "prompt", text: "y", pid: DEAD_PID, git: { reason: "no-repository" } },
+        { type: "done", ok: false, error: "stopped by the user", git: { reason: "no-repository" } },
+      ]);
+    }
+    const api = chatApi(ctx);
+    for (const id of ["s-root", "s-alpha"]) {
+      const body = (await api(request("GET", "/session", undefined, `id=${id}`))).body as { events: { type: string; git?: unknown }[] };
+      assert.deepEqual(
+        body.events.map((e) => e.git),
+        [start, undefined, end, { reason: "no-repository" }, { reason: "no-repository" }],
+        id,
+      );
+    }
+  });
+
   test("POST /send validates before running anything", async () => {
     const root = repo();
     const { run, calls } = fakeRunner();
