@@ -7,7 +7,7 @@ import { getPreferredAgent, setPreferredAgent } from "../lib/agentPref";
 import type { AgentId } from "../lib/agentPref";
 import { relativeTime, stripInlineMarkdown } from "../lib/format";
 import { desktop } from "../lib/desktop";
-import { shortHash, startLine, turnStart } from "../lib/turnGit";
+import { endLine, shortHash, startLine, turnStart } from "../lib/turnGit";
 import type { GitLine } from "../lib/turnGit";
 import { MESSAGE_MAX, messageWithReferences, previewAfter, previewed as previewedOf, referenceKey, referenceText, scrollNote, togglePreview } from "../plugins/select";
 import type { Reference } from "../plugins/select";
@@ -744,12 +744,21 @@ function EventRow({ ev, agentLabel, previous, startGit }: { ev: TraceEvent; agen
         </li>
       );
     }
-    case "done":
+    case "done": {
+      const end = endLine(startGit, ev.git);
+      const line = end !== null && <TurnGitLine line={end} which="end" />;
       return ev.ok ? (
-        <li className="pl-2 text-[11.5px] text-accent">done{typeof ev.duration_ms === "number" ? ` · ${(ev.duration_ms / 1000).toFixed(1)} s` : ""}</li>
+        <li className="pl-2 text-[11.5px] text-accent">
+          done{typeof ev.duration_ms === "number" ? ` · ${(ev.duration_ms / 1000).toFixed(1)} s` : ""}
+          {line}
+        </li>
       ) : (
-        <li className="pl-2 text-[12px] text-danger">failed: {ev.error}</li>
+        <li className="pl-2 text-[12px] text-danger">
+          failed: {ev.error}
+          {line}
+        </li>
       );
+    }
     default:
       return null;
   }

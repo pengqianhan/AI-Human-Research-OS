@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { lineText, shortHash, startLine, turnStart } from "./turnGit.ts";
+import { endLine, lineText, shortHash, startLine, turnStart } from "./turnGit.ts";
 
 /** Sample hashes, as in the design: c4d4a85 is the commit a turn starts on. */
 const H = "c4d4a85b2e90d5e3c61f84a7d09b3e2c5f716a48";
@@ -52,6 +52,57 @@ describe("startLine", () => {
     assert.equal((big.changed as string[]).length, 100);
     assert.equal(big.truncated, true);
     assert.equal(start(big), "on c4d4a85 · 250 changed, 1,234 new");
+  });
+});
+
+/** The commit an agent makes during a turn. */
+const N = "9f1e2b0c7b04f8e92d6a5c3b1e07f49d82c6a15a";
+const end = (from: unknown, to: unknown) => {
+  const line = endLine(from, to);
+  return line === null ? null : lineText(line);
+};
+
+describe("endLine", () => {
+  test("the design's forms", () => {
+    assert.equal(end(state(H, 0, 0), state(H, 3, 0)), "ended on c4d4a85 · 3 changed, not committed");
+    assert.equal(end(state(H, 3, 1), state(H, 7, 1)), "ended on c4d4a85 · 7 changed, 1 new, not committed");
+    assert.equal(end(state(H, 0, 0), state(N, 0, 0)), "ended on 9f1e2b0 (new commit)");
+  });
+
+  test("a turn with no commit, no repository, or no Git repeats its start words", () => {
+    for (const git of [state(null, 0, 0), state(null, 4, 2), { reason: "no-repository" }, { reason: "git-not-found" }]) {
+      assert.equal(end(git, git), start(git), JSON.stringify(git));
+    }
+    assert.equal(end(state(null, 0, 0), state(null, 5, 1)), "no commit yet");
+  });
+
+  test("the combinations the design does not give (choices)", () => {
+    // The same commit, nothing left.
+    assert.equal(end(state(H, 0, 0), state(H, 0, 0)), "ended on c4d4a85 · clean");
+    assert.equal(end(state(H, 2, 0), state(H, 0, 0)), "ended on c4d4a85 · clean");
+    // Only untracked files left.
+    assert.equal(end(state(H, 0, 0), state(H, 0, 2)), "ended on c4d4a85 · 2 new, not committed");
+    // A new commit and files left uncommitted.
+    assert.equal(end(state(H, 0, 0), state(N, 2, 0)), "ended on 9f1e2b0 (new commit) · 2 changed, not committed");
+    assert.equal(end(state(H, 0, 0), state(N, 2, 1)), "ended on 9f1e2b0 (new commit) · 2 changed, 1 new, not committed");
+    // The first commit of a repository that had none.
+    assert.equal(end(state(null, 3, 0), state(N, 0, 0)), "ended on 9f1e2b0 (new commit)");
+    // A start with a commit, an end in another state: the end's own words where the design has them.
+    assert.equal(end(state(H, 0, 0), { reason: "no-repository" }), "not a Git repository");
+    assert.equal(end(state(H, 0, 0), { reason: "git-not-found" }), "Git not found");
+    assert.equal(end(state(H, 0, 0), state(null, 0, 0)), "no commit yet");
+  });
+
+  test("no new commit where the start's head is not known", () => {
+    for (const from of [undefined, { reason: "no-repository" }, { reason: "timed-out" }, { head: "zzz" }]) {
+      assert.equal(end(from, state(N, 0, 0)), "ended on 9f1e2b0 · clean", JSON.stringify(from));
+      assert.equal(end(from, state(N, 1, 0)), "ended on 9f1e2b0 · 1 changed, not committed", JSON.stringify(from));
+    }
+  });
+
+  test("the hash is the end's, and its counts", () => {
+    assert.deepEqual(endLine(state(H, 0, 0), state(N, 0, 0)), { before: "ended on ", hash: N, after: " (new commit)" });
+    assert.deepEqual(endLine(state(H, 0, 0), { ...state(H, 300, 0), changed: ["only.txt"] }), { before: "ended on ", hash: H, after: " · 300 changed, not committed" });
   });
 });
 
