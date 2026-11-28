@@ -106,6 +106,51 @@ describe("endLine", () => {
   });
 });
 
+/** The reasons os-harness/README.md lists that the design gives no words for (an open question). */
+const UNWORDED = ["git-too-old", "git-file-or-link", "refused", "timed-out", "failed"];
+
+describe("nothing to show", () => {
+  test("a record without the field: a trace from before the harness recorded Git", () => {
+    assert.equal(startLine(undefined), null);
+    assert.equal(endLine(undefined, undefined), null);
+    assert.equal(endLine(state(H, 0, 0), undefined), null, "an end without the field, after a start with one");
+  });
+
+  test("each reason the design gives no words for, at the start and at the end", () => {
+    for (const reason of UNWORDED) {
+      assert.equal(startLine({ reason }), null, reason);
+      assert.equal(endLine({ reason }, { reason }), null, reason);
+      assert.equal(endLine(state(H, 0, 0), { reason }), null, `${reason} after a start with a commit`);
+    }
+    assert.equal(startLine({ reason: "a-reason-not-in-the-set" }), null);
+  });
+
+  test("a shape the harness does not write", () => {
+    const bad: unknown[] = [
+      null,
+      "no-repository",
+      42,
+      [],
+      {},
+      { reason: 7 },
+      { reason: null },
+      { head: "c4d4a85" },
+      { ...state(H, 0, 0), head: "C4D4A85B2E90D5E3C61F84A7D09B3E2C5F716A48" },
+      { ...state(H, 0, 0), head: "<img src=x onerror=alert(1)>" },
+      { ...state(H, 0, 0), counts: undefined },
+      { ...state(H, 0, 0), counts: { changed: 1 } },
+      { ...state(H, 0, 0), counts: { changed: -1, untracked: 0 } },
+      { ...state(H, 0, 0), counts: { changed: 1.5, untracked: 0 } },
+      { ...state(H, 0, 0), counts: { changed: "3", untracked: 0 } },
+      { ...state(H, 0, 0), counts: { changed: Number.POSITIVE_INFINITY, untracked: 0 } },
+    ];
+    for (const git of bad) {
+      assert.equal(startLine(git), null, JSON.stringify(git));
+      assert.equal(endLine(state(H, 0, 0), git), null, JSON.stringify(git));
+    }
+  });
+});
+
 describe("turnStart", () => {
   const events = [
     { type: "prompt", turn: 1, git: { reason: "no-repository" } },
