@@ -1185,9 +1185,11 @@ def validate(out_path: Path) -> bool:
     # installs had no hub source; all three were later promoted into the hub,
     # so the assertion had been failing on every run before it was removed.
     # Orphans are reported in the summary above instead.
+    # A workspace with no projects yet is valid: one made without the example
+    # starts with an empty portfolio table, and must not open on a failed
+    # snapshot. It is warned about, not failed.
     if portfolio_count < 1:
-        print("[validate] FAIL: portfolio has 0 rows, expected >= 1", file=sys.stderr)
-        ok = False
+        warn("portfolio has 0 rows: no project is registered in memory/MEMORY.md")
     # An empty target list means research-skill-installer failed to import and
     # the store silently fell back to repo-only install data. That degradation
     # is invisible in the output, so it is asserted here rather than warned.
