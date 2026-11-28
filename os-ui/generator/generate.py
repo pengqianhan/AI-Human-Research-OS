@@ -1138,7 +1138,27 @@ TOP_LEVEL_KEYS = [
 ]
 
 
-def validate(out_path: Path) -> bool:
+def portfolio_table_problem(repo_root: Path) -> str | None:
+    """Why memory/MEMORY.md holds no portfolio table, or None when it has one.
+
+    The snapshot cannot tell an empty table from a missing one (both give an
+    empty portfolio), so validation reads the file again. A table is its
+    header and separator lines under '## Active Projects', rows or not.
+    """
+    mem_path = repo_root / "memory" / "MEMORY.md"
+    if not mem_path.is_file():
+        return "memory/MEMORY.md not found"
+    try:
+        text = mem_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        return f"memory/MEMORY.md could not be read: {e}"
+    section = find_section(text, "Active Projects")
+    if section is None or sum(l.strip().startswith("|") for l in section.splitlines()) < 2:
+        return "memory/MEMORY.md has no '## Active Projects' table"
+    return None
+
+
+def validate(out_path: Path, repo_root: Path) -> bool:
     ok = True
     try:
         data = json.loads(out_path.read_text(encoding="utf-8"))
@@ -1187,8 +1207,13 @@ def validate(out_path: Path) -> bool:
     # Orphans are reported in the summary above instead.
     # A workspace with no projects yet is valid: one made without the example
     # starts with an empty portfolio table, and must not open on a failed
-    # snapshot. It is warned about, not failed.
-    if portfolio_count < 1:
+    # snapshot. It is warned about, not failed. A missing memory/MEMORY.md or
+    # a missing table is a malformed workspace, not an empty one, and fails.
+    table_problem = portfolio_table_problem(repo_root)
+    if table_problem is not None:
+        print(f"[validate] FAIL: {table_problem}, so the portfolio cannot be read", file=sys.stderr)
+        ok = False
+    elif portfolio_count < 1:
         warn("portfolio has 0 rows: no project is registered in memory/MEMORY.md")
     # An empty target list means research-skill-installer failed to import and
     # the store silently fell back to repo-only install data. That degradation
@@ -1256,7 +1281,7 @@ def run_watch(repo_root: Path, poll_seconds: float = 2.0) -> None:
     )
     state = build_state(repo_root)
     out_path = write_state(repo_root, state)
-    validate(out_path)
+    validate(out_path, repo_root)
     watch_targets = collect_watch_targets(repo_root)
     last_snap = snapshot_mtimes(watch_targets)
     print(f"[generator] watching {len(watch_targets)} files for changes...")
@@ -1269,7 +1294,7 @@ def run_watch(repo_root: Path, poll_seconds: float = 2.0) -> None:
                 print("[generator] change detected, regenerating...")
                 state = build_state(repo_root)
                 out_path = write_state(repo_root, state)
-                validate(out_path)
+                validate(out_path, repo_root)
                 last_snap = new_snap
     except KeyboardInterrupt:
         print("\n[generator] stopped (Ctrl-C).")
@@ -1299,7 +1324,7 @@ def main() -> None:
     state = build_state(repo_root)
     out_path = write_state(repo_root, state)
     print(f"[generator] wrote {out_path}")
-    ok = validate(out_path)
+    ok = validate(out_path, repo_root)
     if not ok:
         sys.exit(1)
 

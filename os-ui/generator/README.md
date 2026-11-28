@@ -18,8 +18,9 @@ uv run python generate.py --watch    # foreground dev tool: re-generate every
 source of truth. Missing or unparseable repository sections become `null` or
 `[]` rather than invented data; warnings go to stderr. Validation checks the
 generated schema and repository invariants without pinning the changing skill
-catalog to a fixed item count. A workspace with no projects yet is valid: zero
-portfolio rows is a warning, not a failure.
+catalog to a fixed item count. A workspace with no projects yet is valid: an
+Active Projects table in `memory/MEMORY.md` with zero rows is a warning, not a
+failure. A missing `memory/MEMORY.md`, or one without that table, still fails.
 
 ## Tests
 
