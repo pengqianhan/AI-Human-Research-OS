@@ -53,6 +53,7 @@ jobs:
           py -m unittest discover -s "$hub/research-skill-installer/scripts" -p 'test_*.py'
           # test_live skips itself unless OS_HARNESS_LIVE=1; CI never sets it.
           py -m unittest discover -s os-harness/tests
+          py -m unittest discover -s os-ui/generator/tests
 
       - name: os-ui state.json generates
         run: uv run --no-project --python "$(cat .python-version)" -- python os-ui/generator/generate.py
