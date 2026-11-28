@@ -783,7 +783,18 @@ describe("desktop client on a Research OS folder", () => {
       // One commit of everything the folder holds, so its state at the start is "clean", whatever ran before.
       git(dir, ["init", "-q", "-b", "main"]);
       git(dir, ["add", "-A"]);
-      git(dir, ["commit", "-q", "-m", "e2e: the project as made"]);
+      // The commit's identity on the command line: git()'s environment (no user or system config, no GIT_* from the
+      // suite's shell) without its author and committer variables, which would beat -c.
+      const env: Record<string, string> = {};
+      for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^git_/i.test(k)) env[k] = v;
+      Object.assign(env, { HOME: gitHome!, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: join(gitHome!, "empty.gitconfig") });
+      const commit = spawnSync(
+        "git",
+        ["-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", "commit", "-q", "-m", "e2e: the project as made"],
+        { cwd: dir, env, encoding: "utf8" },
+      );
+      assert.equal(commit.status, 0, `git commit failed: ${commit.stderr}`);
+      assert.equal(git(dir, ["log", "-1", "--format=%an/%ae/%cn/%ce"]).trim(), "test/test@example.invalid/test/test@example.invalid");
       const hash = git(dir, ["rev-parse", "HEAD"]).trim();
       const short = hash.slice(0, 7);
       assert.equal(git(dir, ["status", "--porcelain", "--ignored", "--untracked-files=all"]), "", "everything in the folder is committed");
@@ -832,7 +843,9 @@ describe("desktop client on a Research OS folder", () => {
       await done.getByRole("status").filter({ hasText: "Copied the full hash." }).waitFor({ state: "attached" });
       assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), hash);
 
-      // The lines at rest, for the screenshots: no hover, no focus ring.
+      // The end's hash with the keyboard's focus ring, then the lines at rest: no hover, no focus ring.
+      await done.scrollIntoViewIfNeeded();
+      await shot(page, "turn-git-1440-end-hash-focused");
       await page.mouse.move(0, 0);
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       for (const [w, h] of [[1440, 900], [1000, 720]] as const) {
