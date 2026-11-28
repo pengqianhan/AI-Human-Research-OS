@@ -42,13 +42,14 @@ class GeneratorWorkspaceTest(unittest.TestCase):
         self.home.mkdir()
         self.ws = Path(tmp.name) / "workspace"
 
-    def build(self, *, rows: str, skill: bool = True) -> None:
-        """The smallest workspace the generator passes on, plus memory/MEMORY.md.
+    def build(self, *, rows: str = "", skill: bool = True, memory: str | None = MEMORY) -> None:
+        """The smallest workspace the generator passes on.
 
         AGENTS.md marks the root; the installer must load and list its targets;
-        validation needs one hub skill. Everything else the generator reads
-        (projects-folder/, HANDOFF.md, the policy and decisions sections) is
-        only warned about when absent.
+        validation needs one hub skill and memory/MEMORY.md with its Active
+        Projects table (`memory=None` leaves the file out). Everything else the
+        generator reads (projects-folder/, HANDOFF.md, the policy and decisions
+        sections) is only warned about when absent.
         """
         (self.ws / "os-ui" / "generator").mkdir(parents=True)
         shutil.copy2(GENERATOR, self.ws / "os-ui" / "generator" / "generate.py")
@@ -61,8 +62,9 @@ class GeneratorWorkspaceTest(unittest.TestCase):
             skill_dir = self.ws / "research-skills-hub" / "open-paper-skills" / "example"
             skill_dir.mkdir(parents=True)
             (skill_dir / "SKILL.md").write_text(SKILL, encoding="utf-8")
-        (self.ws / "memory").mkdir()
-        (self.ws / "memory" / "MEMORY.md").write_text(MEMORY + rows, encoding="utf-8")
+        if memory is not None:
+            (self.ws / "memory").mkdir()
+            (self.ws / "memory" / "MEMORY.md").write_text(memory + rows, encoding="utf-8")
 
     def run_generator(self) -> subprocess.CompletedProcess[str]:
         env = {k: v for k, v in os.environ.items() if k not in ("CODEX_HOME", "CLAUDE_CONFIG_DIR")}
@@ -107,6 +109,25 @@ class GeneratorWorkspaceTest(unittest.TestCase):
         portfolio = self.snapshot()["portfolio"]
         self.assertEqual([row["project"] for row in portfolio], ["demo"])
         self.assertEqual(portfolio[0]["path"], "projects-folder/demo/")
+
+    def assert_portfolio_unreadable(self, reason: str) -> None:
+        result = self.run_generator()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f"[validate] FAIL: {reason}, so the portfolio cannot be read", result.stderr)
+        self.assertNotIn(EMPTY_WARNING, result.stderr)
+
+    def test_memory_without_the_table_fails(self):
+        # A malformed workspace, not an empty one: no Active Projects section.
+        self.build(memory="# Memory\n\nNo table here.\n")
+        self.assert_portfolio_unreadable("memory/MEMORY.md has no '## Active Projects' table")
+
+    def test_heading_without_a_table_fails(self):
+        self.build(memory="# Memory\n\n## Active Projects\n\nNone yet.\n")
+        self.assert_portfolio_unreadable("memory/MEMORY.md has no '## Active Projects' table")
+
+    def test_memory_absent_fails(self):
+        self.build(memory=None)
+        self.assert_portfolio_unreadable("memory/MEMORY.md not found")
 
     def test_no_hub_skill_still_fails(self):
         # The other rules stay: "no hub skills found" still fails validation.
