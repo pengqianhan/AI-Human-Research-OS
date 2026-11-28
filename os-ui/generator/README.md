@@ -18,4 +18,17 @@ uv run python generate.py --watch    # foreground dev tool: re-generate every
 source of truth. Missing or unparseable repository sections become `null` or
 `[]` rather than invented data; warnings go to stderr. Validation checks the
 generated schema and repository invariants without pinning the changing skill
-catalog to a fixed item count.
+catalog to a fixed item count. A workspace with no projects yet is valid: zero
+portfolio rows is a warning, not a failure.
+
+## Tests
+
+From the repository root, standard library only:
+
+```bash
+uv run --no-project --python 3.12 -- python -m unittest discover -s os-ui/generator/tests
+```
+
+Each case builds a workspace in a temporary folder and runs the generator
+there with a throwaway `HOME`. From this checkout they copy only
+`generate.py` and the skills installer's script and target table.
