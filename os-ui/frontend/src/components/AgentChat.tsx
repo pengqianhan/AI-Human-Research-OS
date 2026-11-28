@@ -682,15 +682,52 @@ export function AgentChat({
 
 /**
  * A turn's commit line (os-build/step3-split-and-git.md §6 S5): in the type of
- * the line it sits in, in the muted colour.
+ * the line it sits in, in the muted colour. The short hash is a button that
+ * copies the full one and looks like the text around it, as the mockup draws it.
  */
 function TurnGitLine({ line, which }: { line: GitLine; which: "start" | "end" }) {
+  const [said, setSaid] = useState("");
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const hash = line.hash;
+
+  async function copy(full: string) {
+    let words: string;
+    try {
+      // The app's one copy path, as its other copy buttons use it; the client allows it (clipboard-sanitized-write).
+      await navigator.clipboard.writeText(full);
+      words = "Copied the full hash.";
+    } catch {
+      words = "Copying is not available here.";
+    }
+    setSaid(words);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setSaid(""), 1600);
+  }
+
   return (
-    <div data-git-line={which} className="text-muted [overflow-wrap:anywhere]">
-      {line.before}
-      {line.hash !== undefined && shortHash(line.hash)}
-      {line.after}
-    </div>
+    <>
+      <div data-git-line={which} className="text-muted [overflow-wrap:anywhere]">
+        {line.before}
+        {hash !== undefined && (
+          <button
+            type="button"
+            onClick={() => void copy(hash)}
+            aria-label={`Copy the full hash of commit ${shortHash(hash)}`}
+            title="Copy the full hash"
+            className="font-mono-heading underline decoration-dotted underline-offset-2 hover:text-accent"
+          >
+            {shortHash(hash)}
+          </button>
+        )}
+        {line.after}
+      </div>
+      {hash !== undefined && (
+        <span role="status" className="sr-only">
+          {said}
+        </span>
+      )}
+    </>
   );
 }
 
