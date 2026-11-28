@@ -125,6 +125,14 @@ describe("nothing to show", () => {
     assert.equal(startLine({ reason: "a-reason-not-in-the-set" }), null);
   });
 
+  test("a reason that names an object's own machinery is no reason with words", () => {
+    for (const reason of ["constructor", "__proto__", "toString", "hasOwnProperty", "valueOf"]) {
+      assert.equal(startLine({ reason }), null, reason);
+      assert.equal(endLine(state(H, 0, 0), { reason }), null, reason);
+    }
+    assert.equal(startLine(JSON.parse('{"reason": "__proto__"}')), null, "as JSON.parse reads it from a trace");
+  });
+
   test("a shape the harness does not write", () => {
     const bad: unknown[] = [
       null,

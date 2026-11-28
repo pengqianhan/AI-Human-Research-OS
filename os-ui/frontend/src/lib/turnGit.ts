@@ -22,11 +22,11 @@ export const shortHash = (hash: string): string => hash.slice(0, SHORT_HASH);
 /** The line as it reads on screen. */
 export const lineText = (line: GitLine): string => line.before + (line.hash === undefined ? "" : shortHash(line.hash)) + line.after;
 
-/** The reasons the design gives words for. Every other reason shows nothing. */
-const REASON_WORDS: Readonly<Record<string, string>> = {
-  "no-repository": "not a Git repository",
-  "git-not-found": "Git not found",
-};
+/** The reasons the design gives words for. Every other reason shows nothing ("constructor" and "__proto__" too: a Map has no inherited keys). */
+const REASON_WORDS: ReadonlyMap<string, string> = new Map([
+  ["no-repository", "not a Git repository"],
+  ["git-not-found", "Git not found"],
+]);
 
 /** A full SHA-1 or SHA-256 hash, as `git rev-parse` prints it. */
 const HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
@@ -64,7 +64,7 @@ function changes(state: State): string {
 
 /** The words for a reason the design names, or null. */
 function reasonLine(reason: string): GitLine | null {
-  const words = REASON_WORDS[reason];
+  const words = REASON_WORDS.get(reason);
   return words === undefined ? null : { before: words, after: "" };
 }
 
