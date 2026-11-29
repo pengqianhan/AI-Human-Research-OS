@@ -1201,6 +1201,62 @@ def command_new(args: argparse.Namespace) -> None:
           f"then follow 'Setup after copying' in {PROJECT_INDEX}; then run validate")
 
 
+def command_adopt(args: argparse.Namespace) -> None:
+    """Register an existing project folder and give it its own repository; a second run changes nothing."""
+    contract = load_contract()
+    root = repo_root(args, contract)
+    name = args.name
+    if not NAME_PATTERN.match(name) or name in contract.exclude:
+        fail(f"project name {name!r} must match {NAME_PATTERN.pattern} and not be one of {sorted(contract.exclude)}")
+    projects = root / contract.projects_root
+    folder = projects / name
+    rel = f"{contract.projects_root}/{name}/"
+    if Path(os.path.realpath(projects)) != projects or not project_git.project_folder_ok(folder, projects):
+        fail(ADOPT_NOT_FOLDER.format(rel=rel, projects=contract.projects_root))
+    project = load_project(root, contract, name)
+    portfolio = load_portfolio(root, contract)
+    if portfolio.problems:
+        fail("; ".join(portfolio.problems))
+    bullet = index_bullet_present(root, contract, name)
+    if bullet is None:
+        fail(f"{contract.index_file}: heading {contract.index_heading!r} not found")
+    own = project_git.entry_kind(folder / ".git")
+    if own == "other":
+        fail(ADOPT_GIT_FILE_OR_LINK.format(rel=rel))
+    workspace = project_git.entry_kind(root / ".git")
+    if workspace == "other":
+        fail(WORKSPACE_GIT_FILE_OR_LINK.format(rel=rel))
+    repo = plan_repository(root, contract, name, has_repo=own == "folder",
+                           need_git=own == "absent" or workspace == "folder")
+    if workspace == "folder":
+        # The workspace repository must not track the folder too: one guarded, read-only ls-files.
+        if repo.git is None:
+            fail(WORKSPACE_NO_GIT.format(why=project_git.REASONS[repo.why], rel=rel))
+        count, why = project_git.tracked_count(repo.git, root, f"{contract.projects_root}/{name}")
+        if count is None:
+            fail(WORKSPACE_READ_FAILED.format(rel=rel, why=project_git.REASONS[why]))
+        if count:
+            fail(WORKSPACE_TRACKS.format(count=count, rel=rel, path=f"{contract.projects_root}/{name}"))
+    row = sync_rows(root, contract, [project], dry_run=True)[0][1]
+    steps = [repo.ignore_step(), repo.init_step(), f"portfolio row: {row}",
+             f"index bullet: {'present' if bullet else 'added'} in {contract.index_file}"]
+    if args.dry_run:
+        print("dry run; would:")
+        for step in steps:
+            print(f"  - {step}")
+        return
+
+    apply_repository(root, contract, repo)        # the line, then the init: a failed init leaves nothing
+    sync_rows(root, contract, [project], dry_run=False)
+    if not bullet:
+        add_index_bullet(root, contract, project)
+    print(f"adopted {rel}")
+    for step in steps:
+        print(f"  - {step}")
+    if own == "absent" and repo.git is None:
+        print(repo.no_repository())
+
+
 def command_set(args: argparse.Namespace) -> None:
     contract = load_contract()
     root = repo_root(args, contract)
@@ -1288,6 +1344,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--origin", help="where the project came from")
     p.add_argument("--dry-run", action="store_true", help="print the plan without writing")
     p.set_defaults(func=command_new)
+
+    p = sub.add_parser("adopt", help="register an existing project folder and give it its own Git repository")
+    p.add_argument("name", help="directory name under projects-folder/")
+    p.add_argument("--dry-run", action="store_true", help="print the plan without writing")
+    p.set_defaults(func=command_adopt)
 
     p = sub.add_parser("set", help="change Snapshot fields and re-project the portfolio row")
     p.add_argument("project")

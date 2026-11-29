@@ -482,6 +482,200 @@ class NewGitTests(FixtureCase):
                 self.assertIn(f"created projects-folder/{name}/", out)   # the project stays, registered
 
 
+class AdoptTests(FixtureCase):
+    """`adopt <Name>`: an existing project folder gets its row, bullet, line, and repository."""
+
+    def hand_made(self, name: str = "Hand") -> Path:
+        template = self.root / "projects-folder" / "templates" / "ai_research_template"
+        folder = self.root / "projects-folder" / name
+        shutil.copytree(template, folder)
+        memory = folder / "PROJECT_MEMORY.md"
+        text = memory.read_text(encoding="utf-8").replace("- Project name:", f"- Project name: {name}")
+        text = text.replace("- Owner: human-led | agent-led | mixed", "- Owner: human-led")
+        text = text.replace("- Stage: scout | probe | develop | writing | paused | complete | archived", "- Stage: probe")
+        memory.write_text(text, encoding="utf-8")
+        return folder
+
+    def gitignore(self) -> Path:
+        return self.root / ".gitignore"
+
+    def without_git(self):
+        empty = self.tmp / "empty-path"
+        empty.mkdir(exist_ok=True)
+        return mock.patch.dict(os.environ, {"PATH": str(empty)})
+
+    def assert_registered(self, name: str = "Hand") -> None:
+        self.assertIn(f"| {name} | `projects-folder/{name}/` |", self.memory())
+        index = (self.root / "projects-folder" / "index.md").read_text(encoding="utf-8")
+        self.assertEqual(index.count(f"]({name}/index.md)"), 1)
+        self.assertEqual(errors(self.root), set())
+
+    def assert_own_repository(self, folder: Path) -> None:
+        self.assertEqual(project_git.entry_kind(folder / ".git"), "folder")
+        self.assertEqual((folder / ".git" / "HEAD").read_text(encoding="utf-8"), "ref: refs/heads/main\n")
+        self.assertEqual(list((folder / ".git" / "refs" / "heads").iterdir()), [], "no commit")
+
+    @needs_git
+    def test_a_workspace_without_git_needs_no_read(self) -> None:
+        folder = self.hand_made()
+        code, out, err = run(self.root, "adopt", "Hand")
+        self.assertEqual(code, 0, err)
+        self.assert_own_repository(folder)
+        self.assert_registered()
+        self.assertFalse(self.gitignore().exists())
+        self.assertIn("  - no .gitignore line: the workspace root has no .git", out)
+
+    @needs_git
+    def test_a_workspace_repository_that_tracks_nothing_there(self) -> None:
+        fixture_git(self.root, "init", "-q", "--template=", ".")
+        fixture_git(self.root, "add", "-A")
+        fixture_git(self.root, "commit", "-qm", "workspace")
+        folder = self.hand_made()                     # made after the commit: untracked
+        code, out, err = run(self.root, "adopt", "Hand")
+        self.assertEqual(code, 0, err)
+        self.assert_own_repository(folder)
+        self.assert_registered()
+        self.assertEqual(self.gitignore().read_bytes(), b"/projects-folder/Hand/\n")
+        self.assertIn("create .gitignore at the workspace root with the one line /projects-folder/Hand/", out)
+        status = fixture_git(self.root, "status", "--porcelain", "--untracked-files=all").stdout
+        self.assertNotIn("projects-folder/Hand", status)
+        fixture_git(self.root, "add", "-A")
+
+    @needs_git
+    def test_files_the_workspace_tracks_there_refuse_adopt(self) -> None:
+        fixture_git(self.root, "init", "-q", "--template=", ".")
+        folder = self.hand_made()
+        fixture_git(self.root, "add", "-A")
+        fixture_git(self.root, "commit", "-qm", "workspace")    # the folder is tracked: 15 files or so
+        count = len(fixture_git(self.root, "ls-files", "projects-folder/Hand").stdout.splitlines())
+        before = snapshot(self.root)
+        code, _, err = run(self.root, "adopt", "Hand")
+        self.assertEqual(code, 1)
+        text = mrp.WORKSPACE_TRACKS.format(count=count, rel="projects-folder/Hand/", path="projects-folder/Hand")
+        self.assertIn(f"error: {text}", err)
+        self.assertEqual(snapshot(self.root), before)
+        self.assertFalse(os.path.lexists(folder / ".git"))
+
+    def test_a_workspace_git_that_cannot_be_read_refuses_adopt(self) -> None:
+        folder = self.hand_made()
+        (self.root / ".git").write_text("gitdir: /nonexistent/worktrees/x\n", encoding="utf-8")
+        before = snapshot(self.root)
+        code, _, err = run(self.root, "adopt", "Hand")
+        self.assertEqual(code, 1)
+        self.assertIn(mrp.WORKSPACE_GIT_FILE_OR_LINK.format(rel="projects-folder/Hand/"), err)
+        (self.root / ".git").unlink()
+        (self.root / ".git").mkdir()
+        with self.without_git():
+            code, _, err = run(self.root, "adopt", "Hand")
+        self.assertEqual(code, 1)
+        self.assertIn(mrp.WORKSPACE_NO_GIT.format(why=project_git.REASONS["git-not-found"], rel="projects-folder/Hand/"), err)
+        self.assertEqual(snapshot(self.root), before)
+        self.assertFalse(os.path.lexists(folder / ".git"))
+
+    def test_a_project_with_its_own_git_folder_is_only_registered(self) -> None:
+        folder = self.hand_made()
+        (folder / ".git").mkdir()
+        (folder / ".git" / "HEAD").write_text("ref: refs/heads/trunk\n", encoding="utf-8")
+        inside = sorted(p.as_posix() for p in (folder / ".git").rglob("*"))
+        for with_git in (False, True):
+            if with_git and not USABLE_GIT:
+                continue
+            with self.subTest(with_git=with_git):
+                patch = contextlib.nullcontext() if with_git else self.without_git()
+                with patch:
+                    code, out, err = run(self.root, "adopt", "Hand")
+                self.assertEqual(code, 0, err)
+                self.assertIn("  - projects-folder/Hand/.git is a folder of its own: register only, "
+                              "no Git command runs in it", out)
+                self.assertNotIn("note:", out)
+                self.assertEqual(sorted(p.as_posix() for p in (folder / ".git").rglob("*")), inside)
+                self.assertEqual((folder / ".git" / "HEAD").read_text(encoding="utf-8"), "ref: refs/heads/trunk\n")
+                self.assert_registered()
+
+    def test_no_git_and_no_git_folder_registers_and_says_so(self) -> None:
+        # The choice for the case the brief left open: as `new` without Git.
+        folder = self.hand_made()
+        with self.without_git():
+            code, out, err = run(self.root, "adopt", "Hand")
+        self.assertEqual(code, 0, err)
+        self.assert_registered()
+        self.assertFalse(os.path.lexists(folder / ".git"))
+        note = mrp.NO_REPOSITORY.format(rel="projects-folder/Hand/", name="Hand", why=project_git.REASONS["git-not-found"])
+        self.assertIn(note, out.splitlines())
+        if USABLE_GIT:                               # a later run with Git converges
+            code, out, err = run(self.root, "adopt", "Hand")
+            self.assertEqual(code, 0, err)
+            self.assert_own_repository(folder)
+            self.assertIn("  - portfolio row: unchanged", out)
+            self.assertIn("  - index bullet: present in projects-folder/index.md", out)
+            self.assert_registered()
+
+    def test_what_adopt_refuses(self) -> None:
+        cases = [("Missing", mrp.ADOPT_NOT_FOLDER.format(rel="projects-folder/Missing/", projects="projects-folder"))]
+        (self.root / "projects-folder" / "Bare").mkdir()
+        cases.append(("Bare", "projects-folder/Bare/ is not a project (no PROJECT_MEMORY.md)"))
+        self.hand_made("WithFile")
+        (self.root / "projects-folder" / "WithFile" / ".git").write_text("gitdir: /nonexistent\n", encoding="utf-8")
+        cases.append(("WithFile", mrp.ADOPT_GIT_FILE_OR_LINK.format(rel="projects-folder/WithFile/")))
+        cases.append(("templates", "must match"))
+        try:
+            target = self.tmp / "outside"
+            shutil.copytree(self.root / "projects-folder" / "templates" / "ai_research_template", target)
+            os.symlink(target, self.root / "projects-folder" / "Linked", target_is_directory=True)
+            self.hand_made("WithLink")
+            os.symlink(self.tmp, self.root / "projects-folder" / "WithLink" / ".git", target_is_directory=True)
+            cases.append(("Linked", mrp.ADOPT_NOT_FOLDER.format(rel="projects-folder/Linked/", projects="projects-folder")))
+            cases.append(("WithLink", mrp.ADOPT_GIT_FILE_OR_LINK.format(rel="projects-folder/WithLink/")))
+        except (OSError, NotImplementedError):
+            pass                                     # no links on this OS or account
+        before = snapshot(self.root)
+        for name, expected in cases:
+            with self.subTest(name):
+                code, _, err = run(self.root, "adopt", name)
+                self.assertEqual(code, 1)
+                self.assertIn(expected, err)
+        self.assertEqual(snapshot(self.root), before)
+
+    @needs_git
+    def test_a_second_run_changes_nothing(self) -> None:
+        fixture_git(self.root, "init", "-q", "--template=", ".")
+        self.hand_made()
+        code, _, err = run(self.root, "adopt", "Hand")
+        self.assertEqual(code, 0, err)
+        before = snapshot(self.root)
+        code, out, err = run(self.root, "adopt", "Hand")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(snapshot(self.root), before)
+        for step in ("leave .gitignore: it already has the line /projects-folder/Hand/",
+                     "projects-folder/Hand/.git is a folder of its own: register only, no Git command runs in it",
+                     "portfolio row: unchanged", "index bullet: present in projects-folder/index.md"):
+            self.assertIn(f"  - {step}", out)
+
+    def test_dry_run_writes_nothing(self) -> None:
+        folder = self.hand_made()
+        before = snapshot(self.root)
+        code, out, err = run(self.root, "adopt", "Hand", "--dry-run")
+        self.assertEqual(code, 0, err)
+        self.assertIn("dry run; would:", out)
+        self.assertIn("  - portfolio row: added", out)
+        self.assertIn("  - index bullet: added in projects-folder/index.md", out)
+        self.assertEqual(snapshot(self.root), before)
+        self.assertFalse(os.path.lexists(folder / ".git"))
+
+    def test_a_failed_init_leaves_nothing_behind(self) -> None:
+        folder = self.hand_made()
+        (self.root / ".git").mkdir()
+        before = snapshot(self.root)
+        with mock.patch.object(project_git, "locate", return_value=(fake_git(self.tmp), "")), \
+                mock.patch.object(project_git, "tracked_count", return_value=(0, "")):
+            code, _, err = run(self.root, "adopt", "Hand")
+        self.assertEqual(code, 1)
+        self.assertIn("git init in projects-folder/Hand/ failed: Git failed. The .gitignore line was taken back.", err)
+        self.assertEqual(snapshot(self.root), before)  # no line, no row, no bullet
+        self.assertFalse(self.gitignore().exists())
+        self.assertFalse(os.path.lexists(folder / ".git"))
+
+
 class ValidateTests(FixtureCase):
     def setUp(self) -> None:
         super().setUp()
