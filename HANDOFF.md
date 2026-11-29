@@ -391,9 +391,17 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       in a temporary folder; a writer in the workspace changing the `.git`
       after the check; Windows, where nothing ran and a swap is not closed;
       a process with the user's full file access). A second agent attacked
-      each version in scratch; pull request #70 lists the rounds. Follow-up
-      owed on `main`: [`os-harness/git_state.py`](os-harness/git_state.py)
-      still runs the macOS shim and lacks this file's runner changes.
+      each version in scratch; pull request #70 lists the rounds.
+      [`os-harness/git_state.py`](os-harness/git_state.py) has the same
+      rules for which Git, the environment, and the runner (pull request
+      #71, reviewed the same way). Still open, waiting for the Human Owner's
+      word: the desktop client runs the macOS shim for the Code view's Git
+      and the Settings check
+      ([`codeView.ts`](os-ui/client/src/main/codeView.ts)), and, when uv is
+      not on `PATH`, for Python
+      ([`python.ts`](os-ui/client/src/main/python.ts)): `/usr/bin/python3`
+      is the same shim, and that program runs the generator, the harness,
+      and the skill scripts.
       `project-dispatch` runs the harness through uv, takes its baseline and
       review from the project's own repository when it has one, and shows
       the name and email before it offers a commit. Make projects in the
