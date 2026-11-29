@@ -103,7 +103,8 @@ names a test that shows nothing hostile happened without exercising a guard.
     planted_git), not the macOS stub (test_the_macos_stub_is_not_git), the
     floor (FakeGitTest.test_git_older_than_the_floor), the stub probe run with
     Git's environment (RunnerTest.test_the_stub_probe_runs_with_gits_
-    environment). On macOS the shim /usr/bin/git, which runs what an xcrun cache
+    environment) and within the lookup's deadline (RunnerTest.test_the_probe_
+    is_bounded_by_the_deadline). On macOS the shim /usr/bin/git, which runs what an xcrun cache
     in the temporary folder names, is never run: the Git run is the real path of
     <xcode-select -p>/usr/bin/git, taken only as developer_git says (WhichGitTest.
     test_the_shim_is_never_run_the_developer_folders_git_is; RunnerTest.test_a_

@@ -494,6 +494,28 @@ class WhichGitTest(unittest.TestCase):
         self.assertNotIn("DEVELOPER_DIR", seen)   # xcode-select -p would print it instead of the selected folder
         self.assertNotIn("xcrun_db", seen)
 
+    def test_the_probe_is_bounded_by_the_deadline(self):
+        # The xcode-select lookup is part of the read and counts against its deadline: read_git hands find_git
+        # what is left of it, and find_git hands that to the probe. Both links, with nothing run.
+        seen = []
+
+        def record(command, **kwargs):
+            seen.append(kwargs.get("timeout"))
+            return subprocess.CompletedProcess(command, 0, stdout=b"/Dev\n")
+
+        exists = {"/usr/bin/git", "/Dev/usr/bin/git"}.__contains__
+        with mock.patch.object(git_state.subprocess, "run", record):
+            self.assertEqual(find_git({"PATH": "/usr/bin"}, (), "darwin", exists, lambda p: p, timeout=0.75),
+                             "/Dev/usr/bin/git")
+        self.assertEqual(seen, [0.75])
+        given = []
+        d = folder()
+        (d / ".git").mkdir()
+        with mock.patch.object(git_state, "find_git", lambda *args, **kwargs: given.append(kwargs.get("timeout"))):
+            self.assertEqual(read_git(str(d), deadline=1.0), {"reason": "git-not-found"})
+        self.assertEqual(len(given), 1)
+        self.assertTrue(given[0] is not None and 0 < given[0] <= 1.0, given)
+
     def test_variables_that_choose_the_program_are_dropped(self):
         env = git_env({"PATH": "/bin", "DEVELOPER_DIR": "/x", "SDKROOT": "/x", "TOOLCHAINS": "x",
                        "DYLD_INSERT_LIBRARIES": "/x.dylib", "DYLD_LIBRARY_PATH": "/x", "LD_PRELOAD": "/x.so",

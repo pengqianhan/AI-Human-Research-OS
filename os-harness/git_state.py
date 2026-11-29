@@ -26,7 +26,8 @@ then, and "second layer" means none did, with the reason it stays:
   (WhichGitTest.test_the_shim_is_never_run_the_developer_folders_git_is,
   test_a_poisoned_xcrun_cache_does_not_choose_the_git), and none without the
   Command Line Tools (test_the_macos_stub_is_not_git). The probe runs with
-  Git's environment (test_the_stub_probe_runs_with_gits_environment).
+  Git's environment (test_the_stub_probe_runs_with_gits_environment) and within
+  what is left of the read's deadline (test_the_probe_is_bounded_by_the_deadline).
 - git_env drops DEVELOPER_DIR, SDKROOT, TOOLCHAINS, xcrun_* in any case,
   DYLD_*, and LD_* (test_variables_that_choose_the_program_are_dropped).
 - The runner: each Git in a process group of its own (RunnerTest.test_a_git_
