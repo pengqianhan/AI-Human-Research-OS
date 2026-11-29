@@ -17,43 +17,51 @@ reimplementations of one design, and a change to either is made to both.
 
 The security review of os-build/step3-split-and-git.md §5.6, one line per item
 (tests in test_project_git.py; "control" means the test also shows the hostile
-thing fires without the guard):
+thing fires without the guard, and skips when it cannot fire there):
  1. Which repository: explicit --git-dir/--work-tree; the folder's real path is
-    <workspace>/projects-folder/<Name> and no link; init only when .git is
-    absent; a .git file or link refused; no core.worktree left by init.
-    InitTest, AdoptCliTest.test_git_file_and_link (control), InitTest.test_linked_path
-    (control: a work tree elsewhere writes core.worktree, and is refused).
- 2. Which Git: an absolute PATH entry outside the workspace, not the macOS
-    stub, 2.45 or later. WhichGitTest, HostileCliTest.test_planted_git (control).
- 3. Configuration: no global or system config (GIT_CONFIG_GLOBAL, NOSYSTEM),
-    empty --template=, -c for hooksPath, fsmonitor, attributesFile.
-    HostileCliTest: test_global_template_dir, test_global_hooks_path,
-    test_global_fsmonitor, test_clean_filter, test_env_git_config_global (each
-    with its control); TrackedTest.test_hostile_workspace_config (control).
-    Signing is not applicable: nothing here commits.
+    <workspace>/projects-folder/<Name> (no link on the way); init only when .git
+    is absent, never again; a .git file or link refused; init leaves no
+    core.worktree or absolute path. InitTest (test_a_work_tree_elsewhere_...
+    is the control for core.worktree; test_new_and_adopt_through_a_linked_path),
+    AdoptCliTest.test_git_file_and_link (control).
+ 2. Which Git: an absolute PATH entry outside the workspace, not the macOS stub,
+    2.45 or later. WhichGitTest, FakeGitTest.test_git_older_than_the_floor,
+    HostileCliTest.test_planted_git (control).
+ 3. Configuration: no global or system config, an empty --template=, -c for
+    core.hooksPath, core.fsmonitor, core.attributesFile. HostileCliTest:
+    test_global_template_dir_and_default_branch, test_global_hooks_path,
+    test_env_git_config_global (controls: a plain init); test_global_fsmonitor
+    and test_clean_filter (an init reads no index and adds nothing, so their
+    controls are a plain status and a plain add in what new and adopt made);
+    TrackedTest.test_hostile_workspace_config (control). Signing: not
+    applicable, nothing here commits.
  4. What gets committed: not applicable; nothing is committed or added, so no
-    file, link, size, or .env is staged. AdoptCliTest/NewGitTests assert no commit.
- 5. Identity: never written; the new config has no user. entry. Every
-    HostileCliTest checks it (control: the hostile HOME names a user).
+    file, link, size, or .env is staged. Every HostileCliTest asserts no commit.
+ 5. Identity: never written; the new config has no user. entry.
+    HostileCliTest.test_global_identity_is_not_written (control: a plain git
+    reads the hostile HOME's user.name).
  6. Concurrency: by instruction only. SKILL.md tells the root agent to check
-    the Write Lease (`H sessions --json`) before adopt; the script reads no
+    the Write Lease (`H sessions --json`) before adopt; this file reads no
     harness session.
- 7. Environment: every GIT_* variable dropped. HostileCliTest:
-    test_env_git_template_dir, test_env_git_dir, test_env_git_work_tree,
-    test_env_git_config_global (each with its control). Line endings and long
-    paths: not applicable to an init with no commit and a read of the index;
+ 7. Environment: every GIT_* variable dropped. CommandTest.test_environment;
+    HostileCliTest: test_env_git_template_dir, test_env_git_dir,
+    test_env_git_work_tree, test_env_git_config_global (each with its
+    control), test_everything_at_once. Line endings and long paths on Windows:
+    not applicable to an init with no commit and a read of the index;
     core.autocrlf=false and core.longpaths=true are passed anyway, as the twin does.
  8. Bounds: one deadline per operation, the process group killed at it, stdout
-    and stderr capped, fixed texts. FakeGitTest (deadline, version floor,
-    failure), TrackedTest.test_entry_cap.
- 9. Twin: the command-line path is this one; new and adopt build the same
-    init argv. RecordingGitTest.
-10. Threat model: the folder an agent may have written (a .gitattributes, a
-    .git file or link) and the user's own HOME and environment are hostile
-    inputs; the workspace's .git/config is the user's own repository, read
-    once with the same guards (TrackedTest.test_hostile_workspace_config). A
-    hostile .git/config there can still make the read fail or time out, which
-    refuses adopt, or hide index entries; it cannot run a program through it.
+    and stderr capped, Git's stderr to `log` only, fixed texts. FakeGitTest
+    (test_the_deadline_bounds_the_lookup_and_the_init, test_entry_cap,
+    test_a_failed_init_leaves_no_git), TrackedTest.test_a_config_that_hangs_...
+ 9. Twin: new and adopt run every Git command through this file, and only
+    --version, init, and ls-files; both build the same init argv; none names
+    an existing project's .git. RecordingGitTest.
+10. Threat model: the project folder (an agent may have written its
+    .gitattributes or .git), the user's HOME, and the environment are hostile
+    inputs. The workspace's .git/config is the user's own repository, read once
+    with the same guards (TrackedTest.test_hostile_workspace_config); a hostile
+    one can still make the read fail or time out, which refuses adopt, or hide
+    index entries, but it cannot run a program through the read.
 """
 
 from __future__ import annotations

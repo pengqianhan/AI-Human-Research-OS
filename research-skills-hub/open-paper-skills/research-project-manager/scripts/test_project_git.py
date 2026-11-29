@@ -24,8 +24,10 @@ from pathlib import Path
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent
+SCRIPT = HERE / "manage_research_project.py"
 import project_git  # noqa: E402
 from project_git import find_git, git_env, init_command, init_project, locate, ls_files_command, tracked_count  # noqa: E402
+from test_manage_research_project import make_repo  # noqa: E402  (the fixture workspace)
 
 TEMP = Path(tempfile.mkdtemp(prefix="rpm-git-")).resolve()  # every fixture lives here
 HOME = TEMP / "home"
@@ -86,6 +88,23 @@ def plain(cwd, *args, env) -> subprocess.CompletedProcess:
     """An unguarded git as a user's shell would run it, for positive controls only."""
     inside(cwd)
     return subprocess.run([GIT, *args], cwd=cwd, env=env, capture_output=True, text=True)
+
+
+def clean_env(**extra) -> dict:
+    """The user's environment with no GIT_* variable and a throwaway HOME, plus `extra`."""
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+    home = TEMP / "clean-home"
+    home.mkdir(exist_ok=True)
+    env.update(HOME=str(home), USERPROFILE=str(home), XDG_CONFIG_HOME=str(home / ".config"))
+    env.update(extra)
+    return env
+
+
+def cli(root: Path, *argv: str, env: dict) -> subprocess.CompletedProcess:
+    """The skill's script in its own process, always with --repo and its cwd in the fixture."""
+    inside(root)
+    return subprocess.run([sys.executable, str(SCRIPT), "--repo", str(root), *argv], cwd=root, env=env,
+                          capture_output=True, text=True)
 
 
 def folder() -> Path:
@@ -348,6 +367,21 @@ class InitTest(unittest.TestCase):
         self.assertEqual(self.init(spelled / "projects-folder" / "P", spelled / "projects-folder"), "not-project-folder")
         self.assertFalse((self.project / ".git").exists())
 
+    def test_new_and_adopt_through_a_linked_path(self):
+        # /tmp against /private/tmp on macOS: the workspace named through a link leaves no core.worktree.
+        root = make_repo(folder())
+        link = TEMP / f"linked-{os.urandom(4).hex()}"
+        try:
+            os.symlink(root, link, target_is_directory=True)
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f"this OS or account cannot make a link: {exc}")
+        shutil.copytree(root / "projects-folder" / "templates" / "ai_research_template", root / "projects-folder" / "Hand")
+        for argv in (["new", "Demo"], ["adopt", "Hand"]):
+            done = cli(link, *argv, env=clean_env())
+            self.assertEqual(done.returncode, 0, done.stderr)
+        for name in ("Demo", "Hand"):
+            assert_empty_repository(self, root / "projects-folder" / name)
+
     def test_a_work_tree_elsewhere_writes_core_worktree_and_is_refused(self):
         # The control: init with a work tree that is not the .git's parent writes core.worktree.
         other = folder()
@@ -435,6 +469,258 @@ class TrackedTest(unittest.TestCase):
         start = time.monotonic()
         self.assertEqual(tracked_count([FOUND], self.ws, "projects-folder/P", deadline=1.5), (None, "timed-out"))
         self.assertLess(time.monotonic() - start, 1.5 + 2 * project_git.KILL_GRACE + 0.5)
+
+
+# --- The security review, through the command line: `new` and `adopt` as a user runs them ----------
+
+HOOK_NAMES = ("reference-transaction", "post-checkout", "post-index-change", "pre-commit", "post-commit")
+
+
+class Hostile:
+    """A hostile HOME (its .gitconfig), a hostile global config file, and a template: every program writes a marker."""
+
+    def __init__(self):
+        self.base = folder()
+        self.markers = self.base / "markers"
+        self.markers.mkdir()
+        self.hooks = self.base / "hooks"
+        self.hooks.mkdir()
+        for name in HOOK_NAMES:
+            self._program(self.hooks / name, f"hook-{name}", 0)  # exit 0: a failing reference-transaction stops init
+        self.fsmonitor = self._program(self.base / "fsmonitor.sh", "fsmonitor")
+        self.filter = self._program(self.base / "filter.sh", "filter")
+        self.template = self.base / "template"
+        (self.template / "hooks").mkdir(parents=True)
+        for name in HOOK_NAMES:
+            shutil.copy(self.hooks / name, self.template / "hooks" / name)
+        self.config = (
+            f'[init]\n\ttemplateDir = "{self.template.as_posix()}"\n\tdefaultBranch = evil\n'
+            f'[core]\n\thooksPath = "{self.hooks.as_posix()}"\n\tfsmonitor = "{self.fsmonitor.as_posix()}"\n'
+            f'[filter "evil"]\n\tclean = "sh {self.filter.as_posix()}"\n\tsmudge = "sh {self.filter.as_posix()}"\n'
+            f"[user]\n\tname = Hostile Name\n\temail = hostile@example.invalid\n"
+        )
+        self.home = self.base / "home"
+        self.home.mkdir()
+        (self.home / ".gitconfig").write_text(self.config, encoding="utf-8")
+        self.global_file = self.base / "global.gitconfig"
+        self.global_file.write_text(self.config, encoding="utf-8")
+        self.elsewhere = self.base / "elsewhere"
+        self.elsewhere.mkdir()
+
+    def _program(self, path: Path, marker: str, code: int = 1) -> Path:
+        path.write_text(f'#!/bin/sh\ntouch "{(self.markers / marker).as_posix()}"\nexit {code}\n', encoding="utf-8")
+        path.chmod(0o755)
+        return path
+
+    def env(self, **extra) -> dict:
+        """The hostile HOME, plus any hostile GIT_* variable in `extra`."""
+        return clean_env(HOME=str(self.home), USERPROFILE=str(self.home), XDG_CONFIG_HOME=str(self.home / ".config"),
+                         **extra)
+
+    def fired(self) -> list[str]:
+        return sorted(p.name for p in self.markers.iterdir())
+
+    def clear(self) -> None:
+        for p in self.markers.iterdir():
+            p.unlink()
+
+
+@needs_git
+@posix
+class HostileCliTest(unittest.TestCase):
+    """Each review item against a hostile fixture: its control fires, and `new` and `adopt` leave no trace of it."""
+
+    def setUp(self):
+        self.h = Hostile()
+        self.root = make_repo(folder())
+        git(self.root, "init", "-q", "--template=", ".")       # so the line is written and adopt reads the index
+        template = self.root / "projects-folder" / "templates" / "ai_research_template"
+        (template / ".gitattributes").write_text("* filter=evil\n", encoding="utf-8")  # a filter the copy carries
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "workspace")
+        self.hand = self.root / "projects-folder" / "Hand"   # made by hand, after the commit, with the same filter
+        shutil.copytree(template, self.hand)
+
+    def run_both(self, env: dict) -> None:
+        """new Demo and adopt Hand under `env`; each project is its own empty repository and nothing ran."""
+        for argv, project in ((["new", "Demo"], self.root / "projects-folder" / "Demo"), (["adopt", "Hand"], self.hand)):
+            done = cli(self.root, *argv, env=env)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(self.h.fired(), [], f"{argv[0]} ran a planted program")
+            assert_empty_repository(self, project)
+            self.assertIn(f"/projects-folder/{project.name}/\n", (self.root / ".gitignore").read_text(encoding="utf-8"))
+
+    def fresh(self) -> Path:
+        return folder()
+
+    def test_global_template_dir_and_default_branch(self):
+        d = self.fresh()
+        plain(d, "init", "-q", env=self.h.env())            # the control: a plain init under the hostile HOME
+        fired(self, (d / ".git" / "hooks" / "post-checkout").exists(), "copy init.templateDir's hooks")
+        fired(self, (d / ".git" / "HEAD").read_text(encoding="utf-8") == "ref: refs/heads/evil\n",
+              "take init.defaultBranch")
+        self.h.clear()
+        self.run_both(self.h.env())
+
+    def test_global_hooks_path(self):
+        d = self.fresh()
+        plain(d, "init", "-q", "--template=", env=self.h.env())  # the control: core.hooksPath's reference-transaction
+        fired(self, "hook-reference-transaction" in self.h.fired(), "run core.hooksPath's hook during init")
+        self.h.clear()
+        self.run_both(self.h.env())
+
+    def test_global_fsmonitor(self):
+        # init reads no index, so it cannot start fsmonitor; the control is a plain status in what new made.
+        self.run_both(self.h.env())
+        plain(self.root / "projects-folder" / "Demo", "status", "--porcelain", env=self.h.env())
+        fired(self, "fsmonitor" in self.h.fired(), "run core.fsmonitor on status")
+
+    def test_clean_filter(self):
+        # A .gitattributes in the folder names the filter; init adds nothing, so the control is a plain add.
+        self.run_both(self.h.env())
+        for project in (self.root / "projects-folder" / "Demo", self.hand):
+            self.h.clear()
+            plain(project, "add", "-A", env=self.h.env())
+            fired(self, "filter" in self.h.fired(), f"run the clean filter on add in {project.name}")
+
+    def test_global_identity_is_not_written(self):
+        out = plain(self.fresh(), "config", "--get", "user.name", env=self.h.env()).stdout
+        fired(self, out.strip() == "Hostile Name", "read the hostile user.name")  # the control: Git would read it
+        self.h.clear()
+        self.run_both(self.h.env())                           # assert_empty_repository: no user. entry
+
+    def test_env_git_template_dir(self):
+        d = self.fresh()
+        plain(d, "init", "-q", env=clean_env(GIT_TEMPLATE_DIR=str(self.h.template)))
+        fired(self, (d / ".git" / "hooks" / "post-checkout").exists(), "copy GIT_TEMPLATE_DIR's hooks")
+        self.h.clear()
+        self.run_both(clean_env(GIT_TEMPLATE_DIR=str(self.h.template)))
+
+    def test_env_git_dir(self):
+        d = self.fresh()
+        target = self.h.elsewhere / "control.git"
+        plain(d, "init", "-q", env=clean_env(GIT_DIR=str(target)))
+        fired(self, target.is_dir() and not (d / ".git").exists(), "make the repository at GIT_DIR")
+        planted_dir = self.h.elsewhere / "planted.git"
+        self.run_both(clean_env(GIT_DIR=str(planted_dir)))
+        self.assertFalse(planted_dir.exists())
+
+    def test_env_git_work_tree(self):
+        d = self.fresh()
+        plain(d, "init", "-q", env=clean_env(GIT_DIR=str(d / ".git"), GIT_WORK_TREE=str(self.h.elsewhere)))
+        written = (d / ".git" / "config").read_text(encoding="utf-8")
+        fired(self, "worktree" in written, "write core.worktree from GIT_WORK_TREE")
+        self.run_both(clean_env(GIT_WORK_TREE=str(self.h.elsewhere)))   # assert_empty_repository: no worktree
+
+    def test_env_git_config_global(self):
+        d = self.fresh()
+        plain(d, "init", "-q", env=clean_env(GIT_CONFIG_GLOBAL=str(self.h.global_file)))
+        fired(self, (d / ".git" / "hooks" / "post-checkout").exists() and "hook-reference-transaction" in self.h.fired(),
+              "read GIT_CONFIG_GLOBAL")
+        self.h.clear()
+        self.run_both(clean_env(GIT_CONFIG_GLOBAL=str(self.h.global_file)))
+
+    def test_everything_at_once(self):
+        env = self.h.env(GIT_TEMPLATE_DIR=str(self.h.template), GIT_DIR=str(self.h.elsewhere / "all.git"),
+                         GIT_WORK_TREE=str(self.h.elsewhere), GIT_CONFIG_GLOBAL=str(self.h.global_file))
+        self.run_both(env)
+        self.assertFalse((self.h.elsewhere / "all.git").exists())
+
+    def test_planted_git(self):
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        marker = self.h.markers / "planted-git"
+        (bin_dir / "git").write_text(f'#!/bin/sh\ntouch "{marker.as_posix()}"\nexit 1\n', encoding="utf-8")
+        (bin_dir / "git").chmod(0o755)
+        env = clean_env(PATH=f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}")
+        # The control: without the workspace as `outside`, the lookup takes the planted git.
+        fired(self, find_git(git_env(env)) == str(bin_dir / "git"), "pick the planted git first on PATH")
+        self.run_both(env)                                    # the real git, later on PATH, made both repositories
+        self.assertFalse(marker.exists())
+
+
+@needs_git
+@posix
+class AdoptCliTest(unittest.TestCase):
+    def setUp(self):
+        self.root = make_repo(folder())
+        template = self.root / "projects-folder" / "templates" / "ai_research_template"
+        self.hand = self.root / "projects-folder" / "Hand"
+        shutil.copytree(template, self.hand)
+        self.target = repo_elsewhere = folder()               # a repository elsewhere whose config runs a program
+        git(repo_elsewhere, "init", "-q", "--template=", ".")
+        self.script, self.marker = planted("elsewhere")
+        git(repo_elsewhere, "config", "core.fsmonitor", str(self.script))
+
+    def check_refused(self):
+        done = cli(self.root, "adopt", "Hand", env=clean_env())
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("projects-folder/Hand/.git is a file or a link", done.stderr)
+        self.assertFalse(self.marker.exists(), "adopt ran a program through the .git it refused")
+
+    def test_git_file_and_link(self):
+        (self.hand / ".git").write_text(f"gitdir: {(self.target / '.git').as_posix()}\n", encoding="utf-8")
+        plain(self.hand, "status", "--porcelain", env=clean_env())  # the control: a plain status follows the file
+        fired(self, self.marker.exists(), "follow the .git file")
+        self.marker.unlink()
+        self.check_refused()
+        (self.hand / ".git").unlink()
+        try:
+            os.symlink(self.target / ".git", self.hand / ".git", target_is_directory=True)
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f"this OS or account cannot make a link: {exc}")
+        plain(self.hand, "status", "--porcelain", env=clean_env())
+        fired(self, self.marker.exists(), "follow the .git link")
+        self.marker.unlink()
+        self.check_refused()
+
+
+@needs_git
+@posix
+class RecordingGitTest(unittest.TestCase):
+    """The twin rule within the skill: every Git run goes through the runner, and only these commands exist."""
+
+    def test_only_version_init_and_ls_files_run(self):
+        root = make_repo(folder())
+        git(root, "init", "-q", "--template=", ".")
+        hand = root / "projects-folder" / "Hand"
+        shutil.copytree(root / "projects-folder" / "templates" / "ai_research_template", hand)
+        wrap = folder()
+        log = wrap / "argv.jsonl"
+        (wrap / "record.py").write_text(
+            "import json, os, sys\n"
+            f"open({str(log)!r}, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
+            f"os.execv({FOUND!r}, [{FOUND!r}] + sys.argv[1:])\n", encoding="utf-8")
+        (wrap / "git").write_text(f'#!/bin/sh\nexec "{sys.executable}" "{wrap / "record.py"}" "$@"\n', encoding="utf-8")
+        (wrap / "git").chmod(0o755)
+        env = clean_env(PATH=str(wrap))
+
+        def run(*argv):
+            log.write_text("", encoding="utf-8")
+            done = cli(root, *argv, env=env)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+
+        def subcommand(argv):
+            i = 0
+            while i < len(argv) and argv[i].startswith("-") and argv[i] != "--version":
+                i += 2 if argv[i] == "-c" else 1
+            return argv[i] if i < len(argv) else None
+
+        new = run("new", "Demo")
+        adopt = run("adopt", "Hand")
+        again = run("adopt", "Demo")                          # its .git is a folder: no Git command in it
+        for calls in (new, adopt, again):
+            self.assertLessEqual({subcommand(a) for a in calls}, {"--version", "init", "ls-files"})
+        self.assertEqual([subcommand(a) for a in new], ["--version", "init"])
+        self.assertEqual([subcommand(a) for a in adopt], ["--version", "ls-files", "init"])
+        self.assertEqual([subcommand(a) for a in again], ["--version", "ls-files"])
+        demo_git = str(root / "projects-folder" / "Demo" / ".git")
+        self.assertFalse(any(demo_git in arg for a in again for arg in a), again)
+        init_new = next(a for a in new if subcommand(a) == "init")
+        init_adopt = next(a for a in adopt if subcommand(a) == "init")
+        self.assertEqual([arg.replace("Hand", "Demo") for arg in init_adopt], init_new)
+        self.assertEqual(init_new, init_command([], root / "projects-folder" / "Demo"))
 
 
 if __name__ == "__main__":
