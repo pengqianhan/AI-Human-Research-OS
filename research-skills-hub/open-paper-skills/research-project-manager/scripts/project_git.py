@@ -107,7 +107,11 @@ names a test that shows nothing hostile happened without exercising a guard.
     in the temporary folder names, is never run: the Git run is the real path of
     <xcode-select -p>/usr/bin/git, taken only as developer_git says (WhichGitTest.
     test_the_shim_is_never_run_the_developer_folders_git_is; RunnerTest.test_a_
-    poisoned_xcrun_cache_does_not_choose_the_git). PATH itself is trusted.
+    poisoned_xcrun_cache_does_not_choose_the_git). PATH itself is trusted:
+    the shim is known by its path and real path, so a PATH entry that spells
+    /usr/bin in another case on a case-folding volume, or holds a copy of the
+    shim, is not recognised as it (conceded; whoever sets PATH can name any
+    program as git).
  3. Configuration. GIT_CONFIG_GLOBAL=/dev/null: HostileCliTest.test_global_
     shared_repository and the other hostile-HOME tests. --template=: InitTest and
     every HostileCliTest (hooks/ stays empty). --initial-branch=main: every test
