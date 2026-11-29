@@ -383,9 +383,10 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       main checkout: one made in a linked worktree is ignored by the
       workspace and lives only in that worktree's folder. Not established:
       any of it on Windows (CI runs these tests on Linux only); the Write
-      Lease before `adopt` is by instruction, not enforced; whether the
-      frozen frontend and endpoint tests pass when a registered project is
-      absent from the checkout (the generator does, on a scratch copy). Next,
+      Lease before `adopt` is by instruction, not enforced. Shown on a
+      scratch copy, on macOS: after `new`, a clean clone that lacks the
+      project's folder passes `verify.sh` with `CI=true`, the generator, the
+      frontend build, and the endpoint tests. Next,
       in this repository: step 3's remaining pull requests, each page after
       its mockup. Every step 3 pull request that adds or removes a product file
       updates [`os-build/import/manifest.json`](os-build/import/manifest.json)
