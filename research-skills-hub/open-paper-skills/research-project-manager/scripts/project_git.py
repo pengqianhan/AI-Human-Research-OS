@@ -14,12 +14,12 @@ The twin of os-harness/git_state.py (which Git, the environment, the guard
 arguments, the deadline, fixed reasons). The skill is installed by link or
 copy into other folders, so it cannot import the harness: the two are
 reimplementations of one design, and a change to either is made to both.
-Not yet in git_state.py, a follow-up there: first, it runs the macOS
-/usr/bin/git shim today and needs the same rule (item 2: the developer
-folder's Git, never the shim, and xcrun_* dropped); then round 2's runner
-changes (the program-choosing variables dropped, the stub probe run with
-Git's environment, the deadline held against a held pipe); and item 8's
-group-kill concession holds for both.
+git_state.py has the same rules for which Git (item 2: on macOS the
+developer folder's Git, never the /usr/bin/git shim, and the probe run with
+Git's environment), the environment (item 7: the program-choosing variables
+and xcrun_* dropped), and the runner (item 8: the deadline held against a
+held pipe, the group killed after its leader exits); item 2's PATH
+concession and item 8's group-kill concession hold for both.
 
 The security review of os-build/step3-split-and-git.md §5.6, one line per item.
 Every claim was made by removing that guard alone on a scratch copy of this
