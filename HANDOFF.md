@@ -401,7 +401,13 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       `findGit`) run the developer folder's Git in the shim's place, and
       [`python.ts`](os-ui/client/src/main/python.ts) passes
       `/usr/bin/python3` over with nothing in its place (the developer
-      folder's `python3` is 3.9, below the floor). **Still open: uv beneath
+      folder's `python3` is 3.9, below the floor). One level down, the
+      scripts the client starts held the same hole and now hold the same
+      rule: [`generate.py`](os-ui/generator/generate.py), which the client
+      runs on opening a workspace, every five minutes, and seconds after a
+      watched project file changes, and paper-search's `paper_search.py`
+      both ran `git` by bare name (found by the second agent's attack on
+      pull request #72). **Still open: uv beneath
       the client.** `uv run` itself runs `/usr/bin/python3` whenever its
       search reaches `/usr/bin` before an interpreter matching the request
       (observed with uv 0.12.13). The Human Owner said to pass uv's
