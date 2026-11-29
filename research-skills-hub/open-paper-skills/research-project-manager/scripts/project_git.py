@@ -154,6 +154,10 @@ names a test that shows nothing hostile happened without exercising a guard.
     leader has been reaped can, if the group is empty by then and its id reused
     within the grace, signal an unrelated group of the same user; a wait that
     does not reap (os.waitid with WNOWAIT) is not in Python 3.12 on macOS.
+    Conceded too: a process that Git's child started in a session of its own
+    is not in the group and outlives the operation (which still ends within
+    the deadline and the grace); under the guards Git starts no program, so
+    only a Git named by the trusted PATH could start one.
     SMALL_CAP, STDERR_CAP, TOKEN_CAP:
     FakeGitTest.test_the_version_output_is_capped, test_stderr_is_capped,
     test_entry_cap; an ls-files entry cut without its NUL is refused

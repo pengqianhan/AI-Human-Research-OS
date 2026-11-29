@@ -178,7 +178,9 @@ The reasons, a fixed set:
 deadline is killed with its process group and reaped within 2 s more; a pipe
 a child of Git still holds open does not hold the read, since the group is
 killed even after its leader exits and the read ends by the deadline and that
-grace. So a read adds at most 7 s before the prompt
+grace. A process that Git's child started in a session of its own is not in
+the group and keeps running after the read; under the guards Git starts no
+program, so only a Git named by the trusted `PATH` could start one. So a read adds at most 7 s before the prompt
 record, and as much again before the `done` record: 14 s a turn at worst,
 outside the turn's own `--timeout`. An ordinary project's read takes tens of
 milliseconds. A failed read never fails the turn.

@@ -50,6 +50,11 @@ Conceded, in the skill's words:
   by then and its id reused within the grace, signal an unrelated group of
   the same user; a wait that does not reap (os.waitid with WNOWAIT) is not in
   Python 3.12 on macOS.
+- A process that Git's child started in a session of its own is not in the
+  group and outlives the read: the read still ends within the deadline and the
+  grace (test_a_grandchild_holding_the_pipe_does_not_hold_the_call), and that
+  process keeps running. Under the guards Git starts no program, so only a Git
+  named by the trusted PATH could start one.
 """
 
 from __future__ import annotations
