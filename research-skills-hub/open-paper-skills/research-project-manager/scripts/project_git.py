@@ -110,25 +110,41 @@ names a test that shows nothing hostile happened without exercising a guard.
     through it. The .git is taken only as a clean guarded init writes it (entries,
     HEAD, config keys and values; see "What a clean guarded init writes"), read
     once where it lands; a writer in the workspace can change it a moment after
-    that check, as it can any file of the project. Conceded: whoever can rewrite the workspace's .git/index can
+    that check, as it can any file of the project.
+    The writer to expect: a project agent that can write the workspace and the
+    temporary folders (os-harness starts Codex in its workspace-write sandbox,
+    which allows both). The claim, by where the private folder was made:
+    - beside the workspace (in its parent): closed by construction against a
+      writer that can write the workspace and the temporary folders, since Git
+      is given paths only in that folder, which such a writer cannot reach; the
+      premise is that the workspace's parent is not itself one of the folders
+      that writer can write (a workspace kept in a temporary folder gives the
+      next claim);
+    - in the system temporary folder (when the parent cannot hold it): closed
+      against a writer confined to the workspace; a writer to the temporary
+      folder can make Git write an empty repository into another folder, and
+      with the clean-init check nothing else: no config, identity, or commit of
+      its choosing is reported clean;
+    - a process with the user's full file access (a `full`-mode agent, any
+      unconfined program) needs no race and is out of scope.
+    Conceded: whoever can rewrite the workspace's .git/index can
     hide tracked files from adopt's read (they own the workspace repository
     already); a workspace that sits inside another Git repository is not
     detected (the ignore line and the tracked check concern the workspace root
-    only); `new`'s template copy follows links in the template, as before; a
-    process that can write the system temporary folder as the same user can
-    enter the private folder, which the closure of the swap assumes it cannot.
+    only); `new`'s template copy follows links in the template, as before.
 """
 
 from __future__ import annotations
 
 import os
+import errno
 import re
+import secrets
 import shutil
 import signal
 import stat
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from pathlib import Path
@@ -164,6 +180,7 @@ REASONS = {
     "not-moved-in": "the new .git could not be moved into the project folder (a .git appeared there, or the folder refused it)",
     "replaced": "the .git now in the project folder is not the one this run made",
     "not-clean": "the new .git holds what a clean init does not write",
+    "private-changed": "the private folder the init ran in was changed while Git ran",
     "not-clean-git-left": "the new .git holds what a clean init does not write, and it could not be removed",
 }
 LEAVES_GIT = frozenset({"moved-git-left", "replaced", "not-clean-git-left"})  # after these, a .git is still there
@@ -730,9 +747,11 @@ def clean_init_problem_at(git_dir: Path) -> str:
 # On POSIX, the project folder is pinned by a chain of descriptors opened without
 # following a link (the workspace root, then projects-folder, then <Name>). Git
 # runs only in a private 0700 folder outside the workspace on the project's file
-# system; the finished .git is checked there and moved into the pinned folder by
-# one rename through its descriptor, which never follows a link at the
-# destination (a .git link or file there makes it fail). Cleanup goes through
+# system (see "Where the private folder goes"), pinned at creation; the finished
+# .git is checked there, opened relative to that folder, and moved into the
+# pinned project folder by one rename through both descriptors, which never
+# follows a link at the destination (a .git link or file there makes it fail);
+# then it is checked again where it landed. Cleanup goes through
 # the same descriptors and removes only the .git this call moved in. Windows has
 # no directory descriptors: there the same steps run by path, with the checks
 # before and after, so a swap during the init is not closed there, and nothing
@@ -751,14 +770,15 @@ class _Pinned:
     def __init__(self, folder: Path, projects: Path):
         self._fds: List[int] = []
         try:
-            root = self._open(str(projects.parent), None)
-            self.parent = self._open(projects.name, root)
+            self.root = self._open(str(projects.parent), None)
+            self.parent = self._open(projects.name, self.root)
             self.fd = self._open(folder.name, self.parent)
         except OSError:
             self.close()
             raise
         self.name = folder.name
         self.ident = identity(os.fstat(self.fd))
+        self.root_ident = identity(os.fstat(self.root))
 
     def _open(self, name: str, dir_fd: Optional[int]) -> int:
         fd = os.open(name, O_DIR, dir_fd=dir_fd)
@@ -775,12 +795,9 @@ class _Pinned:
             return None
         return identity(info) if stat.S_ISDIR(info.st_mode) else (-1, -1)
 
-    def move_in(self, work: Path) -> None:
-        src = os.open(str(work), O_DIR)
-        try:
-            os.rename(".git", ".git", src_dir_fd=src, dst_dir_fd=self.fd)
-        finally:
-            os.close(src)
+    def move_in(self, src: int) -> None:
+        """One rename of `.git` from the private `w`, held by descriptor `src`, into the pinned folder."""
+        os.rename(".git", ".git", src_dir_fd=src, dst_dir_fd=self.fd)
 
     def remove_git(self) -> None:
         shutil.rmtree(".git", dir_fd=self.fd)
@@ -821,6 +838,7 @@ class _ByPath:
             raise NotADirectoryError(str(folder))
         self.folder, self.name = folder, folder.name
         self.ident = identity(os.lstat(folder))
+        self.root_ident = identity(os.lstat(projects.parent))
 
     def names(self) -> List[str]:
         return os.listdir(self.folder)
@@ -829,8 +847,8 @@ class _ByPath:
         kind = entry_kind(self.folder / ".git")
         return None if kind == "absent" else identity(os.lstat(self.folder / ".git")) if kind == "folder" else (-1, -1)
 
-    def move_in(self, work: Path) -> None:
-        os.rename(work / ".git", self.folder / ".git")
+    def move_in(self, src: Path) -> None:
+        os.rename(src / ".git", self.folder / ".git")
 
     def remove_git(self) -> None:
         shutil.rmtree(self.folder / ".git")
@@ -890,20 +908,175 @@ def remove_folder(folder: Path, projects: Path, expect: Tuple[int, int]) -> bool
         place.close()
 
 
-def private_base(device: int, workspace: Path) -> Optional[Path]:
-    """Where the private folder goes: the system temporary folder, else the workspace's parent,
-    whichever lies outside the workspace on the file system `device`; None when neither does."""
-    workspace = Path(os.path.realpath(workspace))
-    for base in (tempfile.gettempdir(), str(workspace.parent)):
+# --- Where the private folder goes ----------------------------------------------
+#
+# First beside the workspace: in its parent, reached from the pinned workspace
+# root's `..`. Second, only when the parent cannot hold it (not writable, or
+# another file system), in the platform's own temporary folder. Neither is taken
+# from TMPDIR, TEMP, or TMP. A base counts as outside the workspace only when no
+# folder on the way up from it is the workspace root by device and inode, so no
+# spelling of the workspace (a case variant, a firmlink, Unicode NFD) passes.
+
+DARWIN_USER_TEMP_DIR = 65537  # _CS_DARWIN_USER_TEMP_DIR in <unistd.h>; Python's os.confstr_names lacks it
+
+
+def system_temp() -> Optional[str]:
+    """The platform's own temporary folder, never one named by the environment: on macOS the per-user
+    one (confstr _CS_DARWIN_USER_TEMP_DIR); on other POSIX systems /tmp, the Filesystem Hierarchy
+    Standard's; on Windows none, since every temporary folder there is named by an environment variable
+    (TMP, TEMP, USERPROFILE). Tests replace this function; nothing outside the code chooses it."""
+    if sys.platform == "darwin":
         try:
-            real = Path(os.path.realpath(base))
-            if real == workspace or real.is_relative_to(workspace) or not real.is_dir():
-                continue
-            if os.stat(real).st_dev == device:
-                return real
+            return os.confstr(DARWIN_USER_TEMP_DIR) or None
+        except (ValueError, OSError):
+            return None
+    return None if os.name == "nt" else "/tmp"
+
+
+def _within(fd: int, root: Tuple[int, int]) -> bool:
+    """Whether the folder held by `fd`, or any folder above it, is `root` by (device, inode)."""
+    current = os.dup(fd)
+    try:
+        for _ in range(4096):
+            info = os.fstat(current)
+            if identity(info) == root:
+                return True
+            up = os.open("..", O_DIR, dir_fd=current)
+            if identity(os.fstat(up)) == identity(info):  # the top of the tree
+                os.close(up)
+                return False
+            os.close(current)
+            current = up
+        return True  # too deep to tell: counted as inside
+    finally:
+        os.close(current)
+
+
+def _bases(root_fd: int, workspace: Path):
+    """(kind, open the base folder, the path Git will be given for it), in the order they are tried."""
+    yield "beside", (lambda: os.open("..", O_DIR, dir_fd=root_fd)), workspace.parent
+    temp = system_temp()
+    if temp:
+        yield "temp", (lambda: os.open(temp, O_DIR)), Path(os.path.realpath(temp))
+
+
+def _base_fit(fd: int, path: Path, device: int, root: Tuple[int, int]) -> bool:
+    """The base is on the project's file system, outside the workspace by identity, and `path` names it."""
+    info = os.fstat(fd)
+    if info.st_dev != device or _within(fd, root):
+        return False
+    try:
+        return identity(os.stat(path)) == identity(info)
+    except OSError:
+        return False
+
+
+class _Private:
+    """The private folder, pinned at creation: Git is given its path; everything else goes through its descriptor."""
+
+    def __init__(self, base_fd: int, base_path: Path, kind: str):
+        self.base_fd, self.kind = base_fd, kind
+        self.name = PRIVATE_PREFIX + secrets.token_hex(8)
+        os.mkdir(self.name, 0o700, dir_fd=base_fd)
+        try:
+            self.fd = os.open(self.name, O_DIR, dir_fd=base_fd)
         except OSError:
+            os.rmdir(self.name, dir_fd=base_fd)
+            raise
+        self.ident = identity(os.fstat(self.fd))
+        self.path = base_path / self.name
+        os.mkdir("w", 0o700, dir_fd=self.fd)
+
+    def open_work(self) -> int:
+        """`w`, opened relative to the pinned folder without following a link."""
+        return os.open("w", O_DIR, dir_fd=self.fd)
+
+    def remove(self, log: Log) -> None:
+        try:
+            if identity(os.stat(self.name, dir_fd=self.base_fd, follow_symlinks=False)) == self.ident:
+                shutil.rmtree(self.name, dir_fd=self.base_fd)
+            else:
+                log(f"private folder: {self.name} is not the folder made; left as it is")
+        except OSError as exc:
+            log(f"private folder: could not remove {self.name}: {exc}")
+        finally:
+            os.close(self.fd)
+            os.close(self.base_fd)
+
+
+class _PrivateByPath:
+    """The same by path, where there are no directory descriptors (Windows)."""
+
+    def __init__(self, base_path: Path, kind: str):
+        self.kind = kind
+        self.path = base_path / (PRIVATE_PREFIX + secrets.token_hex(8))
+        self.path.mkdir(mode=0o700)
+        (self.path / "w").mkdir(mode=0o700)
+
+    def open_work(self) -> Path:
+        if entry_kind(self.path / "w") != "folder":
+            raise NotADirectoryError(str(self.path / "w"))
+        return self.path / "w"
+
+    def remove(self, log: Log) -> None:
+        if entry_kind(self.path) == "folder":
+            shutil.rmtree(self.path, ignore_errors=True)
+
+
+def make_private(place, workspace: Path, log: Log = _quiet):
+    """The private folder for one init, beside the workspace or in the system temporary folder; None when
+    neither can hold it."""
+    device = place.ident[0]
+    if not FD_SAFE:
+        for kind, path in (("beside", workspace.parent),):
+            try:
+                if os.stat(path).st_dev == device:
+                    return _PrivateByPath(path, kind)
+            except OSError as exc:
+                log(f"private folder {kind}: {exc}")
+        return None
+    for kind, opener, path in _bases(place.root, workspace):
+        try:
+            fd = opener()
+        except OSError as exc:
+            log(f"private folder {kind}: {exc}")
             continue
+        try:
+            if _base_fit(fd, path, device, place.root_ident):
+                return _Private(fd, path, kind)
+            log(f"private folder {kind}: another file system, inside the workspace, or the path names another folder")
+        except OSError as exc:
+            log(f"private folder {kind}: {exc}")
+        os.close(fd)
     return None
+
+
+def private_base(device: int, workspace: Path) -> Optional[Path]:
+    """Where the private folder would go, decided without writing anything; None when nowhere fits."""
+    workspace = Path(os.path.realpath(workspace))
+    if not FD_SAFE:
+        return workspace.parent if os.access(workspace.parent, os.W_OK | os.X_OK) else None
+    try:
+        root_fd = os.open(str(workspace), O_DIR)
+    except OSError:
+        return None
+    try:
+        root = identity(os.fstat(root_fd))
+        for kind, opener, path in _bases(root_fd, workspace):
+            try:
+                fd = opener()
+            except OSError:
+                continue
+            try:
+                if _base_fit(fd, path, device, root) and os.access(path, os.W_OK | os.X_OK):
+                    return path
+            except OSError:
+                pass
+            finally:
+                os.close(fd)
+        return None
+    finally:
+        os.close(root_fd)
 
 
 def _take_out(place, ours: Tuple[int, int], log: Log) -> bool:
@@ -957,32 +1130,32 @@ def _init_pinned(place, git, workspace: Path, env, until: float, log: Log, expec
         return "moved"
     if _git_entry(place):
         return _git_entry(place)
-    base = private_base(place.ident[0], workspace)
-    if base is None:
-        return "no-private-folder"
-    try:
-        private = Path(tempfile.mkdtemp(prefix=PRIVATE_PREFIX, dir=base))  # mode 0700
-    except OSError as exc:
-        log(f"private folder: {exc}")
+    private = make_private(place, workspace, log)
+    if private is None:
         return "no-private-folder"
     placed: Optional[Tuple[int, int]] = None  # the moved .git's identity, while this call may still take it out
+    src = None
     try:
-        work = private / "w"
-        work.mkdir(mode=0o700)
+        work = private.path / "w"
         _run(init_command(git, work), work, git_env(env), until, _Small(), "init", log)  # cwd and paths: private only
+        try:
+            src = private.open_work()  # relative to the pinned private folder, following no link
+        except OSError as exc:
+            log(f"private folder: w is no longer the folder made: {exc}")
+            return "private-changed"
         made = work / ".git"
-        problem = clean_init_problem_at(made)  # an early exit; the check where it lands decides
+        problem = clean_init_problem_at(made) if not FD_SAFE else _clean_below(src)  # an early exit
         if problem:
             log(f"git init: not what a clean init writes, in the private folder: {problem}")
             return "not-clean"
-        ours = identity(os.lstat(made))
+        ours = identity(os.stat(".git", dir_fd=src, follow_symlinks=False)) if FD_SAFE else identity(os.lstat(made))
         if _git_entry(place):  # again, just before the rename
             return _git_entry(place)
         try:
-            place.move_in(work)  # one rename; a .git link or file at the destination makes it fail
+            place.move_in(src)  # one rename; a .git link or file at the destination makes it fail
         except OSError as exc:
             log(f"rename into the project folder: {exc}")
-            return "not-moved-in"
+            return "no-private-folder" if exc.errno == errno.EXDEV else "not-moved-in"
         placed = ours  # from here an interrupt takes it back out, and _take_out checks it is still ours
         if place.git_ident() != ours:
             placed = None
@@ -1009,7 +1182,22 @@ def _init_pinned(place, git, workspace: Path, env, until: float, log: Log, expec
         log(f"git init: {type(exc).__name__}: {exc}")
         return "failed"
     finally:
-        shutil.rmtree(private, ignore_errors=True)
+        if isinstance(src, int):
+            os.close(src)
+        private.remove(log)
+
+
+def _clean_below(work_fd: int) -> str:
+    """The clean-init check of `.git` inside the private `w`, read through descriptors."""
+    try:
+        fd = os.open(".git", O_DIR, dir_fd=work_fd)
+    except OSError as exc:
+        return f"unreadable: {exc}"
+    tree = _FdTree(fd)
+    try:
+        return clean_init_problem(tree)
+    finally:
+        tree.close()
 
 
 def tracked_count(

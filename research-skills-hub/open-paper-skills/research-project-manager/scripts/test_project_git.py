@@ -868,8 +868,40 @@ def tree(path: Path) -> dict:
 
 
 def private_leftovers() -> set:
-    base = Path(os.path.realpath(tempfile.gettempdir()))
-    return {p.name for p in base.iterdir() if p.name.startswith(".research-os-init-")}
+    """Private folders anywhere one can be made in these tests: beside each test workspace (in TEMP or a
+    folder of it), and in the real system temporary folder."""
+    bases = [TEMP] + [p for p in TEMP.iterdir() if p.is_dir() and not p.is_symlink()]
+    real_temp = project_git.system_temp()
+    if real_temp:
+        bases.append(Path(real_temp))
+    found = set()
+    for base in bases:
+        try:
+            found |= {f"{base}/{n}" for n in os.listdir(base) if n.startswith(".research-os-init-")}
+        except OSError:
+            pass
+    return found
+
+
+class recording_private:
+    """Records the path of every private folder made inside the block."""
+
+    def __enter__(self):
+        self.made = []
+        real = project_git.make_private
+
+        def record(*args, **kwargs):
+            private = real(*args, **kwargs)
+            if private is not None:
+                self.made.append(Path(private.path))
+            return private
+
+        self.patch = mock.patch.object(project_git, "make_private", record)
+        self.patch.start()
+        return self.made
+
+    def __exit__(self, *exc):
+        self.patch.stop()
 
 
 RACE_GIT = r'''
@@ -1120,16 +1152,7 @@ class PinnedInitTest(unittest.TestCase):
 
     def test_the_private_folder_goes_in_every_outcome(self):
         before = private_leftovers()
-        made = []
-        real_mkdtemp = tempfile.mkdtemp
-
-        def recording(*args, **kwargs):
-            path = real_mkdtemp(*args, **kwargs)
-            if os.path.basename(path).startswith(".research-os-init-"):
-                made.append(path)
-            return path
-
-        with mock.patch.object(tempfile, "mkdtemp", recording):
+        with recording_private() as made:
             self.assertEqual(self.init(git=FAKE, env=fake_env(FAKE_EXIT="1")), "failed")
             self.assertEqual(self.init(git=FAKE, env=fake_env(FAKE_SLEEP="5"), deadline=1.0), "timed-out")
             with mock.patch.object(project_git, "_run", side_effect=KeyboardInterrupt):
@@ -1207,19 +1230,132 @@ class PinnedInitTest(unittest.TestCase):
 
     def test_no_private_folder_on_the_projects_file_system(self):
         self.assertIsNone(project_git.private_base(-1, self.ws))
-        with mock.patch.object(project_git, "private_base", return_value=None):
+        self.assertEqual(project_git.private_base(os.stat(self.ws).st_dev, self.ws), self.ws.parent)
+        with mock.patch.object(project_git, "make_private", return_value=None):
             self.assertEqual(self.init(), "no-private-folder")
         self.assertFalse(os.path.lexists(self.project / ".git"))
-        inside = self.ws / "tmp"
-        inside.mkdir()
-        with mock.patch.object(tempfile, "gettempdir", return_value=str(inside)):  # a temp folder inside: skipped
-            base = project_git.private_base(os.stat(self.ws).st_dev, self.ws)
-        self.assertEqual(base, self.ws.parent)
 
     def test_the_path_form_where_there_are_no_descriptors(self):
         with mock.patch.object(project_git, "FD_SAFE", False):
             self.assertEqual(self.init(), "")
         assert_empty_repository(self, self.project)
+
+
+@needs_git
+@unittest.skipUnless(project_git.FD_SAFE, "the private folder is placed through descriptors on POSIX only")
+class PrivatePlaceTest(unittest.TestCase):
+    """Round 3, part B: where the private folder goes, decided by identity and never by the environment."""
+
+    def setUp(self):
+        self.parent = folder()                    # the workspace's own parent, which some tests make unwritable
+        self.ws = self.parent / "ws"
+        self.projects = self.ws / "projects-folder"
+        self.project = self.projects / "P"
+        self.project.mkdir(parents=True)
+        self.temp = folder()                      # stands in for the system temporary folder
+        self.addCleanup(os.chmod, self.parent, 0o755)
+        self.temp_patch = mock.patch.object(project_git, "system_temp", return_value=str(self.temp))
+        self.temp_patch.start()
+        self.addCleanup(self.temp_patch.stop)
+
+    def init(self, **kw):
+        return init_project([FOUND], self.project, self.projects, **kw)
+
+    def beside_unavailable(self):
+        os.chmod(self.parent, 0o555)
+        try:
+            (self.parent / "probe").mkdir()
+        except OSError:
+            return
+        self.skipTest("this account writes a folder made read-only (root?): beside cannot be made unavailable")
+
+    def prefixed(self, folder_: Path) -> list:
+        return [n for n in os.listdir(folder_) if n.startswith(".research-os-init-")]
+
+    def test_beside_the_workspace_first(self):
+        with recording_private() as made:
+            self.assertEqual(self.init(), "")
+        self.assertEqual([p.parent for p in made], [self.parent])
+        self.assertEqual(self.prefixed(self.temp), [])
+        self.assertEqual(self.prefixed(self.parent), [], "the private folder was left")
+        assert_empty_repository(self, self.project)
+
+    def test_the_temp_folder_only_when_beside_cannot_hold_it(self):
+        self.beside_unavailable()
+        with recording_private() as made:
+            self.assertEqual(self.init(), "")
+        self.assertEqual([p.parent for p in made], [self.temp])
+        self.assertEqual(self.prefixed(self.temp), [])
+        assert_empty_repository(self, self.project)
+        self.temp_patch.stop()
+        with mock.patch.object(project_git, "system_temp", return_value=None):
+            shutil.rmtree(self.project / ".git")
+            self.assertEqual(self.init(), "no-private-folder")
+        self.temp_patch.start()
+
+    def test_tmpdir_is_never_read(self):
+        named = folder()
+        self.beside_unavailable()
+        with mock.patch.dict(os.environ, {"TMPDIR": str(named), "TEMP": str(named), "TMP": str(named)}):
+            with recording_private() as made:
+                self.assertEqual(self.init(), "")
+        self.assertEqual([p.parent for p in made], [self.temp])
+        self.assertEqual(os.listdir(named), [])
+
+    def test_a_temp_folder_inside_the_workspace_is_refused_however_spelled(self):
+        # R1: a spelling of the workspace is still the workspace, by device and inode.
+        self.beside_unavailable()
+        inner = self.ws / "tmp"
+        inner.mkdir()
+        spellings = {"nested": str(inner)}
+        if os.path.exists(self.ws / "TMP") and os.path.samefile(self.ws / "TMP", inner):
+            spellings["case variant"] = str(self.ws / "TMP")
+        nfc = self.ws / "café"
+        nfc.mkdir()
+        nfd = self.ws / "café"
+        if os.path.exists(nfd) and os.path.samefile(nfd, nfc):
+            spellings["Unicode NFD"] = str(nfd)
+        firm = Path("/System/Volumes/Data" + str(inner))
+        if sys.platform == "darwin" and firm.exists() and os.path.samefile(firm, inner):
+            spellings["firmlink"] = str(firm)
+        sys.stderr.write(f"\n[spellings staged on {sys.platform}: {sorted(spellings)}]\n")
+        for name, spelled in spellings.items():
+            with self.subTest(name):
+                with mock.patch.object(project_git, "system_temp", return_value=spelled):
+                    self.assertEqual(self.init(), "no-private-folder")
+                self.assertEqual(self.prefixed(inner) + self.prefixed(nfc), [])
+                self.assertFalse(os.path.lexists(self.project / ".git"))
+
+    def test_a_rename_across_mounts_is_the_no_private_folder_outcome(self):
+        cls = project_git._Pinned
+
+        def cross(place, src):
+            raise OSError(errno.EXDEV, "Invalid cross-device link")
+
+        with mock.patch.object(cls, "move_in", cross):
+            self.assertEqual(self.init(), "no-private-folder")
+        self.assertFalse(os.path.lexists(self.project / ".git"))
+        self.assertEqual(self.prefixed(self.parent), [])
+
+    def test_w_swapped_after_git_is_refused(self):
+        # The rename's source is opened relative to the pinned private folder, following no link.
+        victim = folder()
+        git(victim, "init", "-q", "--template=", ".")
+        before = tree(victim)
+        real_run = project_git._run
+
+        def run_then_swap(command, cwd, *args, **kwargs):
+            result = real_run(command, cwd, *args, **kwargs)
+            work = Path(cwd)
+            os.rename(work, work.parent / "w.orig")
+            os.symlink(victim, work)
+            return result
+
+        with mock.patch.object(project_git, "_run", run_then_swap):
+            self.assertEqual(self.init(), "private-changed")
+        self.assertEqual(tree(victim), before)
+        self.assertFalse(os.path.lexists(self.project / ".git"))
+        self.assertEqual(self.prefixed(self.parent), [])
 
 
 @needs_git

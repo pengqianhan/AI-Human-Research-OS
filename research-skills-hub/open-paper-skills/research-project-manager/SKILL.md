@@ -79,9 +79,19 @@ the line `/projects-folder/<Name>/` is written to its `.gitignore` first
 project's files; a failed init takes the line back. The first commit is the
 Human Owner's, offered on Accept by `project-dispatch`.
 
-- Git runs only in a private folder outside the workspace, on the
-  project's file system (the system temporary folder, else the workspace's
-  parent); the new `.git` is checked there and moved in by one rename.
+- Git runs only in a short-lived folder named `.research-os-init-…`, made
+  beside the workspace folder (in its parent), or in the system temporary
+  folder when the parent cannot hold it; never in a folder named by
+  `TMPDIR`. The new `.git` is moved in by one rename and taken only as a
+  clean init writes it. One left after a crash or a kill is safe to delete.
+- What that guards against, by where the folder was made: beside the
+  workspace, closed against a project agent that can write the workspace
+  and the temporary folders (unless the workspace itself sits in a
+  temporary folder); in the temporary folder, closed against an agent
+  confined to the workspace, while one that can write the temporary folder
+  can make Git write an empty repository into another folder, and nothing
+  else is reported clean. A program with the user's full file access needs
+  no race and is out of scope.
 - Without a usable Git, or with no such private folder, `new` still creates
   and registers the project and prints one `note:` line; `adopt <Name>`
   gives it the repository once the cause is gone.
