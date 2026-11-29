@@ -208,6 +208,18 @@ class FixtureCase(unittest.TestCase):
     def project_memory(self) -> Path:
         return self.root / "projects-folder" / "Demo" / "PROJECT_MEMORY.md"
 
+    def hand_made(self, name: str = "Hand") -> Path:
+        """A project folder made by hand from the template, with valid Snapshot values."""
+        template = self.root / "projects-folder" / "templates" / "ai_research_template"
+        folder = self.root / "projects-folder" / name
+        shutil.copytree(template, folder)
+        memory = folder / "PROJECT_MEMORY.md"
+        text = memory.read_text(encoding="utf-8").replace("- Project name:", f"- Project name: {name}")
+        text = text.replace("- Owner: human-led | agent-led | mixed", "- Owner: human-led")
+        text = text.replace("- Stage: scout | probe | develop | writing | paused | complete | archived", "- Stage: probe")
+        memory.write_text(text, encoding="utf-8")
+        return folder
+
 
 class NewTests(FixtureCase):
     def test_new_creates_fills_registers_and_promotes(self) -> None:
@@ -485,17 +497,6 @@ class NewGitTests(FixtureCase):
 class AdoptTests(FixtureCase):
     """`adopt <Name>`: an existing project folder gets its row, bullet, line, and repository."""
 
-    def hand_made(self, name: str = "Hand") -> Path:
-        template = self.root / "projects-folder" / "templates" / "ai_research_template"
-        folder = self.root / "projects-folder" / name
-        shutil.copytree(template, folder)
-        memory = folder / "PROJECT_MEMORY.md"
-        text = memory.read_text(encoding="utf-8").replace("- Project name:", f"- Project name: {name}")
-        text = text.replace("- Owner: human-led | agent-led | mixed", "- Owner: human-led")
-        text = text.replace("- Stage: scout | probe | develop | writing | paused | complete | archived", "- Stage: probe")
-        memory.write_text(text, encoding="utf-8")
-        return folder
-
     def gitignore(self) -> Path:
         return self.root / ".gitignore"
 
@@ -611,7 +612,7 @@ class AdoptTests(FixtureCase):
             self.assert_registered()
 
     def test_what_adopt_refuses(self) -> None:
-        cases = [("Missing", mrp.ADOPT_NOT_FOLDER.format(rel="projects-folder/Missing/", projects="projects-folder"))]
+        cases = [("Missing", "projects-folder/Missing/ is not an entry of projects-folder/ as the file system lists it")]
         (self.root / "projects-folder" / "Bare").mkdir()
         cases.append(("Bare", "projects-folder/Bare/ is not a project (no PROJECT_MEMORY.md)"))
         self.hand_made("WithFile")
@@ -786,6 +787,74 @@ class ValidateTests(FixtureCase):
         code, out, _ = run(self.root, "validate")
         self.assertEqual(code, 1)
         self.assertIn("stray_directory", out)
+
+
+def case_insensitive(folder: Path) -> bool:
+    """Whether this file system folds case, by trying it."""
+    probe = folder / "CaseProbe"
+    probe.touch()
+    try:
+        return (folder / "caseprobe").exists()
+    finally:
+        probe.unlink()
+
+
+class NameTests(FixtureCase):
+    """The name on disk is the name asked for (review findings F3 and F6)."""
+
+    def no_git(self):
+        return mock.patch.object(project_git, "locate", return_value=(None, "git-not-found"))
+
+    def test_a_trailing_newline_is_refused_by_every_command(self) -> None:
+        with self.no_git():
+            self.new_demo()
+        (self.root / ".git").mkdir()
+        (self.root / ".gitignore").write_bytes(b"node_modules/\n")
+        before = snapshot(self.root)
+        for argv in (["new", "Gamma\n"], ["adopt", "Demo\n"], ["set", "Demo\n", "--stage", "develop"],
+                     ["archive", "Demo\n"], ["validate", "Demo\n"], ["sync", "Demo\n"]):
+            with self.subTest(argv[0]), self.no_git():
+                code, _, err = run(self.root, *argv)
+                self.assertEqual(code, 1)
+                self.assertIn("must match", err)
+        self.assertEqual(snapshot(self.root), before)
+        self.assertEqual(sorted(os.listdir(self.root / "projects-folder")), ["Demo", "index.md", "templates"])
+
+    def test_adopt_takes_only_the_name_as_listed(self) -> None:
+        # On a case-sensitive file system "Zeta" is simply missing; on a case-insensitive one it opens "zeta".
+        # Either way the listing decides, so the refusal and its text are the same.
+        folder = self.hand_made("zeta")
+        before = snapshot(self.root)
+        with self.no_git():
+            code, _, err = run(self.root, "adopt", "Zeta")
+        self.assertEqual(code, 1)
+        self.assertIn("projects-folder/Zeta/ is not an entry of projects-folder/ as the file system lists it", err)
+        self.assertEqual(snapshot(self.root), before)
+        self.assertFalse(os.path.lexists(folder / ".git"))
+
+    def test_new_refuses_a_name_in_another_case(self) -> None:
+        self.hand_made("zeta")
+        before = sorted(os.listdir(self.root / "projects-folder"))
+        with self.no_git():
+            code, _, err = run(self.root, "new", "Zeta")
+        self.assertEqual(code, 1)
+        self.assertIn("projects-folder/ already holds zeta, the name Zeta in another case", err)
+        self.assertEqual(sorted(os.listdir(self.root / "projects-folder")), before)
+
+    @needs_git
+    def test_a_case_variant_skips_no_tracked_check_on_a_folding_file_system(self) -> None:
+        if not case_insensitive(self.root):
+            self.skipTest("this file system is case-sensitive: the listing test above covers the rule")
+        fixture_git(self.root, "init", "-q", "--template=", ".")
+        folder = self.hand_made("zeta")
+        fixture_git(self.root, "add", "-A")
+        fixture_git(self.root, "commit", "-qm", "workspace")
+        tracked = fixture_git(self.root, "ls-files", "projects-folder/zeta").stdout
+        code, _, err = run(self.root, "adopt", "Zeta")      # the reviewer's F3: exit 0 and an init before
+        self.assertEqual(code, 1, err)
+        self.assertFalse(os.path.lexists(folder / ".git"))
+        self.assertFalse((self.root / ".gitignore").exists())
+        self.assertEqual(fixture_git(self.root, "ls-files", "projects-folder/zeta").stdout, tracked)
 
 
 class AbsentOkTests(FixtureCase):

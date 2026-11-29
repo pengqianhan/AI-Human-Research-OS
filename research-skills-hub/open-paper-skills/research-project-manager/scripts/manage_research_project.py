@@ -83,6 +83,9 @@ GITIGNORE_REFUSED = (".gitignore at the workspace root is a link or not a regula
                      "written through; make it a regular file, then run again")
 ADOPT_NOT_FOLDER = ("{rel} is not a real folder directly under {projects}/ (it is missing, or it or a "
                     "folder above it is a link)")
+ADOPT_NOT_LISTED = ("{rel} is not an entry of {projects}/ as the file system lists it (names are matched "
+                    "exactly, case included)")
+NAME_CASE = "{projects}/ already holds {entry}, the name {name} in another case; choose another name"
 ADOPT_GIT_FILE_OR_LINK = ("{rel}.git is a file or a link, which points at a repository elsewhere; adopt "
                           "takes a project whose .git is a folder of its own or absent")
 WORKSPACE_GIT_FILE_OR_LINK = ("the workspace's .git is a file or a link (a linked worktree), so what the "
@@ -1113,6 +1116,7 @@ def command_validate(args: argparse.Namespace) -> None:
     findings = validate_repo(root, contract, absent_ok=args.absent_ok)
     projects, _ = discover(root, contract)
     if args.project:
+        check_name(args.project, contract)
         if not any(project.name == args.project for project in projects):
             fail(f"{args.project!r} is not a project under {contract.projects_root}/")
         findings = [f for f in findings if f.scope in (args.project, "portfolio", "templates")
@@ -1139,14 +1143,32 @@ def resolve_under_root(root: Path, raw: str) -> Path:
     return path
 
 
+def check_name(name: str, contract: Contract) -> None:
+    """The whole name matches the pattern (fullmatch: a trailing newline is refused)."""
+    if not NAME_PATTERN.fullmatch(name) or name in contract.exclude:
+        fail(f"project name {name!r} must match {NAME_PATTERN.pattern} and not be one of {sorted(contract.exclude)}")
+
+
+def listed(projects: Path) -> list[str]:
+    """The entries of projects-folder/ as the file system lists them, which is the name on disk in its case."""
+    try:
+        return os.listdir(projects)
+    except OSError:
+        return []
+
+
 def command_new(args: argparse.Namespace) -> None:
     contract = load_contract()
     root = repo_root(args, contract)
     name = args.name
-    if not NAME_PATTERN.match(name) or name in contract.exclude:
-        fail(f"project name {name!r} must match {NAME_PATTERN.pattern} and not be one of {sorted(contract.exclude)}")
+    check_name(name, contract)
     dest = root / contract.projects_root / name
-    if dest.exists():
+    clash = [entry for entry in listed(root / contract.projects_root) if entry.casefold() == name.casefold()]
+    if name in clash:
+        fail(f"{contract.projects_root}/{name}/ already exists")
+    if clash:                                      # the listing decides, not the file system's case folding
+        fail(NAME_CASE.format(projects=contract.projects_root, entry=clash[0], name=name))
+    if os.path.lexists(dest):
         fail(f"{contract.projects_root}/{name}/ already exists")
     template_name = args.template or contract.default_template
     templates_dir = root / contract.templates_root
@@ -1246,11 +1268,12 @@ def command_adopt(args: argparse.Namespace) -> None:
     contract = load_contract()
     root = repo_root(args, contract)
     name = args.name
-    if not NAME_PATTERN.match(name) or name in contract.exclude:
-        fail(f"project name {name!r} must match {NAME_PATTERN.pattern} and not be one of {sorted(contract.exclude)}")
+    check_name(name, contract)
     projects = root / contract.projects_root
     folder = projects / name
     rel = f"{contract.projects_root}/{name}/"
+    if name not in listed(projects):                 # the exact name: a case variant is another name
+        fail(ADOPT_NOT_LISTED.format(rel=rel, projects=contract.projects_root))
     if Path(os.path.realpath(projects)) != projects or not project_git.project_folder_ok(folder, projects):
         fail(ADOPT_NOT_FOLDER.format(rel=rel, projects=contract.projects_root))
     project = load_project(root, contract, name)
@@ -1302,6 +1325,7 @@ def command_adopt(args: argparse.Namespace) -> None:
 def command_set(args: argparse.Namespace) -> None:
     contract = load_contract()
     root = repo_root(args, contract)
+    check_name(args.project, contract)
     project = load_project(root, contract, args.project)
     updates = {key: getattr(args, key) for key in SETTABLE if getattr(args, key) is not None}
     if not updates:
@@ -1312,6 +1336,7 @@ def command_set(args: argparse.Namespace) -> None:
 def command_archive(args: argparse.Namespace) -> None:
     contract = load_contract()
     root = repo_root(args, contract)
+    check_name(args.project, contract)
     project = load_project(root, contract, args.project)
     updates = {"stage": "archived"}
     if args.status is not None:
@@ -1343,6 +1368,8 @@ def command_sync(args: argparse.Namespace) -> None:
     root = repo_root(args, contract)
     projects, _ = discover(root, contract)
     if args.project:
+        for name in args.project:
+            check_name(name, contract)
         chosen = [p for p in projects if p.name in args.project]
         unknown = set(args.project) - {p.name for p in chosen}
         if unknown:
