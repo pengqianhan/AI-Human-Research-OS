@@ -1208,6 +1208,34 @@ class CleanInitTest(unittest.TestCase):
                 change(g)
                 self.assertNotEqual(project_git.clean_init_problem_at(g), "", name)
 
+    @unittest.skipIf(not project_git.FD_SAFE or not hasattr(os, "mkfifo"), "the walk by descriptors, with a FIFO")
+    def test_a_fifo_swapped_in_during_the_walk_does_not_block(self):
+        # Round 4: the walk looks at config, then a FIFO with no writer is in its place when it opens it.
+        g = self.clean_git()
+        decoy = g.parent / "decoy-config"
+        decoy.write_bytes((g / "config").read_bytes())
+        (g / "config").unlink()
+        os.mkfifo(g / "config")
+        try:
+            done = subprocess.run([sys.executable, "-c", WALK_PROBE, str(HERE), str(g), str(decoy)],
+                                  capture_output=True, text=True, timeout=10)
+        except subprocess.TimeoutExpired:
+            self.fail("the clean-init check blocked on a FIFO")
+        self.assertEqual(done.stdout.strip(), "entry config changed while read", done.stderr)
+
+
+WALK_PROBE = r'''
+import os, sys
+sys.path.insert(0, sys.argv[1])
+import project_git
+git_dir, decoy = sys.argv[2], sys.argv[3]
+real_lstat = project_git._FdTree.lstat
+def lstat(self, name):                       # the walk's look sees a regular file; its open meets the FIFO
+    return os.stat(decoy) if name == "config" else real_lstat(self, name)
+project_git._FdTree.lstat = lstat
+print(project_git.clean_init_problem_at(project_git.Path(git_dir)))
+'''
+
 
 @needs_git
 class PinnedInitTest(unittest.TestCase):
@@ -1526,6 +1554,41 @@ class PrivatePlaceTest(unittest.TestCase):
         finally:
             place.close()
         self.assertEqual(self.prefixed(self.parent), [])
+
+    def test_a_walk_up_too_deep_to_finish_counts_as_inside(self):
+        # _within fails closed: a walk that has not reached the top of the tree within WITHIN_DEPTH folders
+        # counts as inside the workspace (staged with the bound lowered, under a folder five deep).
+        deep = folder()
+        for _ in range(5):
+            deep = deep / "d"
+            deep.mkdir()
+        elsewhere = project_git.identity(os.stat(folder()))       # a folder not on the way up
+        fd = os.open(deep, project_git.O_DIR)
+        try:
+            self.assertFalse(project_git._within(fd, elsewhere))  # the control: the walk reaches the top
+            with mock.patch.object(project_git, "WITHIN_DEPTH", 3):
+                self.assertTrue(project_git._within(fd, elsewhere))
+        finally:
+            os.close(fd)
+
+    def test_the_private_folder_swapped_for_a_link_after_it_is_made_is_refused(self):
+        # It is opened following no link: a link put in its place between the mkdir and the open (by a writer
+        # of the workspace's parent, outside the claim's premise) is refused, and Git never runs there.
+        victim = folder()
+        real_mkdir = os.mkdir
+
+        def mkdir(path, *args, **kwargs):
+            real_mkdir(path, *args, **kwargs)
+            name, base = os.fspath(path), kwargs.get("dir_fd")
+            if base is not None and name.startswith(project_git.PRIVATE_PREFIX):
+                os.rename(name, name + ".moved", src_dir_fd=base, dst_dir_fd=base)
+                os.symlink(str(victim), name, dir_fd=base)
+
+        with mock.patch.object(os, "mkdir", mkdir), mock.patch.object(project_git, "_run") as run:
+            self.assertEqual(self.init(), "no-private-folder")
+        self.assertFalse(run.called, "Git ran")
+        self.assertEqual(os.listdir(victim), [], "something was made through the link")
+        self.assertFalse(os.path.lexists(self.project / ".git"))
 
     def test_a_private_folder_whose_w_cannot_be_made_is_removed(self):
         # Item 5 of round 3b: the folder made and `w` refused leaves neither the folder nor a descriptor.

@@ -48,12 +48,17 @@ names a test that shows nothing hostile happened without exercising a guard.
     only when it is not the root nor below it by identity, and the path Git is
     given names it (test_the_parent_is_taken_only_as_the_rule_says), and when it
     is on the project's file system (test_no_private_folder_on_the_projects_
-    file_system); the dry run's answer, private_base, takes the same rule and
-    "writable from here" (test_the_dry_run_answer_follows_the_same_rule). A
-    private folder whose `w` cannot be made is removed and its descriptor
-    closed (test_a_private_folder_whose_w_cannot_be_made_is_removed); `w` is
-    opened relative to it, following no link (test_w_swapped_after_git_is_
-    refused); a rename refused with EXDEV is the no-private-folder outcome
+    file_system); the walk up that decides "below the root" counts as inside
+    when it has not reached the top within WITHIN_DEPTH folders (test_a_walk_
+    up_too_deep_to_finish_counts_as_inside); the dry run's answer,
+    private_base, takes the same rule and "writable from here" (test_the_dry_
+    run_answer_follows_the_same_rule). The private folder is opened following
+    no link right after it is made (test_the_private_folder_swapped_for_a_link_
+    after_it_is_made_is_refused). A private folder whose `w` cannot be made is
+    removed and its descriptor closed (test_a_private_folder_whose_w_cannot_
+    be_made_is_removed); `w` is opened relative to it, following no link
+    (test_w_swapped_after_git_is_refused); a rename refused with EXDEV is the
+    no-private-folder outcome
     (test_a_rename_across_mounts_is_the_no_private_folder_outcome). Second layer
     there: the identity check before the private folder is removed (it keeps
     cleanup from deleting a folder put in its place).
@@ -72,14 +77,16 @@ names a test that shows nothing hostile happened without exercising a guard.
     after_git_is_refused): entries by name and by kind, none missing; HEAD
     exactly the ref to main; files of one name; config of one [core] section,
     Git's line shape, allowed keys and values, no key twice, and the required
-    keys. Second layers there: the size rule (the read itself stops one byte
-    past the cap, and a file over it fails HEAD's exact match or the config
-    rules anyway), the final-newline and ASCII rules (a value cut short, or a
-    byte outside ASCII, fails the value rule anyway), the fstat check of each
-    file read (it catches a file swapped in between the look and the read, a
-    race no test stages), and the check that
-    what lands is the .git moved in (the identity check right after the rename
-    refuses it first). --object-format=sha1 and --ref-format=files: pinned by
+    keys. Each file is opened without blocking and confirmed by fstat to be
+    the one the walk looked at (CleanInitTest.test_a_fifo_swapped_in_during_
+    the_walk_does_not_block: a FIFO with no writer put in its place would hold
+    the check). Second layers there: the size rule (the read itself stops one
+    byte past the cap, and a file over it fails HEAD's exact match or the
+    config rules anyway), the final-newline and ASCII rules (a value cut short,
+    or a byte outside ASCII, fails the value rule anyway), the read's
+    O_NOFOLLOW (a link swapped in opens another file, which the fstat refuses,
+    or the file looked at), and the check that what lands is the .git moved in
+    (the identity check right after the rename refuses it first). --object-format=sha1 and --ref-format=files: pinned by
     the argv test only. --git-dir: every init test. --work-tree: pinned by the
     argv test only (with --git-dir given and GIT_WORK_TREE dropped, Git takes
     its working folder, the same folder; test_a_work_tree_elsewhere_... also
@@ -1068,11 +1075,14 @@ def remove_folder(folder: Path, projects: Path, expect: Tuple[int, int]) -> bool
 # `adopt` is run from a shell that can write that folder.
 
 
+WITHIN_DEPTH = 4096  # folders walked up before giving up; a walk that has not reached the top by then counts as inside
+
+
 def _within(fd: int, root: Tuple[int, int]) -> bool:
     """Whether the folder held by `fd`, or any folder above it, is `root` by (device, inode)."""
     current = os.dup(fd)
     try:
-        for _ in range(4096):
+        for _ in range(WITHIN_DEPTH):
             info = os.fstat(current)
             if identity(info) == root:
                 return True
