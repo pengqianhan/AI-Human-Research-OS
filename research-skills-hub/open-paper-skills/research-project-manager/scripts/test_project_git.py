@@ -102,10 +102,10 @@ LAUNCH = TEMP / "launch" / "launch.py"  # a folder of its own: the launcher's fo
 LAUNCH.parent.mkdir()
 LAUNCH.write_text(
     "import runpy, sys\n"
-    "sys.path.insert(0, sys.argv[1])\n"
+    "here, temp, sys.argv = sys.argv[1], sys.argv[2], sys.argv[3:]\n"
+    "sys.path.insert(0, here)\n"
     "import project_git\n"
-    "project_git.system_temp = lambda: sys.argv[2]  # the tests' stand-in, never the real temporary folder\n"
-    "sys.argv = sys.argv[3:]\n"
+    "project_git.system_temp = lambda: temp  # the tests' stand-in, never the real temporary folder\n"
     "runpy.run_path(sys.argv[0], run_name='__main__')\n",
     encoding="utf-8",
 )
@@ -1215,15 +1215,31 @@ class PinnedInitTest(unittest.TestCase):
         self.assertFalse(os.path.lexists(self.project / ".git"), "the .git that failed the check was left")
 
     def test_a_listing_that_changes_between_reads_is_read_once(self):
-        # D1: listed with a .git on one read and without on the next must not pass as no .git, before the
-        # init (the first read) and just before the rename (the first read is empty, the second has it).
+        # D1: a .git listed on one read and gone on the next must not pass as success with no repository, at
+        # either site: before the init (the listings before Git runs change) and just before the rename (the
+        # listings after it). Which listing changes is tied to whether Git has run, not to a count of reads.
         cls = self.place_class()
-        for where, listings in (("before the init", [[".git"]]), ("before the rename", [[], [".git"]])):
+        real_run = project_git._run
+        for where in ("before the init", "before the rename"):
             with self.subTest(where):
-                reads = iter(listings + [[]] * 10)
-                with mock.patch.object(cls, "names", lambda place: next(reads)):
-                    self.assertEqual(self.init(), "git-exists")
-                self.assertFalse(os.path.lexists(self.project / ".git"))
+                project = self.projects / where.replace(" ", "-")
+                project.mkdir()
+                ran, flips = [], iter([[".git"]])            # one listing with it, then none
+
+                def names(place):
+                    return next(flips, []) if bool(ran) == (where == "before the rename") else []
+
+                def run(*args, **kwargs):
+                    ran.append(1)
+                    return real_run(*args, **kwargs)
+
+                with mock.patch.object(cls, "names", names), mock.patch.object(project_git, "_run", run):
+                    reason = init_project([FOUND], project, self.projects)
+                if reason == "":                             # a .git gone for good: a real repository is fine
+                    assert_empty_repository(self, project)
+                else:
+                    self.assertEqual(reason, "git-exists")
+                    self.assertFalse(os.path.lexists(project / ".git"))
 
     def test_an_interrupt_as_the_rename_completes_takes_the_git_back_out(self):
         # D2: the rename is done, then the interrupt arrives before the next line.
@@ -1340,6 +1356,23 @@ class PrivatePlaceTest(unittest.TestCase):
             self.assertNotEqual(os.path.realpath(found), os.path.realpath(named))
         if sys.platform == "darwin":
             self.assertTrue(found and os.path.isdir(found), found)   # the per-user folder from confstr
+
+    def test_the_script_cli_starts_gets_the_same_stand_in(self):
+        # The tests' own guard: the script in its own process uses SYSTEM_TEMP, never the real folder. It
+        # inits there when beside is unavailable, and has no private folder once SYSTEM_TEMP cannot hold one.
+        root = make_repo(self.parent)
+        self.beside_unavailable()
+        done = cli(root, "new", "Demo", env=clean_env())
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        assert_empty_repository(self, root / "projects-folder" / "Demo")
+        os.chmod(SYSTEM_TEMP, 0o500)
+        try:
+            done = cli(root, "new", "Other", env=clean_env())
+        finally:
+            os.chmod(SYSTEM_TEMP, 0o700)
+        self.assertIn(project_git.REASONS["no-private-folder"], done.stdout + done.stderr)
+        self.assertFalse(os.path.lexists(root / "projects-folder" / "Other" / ".git"))
+        self.assertEqual(self.prefixed(SYSTEM_TEMP), [])
 
     def test_beside_the_workspace_first(self):
         with recording_private() as made:
