@@ -601,6 +601,8 @@ def is_git_name(name: str) -> bool:
 
 HEAD_REF = re.compile(rb"ref:\s*refs/\S+\n?")      # a symbolic ref under refs/
 HEAD_OID = re.compile(rb"(?:[0-9a-f]{40}|[0-9a-f]{64})\n?")  # a full object id, SHA-1 or SHA-256
+HEAD_CAP = 256  # bytes: a ref or an id with its newline is far shorter; anything longer is refused
+READ_FLAGS = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
 
 
 def existing_repository_problem(git_dir: Path) -> str:
@@ -613,7 +615,10 @@ def existing_repository_problem(git_dir: Path) -> str:
     file (Git also takes a link whose target starts with refs/), nothing may
     follow the ref or the id but one newline (Git reads only their start), and
     objects/ and refs/ must be folders, not links. A commondir or gitdir file,
-    which names another repository, is refused (design §5.6 item 1).
+    which names another repository, is refused (design §5.6 item 1). HEAD is
+    opened without blocking or following a link, confirmed by fstat to be the
+    regular file lstat saw (so a FIFO swapped in cannot hold adopt), and read
+    once, bounded.
     """
     if entry_kind(git_dir) != "folder":
         return "not a folder"
@@ -624,10 +629,20 @@ def existing_repository_problem(git_dir: Path) -> str:
         info = os.lstat(git_dir / "HEAD")
         if not stat.S_ISREG(info.st_mode):
             return "HEAD is not a regular file"
-        with open(git_dir / "HEAD", "rb") as handle:
-            head = handle.read(256)
+        fd = os.open(git_dir / "HEAD", READ_FLAGS)
     except OSError:
         return "HEAD missing or unreadable"
+    try:
+        seen = os.fstat(fd)
+        if not stat.S_ISREG(seen.st_mode) or identity(seen) != identity(info):
+            return "HEAD is not the regular file that was looked at"
+        head = os.read(fd, HEAD_CAP + 1)
+    except OSError:
+        return "HEAD missing or unreadable"
+    finally:
+        os.close(fd)
+    if len(head) > HEAD_CAP:
+        return f"HEAD is over {HEAD_CAP} bytes"
     if not (HEAD_REF.fullmatch(head) or HEAD_OID.fullmatch(head)):
         return "HEAD is neither a ref under refs/ nor a full object id"
     for sub in ("objects", "refs"):

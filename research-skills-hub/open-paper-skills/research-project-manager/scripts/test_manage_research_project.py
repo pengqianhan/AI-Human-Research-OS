@@ -1067,11 +1067,41 @@ class GitignoreTests(FixtureCase):
         self.assertEqual(self.gitignore().read_bytes(), b"*.log\n/projects-folder/Demo/\nx\n")
 
 
+HEAD_PROBE = r'''
+import os, sys
+sys.path.insert(0, sys.argv[1])
+import project_git
+from pathlib import Path
+git_dir, decoy = Path(sys.argv[2]), Path(sys.argv[3])
+real_lstat = os.lstat
+def lstat(path, *a, **k):                    # the look sees a regular file; the open then meets the FIFO
+    return real_lstat(decoy) if Path(path) == git_dir / "HEAD" else real_lstat(path, *a, **k)
+project_git.os.lstat = lstat
+print(project_git.existing_repository_problem(git_dir))
+'''
+
+
 class GitShapeTests(FixtureCase):
     """A .git is a repository or it is refused (review findings F4 and F5)."""
 
     def no_git(self):
         return mock.patch.object(project_git, "locate", return_value=(None, "git-not-found"))
+
+    @unittest.skipIf(os.name == "nt" or not hasattr(os, "mkfifo"), "no FIFO on this OS")
+    def test_a_fifo_swapped_in_for_head_does_not_block(self) -> None:
+        # Adopt's look at an existing .git: HEAD seen as a regular file, then a FIFO with no writer at the open.
+        git_dir = self.tmp / "Fifo" / ".git"
+        for sub in ("objects", "refs"):
+            (git_dir / sub).mkdir(parents=True)
+        os.mkfifo(git_dir / "HEAD")
+        decoy = self.tmp / "decoy"
+        decoy.write_bytes(b"ref: refs/heads/main\n")
+        try:
+            done = subprocess.run([sys.executable, "-c", HEAD_PROBE, str(Path(mrp.__file__).parent), str(git_dir),
+                                   str(decoy)], capture_output=True, text=True, timeout=10)
+        except subprocess.TimeoutExpired:
+            self.fail("reading HEAD blocked on a FIFO")
+        self.assertEqual(done.stdout.strip(), "HEAD is not the regular file that was looked at", done.stderr)
 
     def git_entries(self, project: Path) -> list[str]:
         return sorted(p.relative_to(project).as_posix() for p in project.rglob("*") if project_git.is_git_name(p.name))
@@ -1154,6 +1184,8 @@ class GitShapeTests(FixtureCase):
             "ShortId": (b"ab" * 19 + b"a\n", mrp.ADOPT_GIT_NOT_REPOSITORY.format(rel="projects-folder/ShortId/")),
             "Empty": (b"", mrp.ADOPT_GIT_NOT_REPOSITORY.format(rel="projects-folder/Empty/")),
             "IdThenMore": (b"ab" * 20 + b" extra\n", mrp.ADOPT_GIT_NOT_REPOSITORY.format(rel="projects-folder/IdThenMore/")),
+            "TooLong": (b"ref: refs/heads/" + b"a" * project_git.HEAD_CAP + b"\n",   # a ref that a cut read would pass
+                        mrp.ADOPT_GIT_NOT_REPOSITORY.format(rel="projects-folder/TooLong/")),
         }
         for name, (head, text) in refused.items():
             with self.subTest(name):
