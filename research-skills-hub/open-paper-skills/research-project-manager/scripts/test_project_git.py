@@ -189,6 +189,13 @@ def fake_env(**extra) -> dict:
     return {**os.environ, **extra}
 
 
+def _kill_quietly(pid: int) -> None:
+    try:
+        os.kill(pid, 9)
+    except OSError:
+        pass
+
+
 class CommandTest(unittest.TestCase):
     """What every command carries, by construction."""
 
@@ -197,8 +204,9 @@ class CommandTest(unittest.TestCase):
         command = init_command(["git"], p)
         self.assertEqual(command[:3], ["git", f"--git-dir={p / '.git'}", f"--work-tree={p}"])
         self.assertEqual(command[-4:], ["init", "--quiet", "--template=", "--initial-branch=main"])
-        for flag in ("--no-lazy-fetch", "--no-optional-locks", "core.fsmonitor=false",
-                     f"core.hooksPath={project_git.DEV_NULL}", "protocol.allow=never"):
+        for flag in ("--no-lazy-fetch", "--no-replace-objects", "--no-optional-locks", "core.fsmonitor=false",
+                     f"core.hooksPath={project_git.DEV_NULL}", "protocol.allow=never",
+                     f"core.attributesFile={project_git.DEV_NULL}", "core.autocrlf=false", "core.longpaths=true"):
             self.assertIn(flag, command)
         for word in ("add", "commit", "config", "user.name", "user.email"):
             self.assertNotIn(word, command)
@@ -334,7 +342,13 @@ class FakeGitTest(unittest.TestCase):
     def test_entry_cap(self):
         ws = workspace()
         (ws / ".git").mkdir()
-        env = fake_env(FAKE_LS="x" * (project_git.TOKEN_CAP + 10))
+        # The cap bounds the one partial entry held between reads: an endless entry stops the read at once
+        # (without the cap it would run to the deadline).
+        endless = [sys.executable, "-c", "import sys\nwhile True: sys.stdout.write('x' * 65536)"]
+        start = time.monotonic()
+        self.assertEqual(tracked_count(endless, ws, "projects-folder/P", deadline=5.0), (None, "failed"))
+        self.assertLess(time.monotonic() - start, 3.0)
+        env = fake_env(FAKE_LS="x" * (project_git.TOKEN_CAP + 10))  # a cut one
         self.assertEqual(tracked_count(FAKE, ws, "projects-folder/P", env=env), (None, "failed"))
         self.assertEqual(tracked_count(FAKE, ws, "projects-folder/P", env=fake_env()), (2, ""))
 
@@ -365,6 +379,58 @@ class RunnerTest(unittest.TestCase):
         start = time.monotonic()
         self.assertEqual(locate(workspace(), git=[sys.executable, str(fake)], deadline=1.0), (None, "timed-out"))
         self.assertLess(time.monotonic() - start, 1.0 + 2 * project_git.KILL_GRACE + 0.5)
+
+    def alive_after(self, pidfile: Path) -> bool:
+        """Whether the process whose pid is in `pidfile` still runs, a moment after the call (its new
+        parent, init, reaps it once killed)."""
+        pid = int(pidfile.read_text())
+        self.addCleanup(_kill_quietly, pid)
+        time.sleep(0.5)
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        return True
+
+    @unittest.skipIf(os.name == "nt", "process groups are POSIX")
+    def test_a_git_past_the_deadline_is_killed_with_its_group(self):
+        pidfile = TEMP / f"slow-{os.urandom(4).hex()}.pid"
+        slow = TEMP / f"slow-{os.urandom(4).hex()}.py"
+        slow.write_text(  # the leader starts a child in its own group, then both sleep past the deadline
+            "import os, subprocess, sys, time\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(8)'])\n"
+            f"open({str(pidfile)!r}, 'w').write(str(child.pid))\n"
+            "time.sleep(8)\n", encoding="utf-8")
+        self.assertEqual(locate(workspace(), git=[sys.executable, str(slow)], deadline=1.0), (None, "timed-out"))
+        self.assertFalse(self.alive_after(pidfile), "a process of the timed-out git's group still runs")
+
+    @unittest.skipIf(not hasattr(os, "fork"), "no fork on this OS")
+    def test_a_child_left_holding_the_pipe_is_killed_with_the_group(self):
+        pidfile = TEMP / f"held-{os.urandom(4).hex()}.pid"
+        fake = TEMP / f"held-{os.urandom(4).hex()}.py"
+        fake.write_text(  # the leader exits at once; its child, in the same group, keeps stdout open
+            "import os, time\n"
+            "if os.fork() == 0:\n"
+            f"    open({str(pidfile)!r}, 'w').write(str(os.getpid()))\n"
+            "    time.sleep(8)\n"
+            "    os._exit(0)\n"
+            "time.sleep(0.2)\n"
+            "print('git version 2.50.0', flush=True)\n", encoding="utf-8")
+        self.assertEqual(locate(workspace(), git=[sys.executable, str(fake)], deadline=1.0), (None, "timed-out"))
+        self.assertFalse(self.alive_after(pidfile), "the child holding the pipe outlived the call")
+
+    def test_the_stub_probe_runs_with_gits_environment(self):
+        seen = {}
+
+        def record(command, **kwargs):
+            seen.update(kwargs.get("env") or {"<inherited>": "1"})
+            return subprocess.CompletedProcess(command, 0)
+
+        with mock.patch.dict(os.environ, {"DEVELOPER_DIR": "/elsewhere"}), \
+                mock.patch.object(project_git.subprocess, "run", record):
+            project_git.xcode_select(["/usr/bin/xcode-select", "-p"], 1.0)
+        self.assertNotIn("<inherited>", seen)
+        self.assertNotIn("DEVELOPER_DIR", seen)   # it would make the stub look installed
 
     def test_variables_that_choose_the_program_are_dropped(self):
         env = git_env({"PATH": "/bin", "DEVELOPER_DIR": "/x", "SDKROOT": "/x", "TOOLCHAINS": "x",
@@ -944,14 +1010,47 @@ class PinnedInitTest(unittest.TestCase):
 
     def test_the_private_folder_goes_in_every_outcome(self):
         before = private_leftovers()
-        self.assertEqual(self.init(git=FAKE, env=fake_env(FAKE_EXIT="1")), "failed")
-        self.assertEqual(self.init(git=FAKE, env=fake_env(FAKE_SLEEP="5"), deadline=1.0), "timed-out")
-        with mock.patch.object(project_git, "_run", side_effect=KeyboardInterrupt):
-            with self.assertRaises(KeyboardInterrupt):
-                self.init()
-        self.assertFalse(os.path.lexists(self.project / ".git"))
-        self.assertEqual(self.init(), "")
+        made = []
+        real_mkdtemp = tempfile.mkdtemp
+
+        def recording(*args, **kwargs):
+            path = real_mkdtemp(*args, **kwargs)
+            if os.path.basename(path).startswith(".research-os-init-"):
+                made.append(path)
+            return path
+
+        with mock.patch.object(tempfile, "mkdtemp", recording):
+            self.assertEqual(self.init(git=FAKE, env=fake_env(FAKE_EXIT="1")), "failed")
+            self.assertEqual(self.init(git=FAKE, env=fake_env(FAKE_SLEEP="5"), deadline=1.0), "timed-out")
+            with mock.patch.object(project_git, "_run", side_effect=KeyboardInterrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    self.init()
+            self.assertFalse(os.path.lexists(self.project / ".git"))
+            self.assertEqual(self.init(), "")
+        self.assertEqual(len(made), 4, "each init runs in a private folder of its own")
+        self.assertFalse(any(os.path.lexists(p) for p in made), "a private folder was left")
         self.assertEqual(private_leftovers(), before)
+
+    def place_class(self):
+        return project_git._Pinned if project_git.FD_SAFE else project_git._ByPath
+
+    def test_a_git_that_is_not_the_one_moved_in_is_left_alone(self):
+        with mock.patch.object(self.place_class(), "git_ident", return_value=(-2, -2)):
+            self.assertEqual(self.init(), "replaced")
+        self.assertTrue((self.project / ".git").is_dir(), "a .git not provably this call's was removed")
+
+    def test_cleanup_removes_only_the_git_it_moved_in(self):
+        cls = self.place_class()
+        real = cls.git_ident
+        calls = []
+
+        def ident(place):  # the first look, right after the move, sees ours; the cleanup's sees another
+            calls.append(1)
+            return real(place) if len(calls) == 1 else (-2, -2)
+
+        with mock.patch.object(cls, "git_ident", ident), mock.patch.object(cls, "still_named", lambda place: False):
+            self.assertEqual(self.init(), "moved-git-left")
+        self.assertTrue((self.project / ".git").is_dir(), "the cleanup removed a .git it could not prove was its own")
 
     def test_an_interrupt_after_the_move_takes_the_git_back_out(self):
         real = project_git._Pinned.still_named if project_git.FD_SAFE else project_git._ByPath.still_named

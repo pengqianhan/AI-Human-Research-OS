@@ -901,6 +901,28 @@ class GitignoreTests(FixtureCase):
         self.assertFalse(mrp.take_back_ignore_line(self.root, edit))
         self.assertEqual(self.gitignore().read_bytes(), b"*.log\n/projects-folder/A/\n")
 
+    def test_the_read_itself_is_bounded(self) -> None:
+        # A file that grows between the check and the read: the read stops at the cap.
+        for size, bounded in ((mrp.GITIGNORE_CAP + 1, True), (mrp.GITIGNORE_CAP, False)):
+            big = self.tmp / f"big-{size}"
+            big.write_bytes(b"x" * size)
+            fd = os.open(big, os.O_RDONLY)
+            try:
+                data = mrp._read_bounded(fd)
+            finally:
+                os.close(fd)
+            self.assertEqual(data is None, bounded)
+
+    def test_take_back_leaves_bytes_rewritten_in_place(self) -> None:
+        self.gitignore().write_bytes(b"*.log\n")
+        edit = mrp.add_ignore_line(self.root, "/projects-folder/A/")
+        with self.gitignore().open("r+b") as handle:         # same file, same size, other last bytes
+            handle.seek(-3, os.SEEK_END)
+            handle.write(b"Z")
+        after = self.gitignore().read_bytes()
+        self.assertFalse(mrp.take_back_ignore_line(self.root, edit))
+        self.assertEqual(self.gitignore().read_bytes(), after)
+
     def test_a_failed_init_after_an_edit_leaves_the_line_and_says_so(self) -> None:
         (self.root / ".git").mkdir()
         self.gitignore().write_bytes(b"*.log\n")
