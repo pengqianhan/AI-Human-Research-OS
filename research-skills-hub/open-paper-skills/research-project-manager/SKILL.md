@@ -131,7 +131,8 @@ It refuses, writing nothing: a name that is not an entry of
 `projects-folder/` exactly as listed (case included); a `.git` file or link
 in the project, a `.git` folder that fails Git's own repository test (a
 regular `HEAD` holding a ref under `refs/` or a full object id, and
-`objects/` and `refs/`), one holding a `commondir` or `gitdir` file, and a
+`objects/` and `refs/` folders it can search), one holding a `commondir` or
+`gitdir` file, and a
 `.git` in another case; and a workspace
 repository that still tracks files under the folder (they are untracked
 there first, a Human Owner decision) or whose index it cannot read (the

@@ -1139,6 +1139,28 @@ class GitShapeTests(FixtureCase):
         after.pop("projects-folder/templates/ai_research_template/.git/HEAD", None)
         self.assertEqual(after, before)                    # no row, no bullet, no idea change
 
+    @unittest.skipIf(os.name == "nt", "the folders are made unsearchable with POSIX modes")
+    def test_adopt_applies_gits_access_test(self) -> None:
+        # R9: Git's is_git_directory calls access(X_OK) on objects/ and refs/ and skips a .git that fails it;
+        # adopt registered such a .git, which left the project ignored by the workspace and in no repository.
+        for sub in ("objects", "refs"):
+            with self.subTest(sub):
+                name = f"Unsearchable{sub.title()}"
+                folder = self.hand_made(name)
+                for each in ("objects", "refs"):
+                    (folder / ".git" / each).mkdir(parents=True)
+                (folder / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+                os.chmod(folder / ".git" / sub, 0)
+                self.addCleanup(os.chmod, folder / ".git" / sub, 0o755)
+                if os.access(folder / ".git" / sub, os.X_OK):
+                    self.skipTest("this account searches a folder of mode 000 (root?)")
+                before = snapshot(self.root)
+                with self.no_git():
+                    code, _, err = run(self.root, "adopt", name)
+                self.assertEqual(code, 1, err)
+                self.assertIn(mrp.ADOPT_GIT_NOT_REPOSITORY.format(rel=f"projects-folder/{name}/"), err)
+                self.assertEqual(snapshot(self.root), before)
+
     def test_adopt_takes_a_git_folder_only_with_the_shape_of_a_repository(self) -> None:
         def shaped(git_dir: Path) -> None:
             for sub in ("objects", "refs"):

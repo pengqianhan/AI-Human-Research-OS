@@ -95,9 +95,9 @@ NAME_CASE = "{projects}/ already holds {entry}, the name {name} in another case;
 ADOPT_GIT_CASE = ("{rel} holds {entry}, which a case-insensitive file system takes for .git; adopt refuses "
                   "it: rename or remove it, then run again")
 ADOPT_GIT_NOT_REPOSITORY = ("{rel}.git is a folder without the shape of a Git repository (a regular HEAD file "
-                            "holding a ref under refs/ or a full object id, and objects/ and refs/ folders, "
-                            "none of them links); adopt refuses it: remove it or make it a repository, then "
-                            "run again")
+                            "holding a ref under refs/ or a full object id, and objects/ and refs/ folders "
+                            "Git can search, none of them links); adopt refuses it: remove it or make it a "
+                            "repository, then run again")
 ADOPT_GIT_POINTS_ELSEWHERE = ("{rel}.git holds a {file} file, which names another repository's files; adopt "
                               "refuses it: make the project a repository of its own, then run again")
 NEW_COPIED_GIT = ("the template's copy in {rel} holds {entry}, which a new project never takes from its "

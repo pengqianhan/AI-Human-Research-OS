@@ -656,7 +656,8 @@ def existing_repository_problem(git_dir: Path) -> str:
     Git's test is is_git_directory() and validate_headref() in setup.c (v2.56.1
     lines 350-400 and 413-449; the same at v2.54.0 353-416 and v2.55.0 352-415):
     HEAD a symbolic ref under refs/ or a full hex object id, and objects/ and
-    refs/ present. This is stricter where Git is loose: HEAD must be a regular
+    refs/ present and searchable (access X_OK; the lines are cited where it is
+    checked). This is stricter where Git is loose: HEAD must be a regular
     file (Git also takes a link whose target starts with refs/), nothing may
     follow the ref or the id but one newline (Git reads only their start), and
     objects/ and refs/ must be folders, not links. A commondir or gitdir file,
@@ -666,7 +667,8 @@ def existing_repository_problem(git_dir: Path) -> str:
     once, bounded. Tests, each rule alone (round 3b's mutation table): HEAD's
     content, the pointers, and the cap, GitShapeTests.test_adopt_checks_head_
     as_git_does_and_refuses_pointers; objects/ and refs/, test_adopt_takes_a_
-    git_folder_only_with_the_shape_of_a_repository; the open without blocking
+    git_folder_only_with_the_shape_of_a_repository, and searchable, test_adopt_
+    applies_gits_access_test; the open without blocking
     and the fstat, test_a_fifo_swapped_in_for_head_does_not_block. Second
     layers: lstat's regular-file look and O_NOFOLLOW (the open following no
     link fails on a link, and the fstat refuses anything but the regular file
@@ -700,6 +702,10 @@ def existing_repository_problem(git_dir: Path) -> str:
     for sub in ("objects", "refs"):
         if entry_kind(git_dir / sub) != "folder":
             return f"{sub}/ is not a folder"
+        # Git's own access test: access(X_OK) on each, in is_git_directory (setup.c v2.54.0 lines 441 and 447,
+        # v2.55.0 440 and 446, v2.56.1 438 and 444); a .git Git cannot search is one it skips.
+        if not os.access(git_dir / sub, os.X_OK):
+            return f"{sub}/ is not searchable"
     return ""
 
 
