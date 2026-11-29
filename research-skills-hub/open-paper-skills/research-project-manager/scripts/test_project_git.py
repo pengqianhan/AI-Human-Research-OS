@@ -416,7 +416,9 @@ class RunnerTest(unittest.TestCase):
             "    os._exit(0)\n"
             "time.sleep(0.2)\n"
             "print('git version 2.50.0', flush=True)\n", encoding="utf-8")
+        start = time.monotonic()
         self.assertEqual(locate(workspace(), git=[sys.executable, str(fake)], deadline=1.0), (None, "timed-out"))
+        self.assertLess(time.monotonic() - start, 1.0 + 2 * project_git.KILL_GRACE + 0.5)
         self.assertFalse(self.alive_after(pidfile), "the child holding the pipe outlived the call")
 
     def test_the_stub_probe_runs_with_gits_environment(self):
