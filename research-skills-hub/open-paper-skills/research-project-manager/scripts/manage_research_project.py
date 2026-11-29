@@ -814,7 +814,8 @@ def add_ignore_line(root: Path, entry: str) -> IgnoreEdit | None:
 
 def take_back_ignore_line(root: Path, edit: IgnoreEdit) -> bool:
     """Remove the bytes `add_ignore_line` appended, only while they are still the same file's last bytes
-    (and the file it created, once empty). False, and the file left as it is, otherwise."""
+    (and the file it created, once empty). False, and the file left as it is, otherwise. The size check is
+    a second layer: reading one byte more than was appended already sees anything written after it."""
     path = root / ".gitignore"
     try:
         opened = _open_gitignore(root, os.O_RDWR)

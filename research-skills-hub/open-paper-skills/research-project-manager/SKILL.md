@@ -79,11 +79,19 @@ the line `/projects-folder/<Name>/` is written to its `.gitignore` first
 project's files; a failed init takes the line back. The first commit is the
 Human Owner's, offered on Accept by `project-dispatch`.
 
-- Without a usable Git, `new` still creates and registers the project and
-  prints one `note:` line; `adopt <Name>` with Git gives it the repository.
+- Git runs only in a private folder outside the workspace, on the
+  project's file system (the system temporary folder, else the workspace's
+  parent); the new `.git` is checked there and moved in by one rename.
+- Without a usable Git, or with no such private folder, `new` still creates
+  and registers the project and prints one `note:` line; `adopt <Name>`
+  gives it the repository once the cause is gone.
 - Make projects in the main checkout. In a linked worktree the workspace
   ignores the new project, and its folder lives only in that worktree, so
   it goes when the worktree is removed.
+- Not guarded: a workspace that sits inside another Git repository (the
+  line and the tracked-files check concern the workspace root only), a
+  workspace `.git/index` rewritten to hide tracked files from `adopt`'s
+  check, and links in the template, which the copy follows.
 
 ### Adopt an existing project folder
 
