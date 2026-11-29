@@ -36,21 +36,20 @@ names a test that shows nothing hostile happened without exercising a guard.
     once), is refused just before the rename (RaceTest.test_a_git_link_file_or_
     folder_placed_during_the_init); the same check before the init is a second
     layer (the later one refuses the same; this one spares a Git run).
-    The private folder goes beside the workspace first (PrivatePlaceTest.test_
-    beside_the_workspace_first), in the system temporary folder second
-    (test_the_temp_folder_only_when_beside_cannot_hold_it), which is never taken
-    from the environment (test_the_system_temporary_folder_reads_no_environment);
-    it must be outside the workspace by identity, however the workspace is
-    spelled (test_a_temp_folder_inside_the_workspace_is_refused_however_spelled),
-    and on the project's file system (test_no_private_folder_on_the_projects_
+    The private folder goes beside the workspace only (PrivatePlaceTest.test_
+    the_private_folder_is_made_beside_the_workspace); when the workspace's
+    parent cannot hold it, nothing is made anywhere and Git never runs
+    (test_no_private_folder_when_beside_cannot_hold_it), and a TMPDIR, TEMP, or
+    TMP naming a folder inside the workspace, however spelled, changes nothing
+    (test_a_tmpdir_inside_the_workspace_changes_nothing). The parent is taken
+    only when it is not the root nor below it by identity, and the path Git is
+    given names it (test_the_parent_is_taken_only_as_the_rule_says), and when it
+    is on the project's file system (test_no_private_folder_on_the_projects_
     file_system); `w` is opened relative to it, following no link
     (test_w_swapped_after_git_is_refused); a rename refused with EXDEV is the
     no-private-folder outcome (test_a_rename_across_mounts_is_the_no_private_
-    folder_outcome). Second layers there: the check that the path Git is given
-    names the folder held (the workspace's path is resolved, so its parent is
-    the folder `..` reaches unless one above it was replaced since), and the
-    identity check before the private folder is removed (it keeps cleanup from
-    deleting a folder put in its place).
+    folder_outcome). Second layer there: the identity check before the private
+    folder is removed (it keeps cleanup from deleting a folder put in its place).
     The .git counts as this call's from before the rename (test_an_interrupt_
     as_the_rename_completes_takes_the_git_back_out); the .git placed must be the
     one made (test_a_git_that_is_not_the_one_moved_in_is_left_alone), the name
@@ -986,27 +985,14 @@ def remove_folder(folder: Path, projects: Path, expect: Tuple[int, int]) -> bool
 
 # --- Where the private folder goes ----------------------------------------------
 #
-# First beside the workspace: in its parent, reached from the pinned workspace
-# root's `..`. Second, only when the parent cannot hold it (not writable, or
-# another file system), in the platform's own temporary folder. Neither is taken
-# from TMPDIR, TEMP, or TMP. A base counts as outside the workspace only when no
-# folder on the way up from it is the workspace root by device and inode, so no
-# spelling of the workspace (a case variant, a firmlink, Unicode NFD) passes.
-
-DARWIN_USER_TEMP_DIR = 65537  # _CS_DARWIN_USER_TEMP_DIR in <unistd.h>; Python's os.confstr_names lacks it
-
-
-def system_temp() -> Optional[str]:
-    """The platform's own temporary folder, never one named by the environment: on macOS the per-user
-    one (confstr _CS_DARWIN_USER_TEMP_DIR); on other POSIX systems /tmp, the Filesystem Hierarchy
-    Standard's; on Windows none, since every temporary folder there is named by an environment variable
-    (TMP, TEMP, USERPROFILE). Tests replace this function; nothing outside the code chooses it."""
-    if sys.platform == "darwin":
-        try:
-            return os.confstr(DARWIN_USER_TEMP_DIR) or None
-        except (ValueError, OSError):
-            return None
-    return None if os.name == "nt" else "/tmp"
+# Beside the workspace only: in the folder that `..` of the pinned workspace
+# root reaches. No other folder is tried, and none is ever taken from TMPDIR,
+# TEMP, TMP, or any other name. That folder is accepted when it is not the root
+# itself (the top of a tree, where `..` is the folder), no folder above it is the
+# root (a workspace mounted below itself, where `..` leads back inside it), it is
+# on the project's device, and the path Git is given names it by device and
+# inode. Anything else is no-private-folder: the project gets the note, and
+# `adopt` is run from a shell that can write that folder.
 
 
 def _within(fd: int, root: Tuple[int, int]) -> bool:
@@ -1028,16 +1014,14 @@ def _within(fd: int, root: Tuple[int, int]) -> bool:
         os.close(current)
 
 
-def _bases(root_fd: int, workspace: Path):
-    """(kind, open the base folder, the path Git will be given for it), in the order they are tried."""
-    yield "beside", (lambda: os.open("..", O_DIR, dir_fd=root_fd)), workspace.parent
-    temp = system_temp()
-    if temp:
-        yield "temp", (lambda: os.open(temp, O_DIR)), Path(os.path.realpath(temp))
+def _beside(root_fd: int) -> int:
+    """The folder `..` of the pinned workspace root reaches, opened without following a link."""
+    return os.open("..", O_DIR, dir_fd=root_fd)
 
 
 def _base_fit(fd: int, path: Path, device: int, root: Tuple[int, int]) -> bool:
-    """The base is on the project's file system, outside the workspace by identity, and `path` names it."""
+    """The rule above: the folder held by `fd` is not the root and no folder above it is (by identity), it
+    is on the project's device, and `path` names it."""
     info = os.fstat(fd)
     if info.st_dev != device or _within(fd, root):
         return False
@@ -1047,11 +1031,33 @@ def _base_fit(fd: int, path: Path, device: int, root: Tuple[int, int]) -> bool:
         return False
 
 
+def _open_base(root_fd: int, path: Path, device: int, root: Tuple[int, int], log: Log) -> Optional[int]:
+    """The workspace's parent, open, when the rule above accepts it (`path` is the path Git will be given
+    for it); None otherwise."""
+    try:
+        fd = _beside(root_fd)
+    except OSError as exc:
+        log(f"private folder: the workspace's parent cannot be opened: {exc}")
+        return None
+    try:
+        if _base_fit(fd, path, device, root):
+            return fd
+        log("private folder: the workspace's parent is the workspace or below it, on another file system, "
+            "or not the folder its path names")
+    except OSError as exc:
+        log(f"private folder: {exc}")
+    except BaseException:
+        os.close(fd)
+        raise
+    os.close(fd)
+    return None
+
+
 class _Private:
     """The private folder, pinned at creation: Git is given its path; everything else goes through its descriptor."""
 
-    def __init__(self, base_fd: int, base_path: Path, kind: str):
-        self.base_fd, self.kind = base_fd, kind
+    def __init__(self, base_fd: int, base_path: Path):
+        self.base_fd = base_fd
         self.name = PRIVATE_PREFIX + secrets.token_hex(8)
         os.mkdir(self.name, 0o700, dir_fd=base_fd)
         try:
@@ -1083,8 +1089,7 @@ class _Private:
 class _PrivateByPath:
     """The same by path, where there are no directory descriptors (Windows)."""
 
-    def __init__(self, base_path: Path, kind: str):
-        self.kind = kind
+    def __init__(self, base_path: Path):
         self.path = base_path / (PRIVATE_PREFIX + secrets.token_hex(8))
         self.path.mkdir(mode=0o700)
         (self.path / "w").mkdir(mode=0o700)
@@ -1100,57 +1105,51 @@ class _PrivateByPath:
 
 
 def make_private(place, workspace: Path, log: Log = _quiet):
-    """The private folder for one init, beside the workspace or in the system temporary folder; None when
-    neither can hold it."""
-    device = place.ident[0]
+    """The private folder for one init, beside the workspace; None when the workspace's parent cannot hold it."""
+    device, path = place.ident[0], workspace.parent
     if not FD_SAFE:
-        for kind, path in (("beside", workspace.parent),):
-            try:
-                if os.stat(path).st_dev == device:
-                    return _PrivateByPath(path, kind)
-            except OSError as exc:
-                log(f"private folder {kind}: {exc}")
+        try:
+            if os.stat(path).st_dev == device:
+                return _PrivateByPath(path)
+            log("private folder: the workspace's parent is on another file system")
+        except OSError as exc:
+            log(f"private folder: {exc}")
         return None
-    for kind, opener, path in _bases(place.root, workspace):
-        try:
-            fd = opener()
-        except OSError as exc:
-            log(f"private folder {kind}: {exc}")
-            continue
-        try:
-            if _base_fit(fd, path, device, place.root_ident):
-                return _Private(fd, path, kind)
-            log(f"private folder {kind}: another file system, inside the workspace, or the path names another folder")
-        except OSError as exc:
-            log(f"private folder {kind}: {exc}")
+    fd = _open_base(place.root, path, device, place.root_ident, log)
+    if fd is None:
+        return None
+    try:
+        return _Private(fd, path)  # it holds `fd` from here
+    except OSError as exc:
+        log(f"private folder: {exc}")
+    except BaseException:
         os.close(fd)
+        raise
+    os.close(fd)
     return None
 
 
 def private_base(device: int, workspace: Path) -> Optional[Path]:
-    """Where the private folder would go, decided without writing anything; None when nowhere fits."""
+    """Where the private folder would go, by make_private's rule and without writing anything: the
+    workspace's parent when that rule accepts it and it is writable from here; None otherwise."""
     workspace = Path(os.path.realpath(workspace))
+    path = workspace.parent
     if not FD_SAFE:
-        return workspace.parent if os.access(workspace.parent, os.W_OK | os.X_OK) else None
+        try:
+            fits = os.stat(path).st_dev == device
+        except OSError:
+            fits = False
+        return path if fits and os.access(path, os.W_OK | os.X_OK) else None
     try:
         root_fd = os.open(str(workspace), O_DIR)
     except OSError:
         return None
     try:
-        root = identity(os.fstat(root_fd))
-        for kind, opener, path in _bases(root_fd, workspace):
-            try:
-                fd = opener()
-            except OSError:
-                continue
-            try:
-                if _base_fit(fd, path, device, root) and os.access(path, os.W_OK | os.X_OK):
-                    return path
-            except OSError:
-                pass
-            finally:
-                os.close(fd)
-        return None
+        fd = _open_base(root_fd, path, device, identity(os.fstat(root_fd)), _quiet)
+        if fd is None:
+            return None
+        os.close(fd)
+        return path if os.access(path, os.W_OK | os.X_OK) else None
     finally:
         os.close(root_fd)
 

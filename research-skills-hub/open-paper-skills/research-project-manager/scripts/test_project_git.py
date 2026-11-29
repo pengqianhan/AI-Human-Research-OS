@@ -29,7 +29,7 @@ HERE = Path(__file__).resolve().parent
 SCRIPT = HERE / "manage_research_project.py"
 import project_git  # noqa: E402
 from project_git import find_git, git_env, init_command, init_project, locate, ls_files_command, tracked_count  # noqa: E402
-from test_manage_research_project import REAL_SYSTEM_TEMP, SYSTEM_TEMP, TEST_ROOT, make_repo  # noqa: E402  (the one root)
+from test_manage_research_project import TEST_ROOT, make_repo  # noqa: E402  (the fixture workspace, the one root)
 
 TEMP = Path(tempfile.mkdtemp(prefix="git-", dir=TEST_ROOT)).resolve()  # every fixture lives here, under the one root
 HOME = TEMP / "home"
@@ -98,25 +98,11 @@ def clean_env(**extra) -> dict:
     return env
 
 
-LAUNCH = TEMP / "launch" / "launch.py"  # a folder of its own: the launcher's folder leads its sys.path
-LAUNCH.parent.mkdir()
-LAUNCH.write_text(
-    "import runpy, sys\n"
-    "here, temp, sys.argv = sys.argv[1], sys.argv[2], sys.argv[3:]\n"
-    "sys.path.insert(0, here)\n"
-    "import project_git\n"
-    "project_git.system_temp = lambda: temp  # the tests' stand-in, never the real temporary folder\n"
-    "runpy.run_path(sys.argv[0], run_name='__main__')\n",
-    encoding="utf-8",
-)
-
-
 def cli(root: Path, *argv: str, env: dict) -> subprocess.CompletedProcess:
-    """The skill's script in its own process, always with --repo and its cwd in the fixture; only its
-    system_temp is replaced, by the same stand-in as in this process."""
+    """The skill's script in its own process, always with --repo and its cwd in the fixture."""
     inside(root)
-    return subprocess.run([sys.executable, str(LAUNCH), str(HERE), str(SYSTEM_TEMP), str(SCRIPT), "--repo", str(root),
-                           *argv], cwd=root, env=env, capture_output=True, text=True)
+    return subprocess.run([sys.executable, str(SCRIPT), "--repo", str(root), *argv], cwd=root, env=env,
+                          capture_output=True, text=True)
 
 
 def folder() -> Path:
@@ -886,8 +872,8 @@ def tree(path: Path) -> dict:
 
 def private_leftovers() -> set:
     """Private folders anywhere one can be made in these tests: beside each test workspace (in TEMP or a
-    folder of it), and in the tests' stand-in for the system temporary folder."""
-    bases = [TEMP, SYSTEM_TEMP] + [p for p in TEMP.iterdir() if p.is_dir() and not p.is_symlink()]
+    folder of it)."""
+    bases = [TEMP] + [p for p in TEMP.iterdir() if p.is_dir() and not p.is_symlink()]
     found = set()
     for base in bases:
         try:
@@ -1320,7 +1306,7 @@ class PinnedInitTest(unittest.TestCase):
 @needs_git
 @unittest.skipUnless(project_git.FD_SAFE, "the private folder is placed through descriptors on POSIX only")
 class PrivatePlaceTest(unittest.TestCase):
-    """Round 3, part B: where the private folder goes, decided by identity and never by the environment."""
+    """Where the private folder goes: beside the workspace only, taken by identity, never from the environment."""
 
     def setUp(self):
         self.parent = folder()                    # the workspace's own parent, which some tests make unwritable
@@ -1328,11 +1314,7 @@ class PrivatePlaceTest(unittest.TestCase):
         self.projects = self.ws / "projects-folder"
         self.project = self.projects / "P"
         self.project.mkdir(parents=True)
-        self.temp = folder()                      # stands in for the system temporary folder
         self.addCleanup(os.chmod, self.parent, 0o755)
-        self.temp_patch = mock.patch.object(project_git, "system_temp", return_value=str(self.temp))
-        self.temp_patch.start()
-        self.addCleanup(self.temp_patch.stop)
 
     def init(self, **kw):
         return init_project([FOUND], self.project, self.projects, **kw)
@@ -1348,85 +1330,84 @@ class PrivatePlaceTest(unittest.TestCase):
     def prefixed(self, folder_: Path) -> list:
         return [n for n in os.listdir(folder_) if n.startswith(".research-os-init-")]
 
-    def test_the_system_temporary_folder_reads_no_environment(self):
-        named = folder()                                   # the real function, which only reads
-        with mock.patch.dict(os.environ, {"TMPDIR": str(named), "TEMP": str(named), "TMP": str(named)}):
-            found = REAL_SYSTEM_TEMP()
-        if found is not None:
-            self.assertNotEqual(os.path.realpath(found), os.path.realpath(named))
-        if sys.platform == "darwin":
-            self.assertTrue(found and os.path.isdir(found), found)   # the per-user folder from confstr
-
-    def test_the_script_cli_starts_gets_the_same_stand_in(self):
-        # The tests' own guard: the script in its own process uses SYSTEM_TEMP, never the real folder. It
-        # inits there when beside is unavailable, and has no private folder once SYSTEM_TEMP cannot hold one.
-        root = make_repo(self.parent)
-        self.beside_unavailable()
-        done = cli(root, "new", "Demo", env=clean_env())
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        assert_empty_repository(self, root / "projects-folder" / "Demo")
-        os.chmod(SYSTEM_TEMP, 0o500)
-        try:
-            done = cli(root, "new", "Other", env=clean_env())
-        finally:
-            os.chmod(SYSTEM_TEMP, 0o700)
-        self.assertIn(project_git.REASONS["no-private-folder"], done.stdout + done.stderr)
-        self.assertFalse(os.path.lexists(root / "projects-folder" / "Other" / ".git"))
-        self.assertEqual(self.prefixed(SYSTEM_TEMP), [])
-
-    def test_beside_the_workspace_first(self):
+    def test_the_private_folder_is_made_beside_the_workspace(self):
         with recording_private() as made:
             self.assertEqual(self.init(), "")
         self.assertEqual([p.parent for p in made], [self.parent])
-        self.assertEqual(self.prefixed(self.temp), [])
         self.assertEqual(self.prefixed(self.parent), [], "the private folder was left")
         assert_empty_repository(self, self.project)
 
-    def test_the_temp_folder_only_when_beside_cannot_hold_it(self):
+    def test_no_private_folder_when_beside_cannot_hold_it(self):
+        # No second place: with the workspace's parent unwritable, nothing is made anywhere and Git never runs.
         self.beside_unavailable()
-        with recording_private() as made:
-            self.assertEqual(self.init(), "")
-        self.assertEqual([p.parent for p in made], [self.temp])
-        self.assertEqual(self.prefixed(self.temp), [])
-        assert_empty_repository(self, self.project)
-        self.temp_patch.stop()
-        with mock.patch.object(project_git, "system_temp", return_value=None):
-            shutil.rmtree(self.project / ".git")
+        before = private_leftovers()
+        with recording_private() as made, mock.patch.object(project_git, "_run") as run:
             self.assertEqual(self.init(), "no-private-folder")
-        self.temp_patch.start()
+        self.assertEqual(made, [])
+        self.assertFalse(run.called, "Git ran with no private folder")
+        self.assertFalse(os.path.lexists(self.project / ".git"))
+        self.assertEqual(private_leftovers(), before)
 
-    def test_tmpdir_is_never_read(self):
-        named = folder()
-        self.beside_unavailable()
-        with mock.patch.dict(os.environ, {"TMPDIR": str(named), "TEMP": str(named), "TMP": str(named)}):
-            with recording_private() as made:
-                self.assertEqual(self.init(), "")
-        self.assertEqual([p.parent for p in made], [self.temp])
-        self.assertEqual(os.listdir(named), [])
-
-    def test_a_temp_folder_inside_the_workspace_is_refused_however_spelled(self):
-        # R1: a spelling of the workspace is still the workspace, by device and inode.
-        self.beside_unavailable()
-        inner = self.ws / "tmp"
-        inner.mkdir()
-        spellings = {"nested": str(inner)}
-        if os.path.exists(self.ws / "TMP") and os.path.samefile(self.ws / "TMP", inner):
-            spellings["case variant"] = str(self.ws / "TMP")
-        nfc = self.ws / "café"
+    def spellings(self, inner: Path) -> dict:
+        """`inner`, a folder inside the workspace, spelled every way this file system allows."""
+        spelled = {"nested": str(inner)}
+        upper = inner.parent / inner.name.upper()
+        if os.path.exists(upper) and os.path.samefile(upper, inner):
+            spelled["case variant"] = str(upper)
+        nfc = inner / "café"
         nfc.mkdir()
-        nfd = self.ws / "café"
+        nfd = inner / "café"
         if os.path.exists(nfd) and os.path.samefile(nfd, nfc):
-            spellings["Unicode NFD"] = str(nfd)
+            spelled["Unicode NFD"] = str(nfd)
         firm = Path("/System/Volumes/Data" + str(inner))
         if sys.platform == "darwin" and firm.exists() and os.path.samefile(firm, inner):
-            spellings["firmlink"] = str(firm)
-        sys.stderr.write(f"\n[spellings staged on {sys.platform}: {sorted(spellings)}]\n")
-        for name, spelled in spellings.items():
+            spelled["firmlink"] = str(firm)
+        sys.stderr.write(f"\n[spellings staged on {sys.platform}: {sorted(spelled)}]\n")
+        return spelled
+
+    def test_a_tmpdir_inside_the_workspace_changes_nothing(self):
+        # R1's input: TMPDIR, TEMP, and TMP naming a folder inside the workspace, however spelled. The private
+        # folder is still made beside the workspace, and nothing is made under that folder.
+        inner = self.ws / "tmp"
+        inner.mkdir()
+        for name, spelled in self.spellings(inner).items():
             with self.subTest(name):
-                with mock.patch.object(project_git, "system_temp", return_value=spelled):
-                    self.assertEqual(self.init(), "no-private-folder")
-                self.assertEqual(self.prefixed(inner) + self.prefixed(nfc), [])
-                self.assertFalse(os.path.lexists(self.project / ".git"))
+                with mock.patch.dict(os.environ, {"TMPDIR": spelled, "TEMP": spelled, "TMP": spelled}):
+                    with recording_private() as made:
+                        self.assertEqual(self.init(), "")
+                self.assertEqual([p.parent for p in made], [self.parent])
+                self.assertEqual(sorted(p.name for p in inner.rglob("*")), ["café"], "something was made in it")
+                assert_empty_repository(self, self.project)
+                shutil.rmtree(self.project / ".git")
+
+    def test_the_parent_is_taken_only_as_the_rule_says(self):
+        # The rule's cases that a plain tree cannot stage, each alone, through make_private with what `..`
+        # opens and the path Git would be given set by the test: the root itself (the top of a tree, where
+        # `..` is the folder), a folder below the root (a workspace mounted below itself, where `..` leads back
+        # inside it), and a path that names a folder other than the one opened.
+        inner = self.ws / "inner"
+        inner.mkdir()
+        other = folder()
+        cases = {
+            "the root itself": (self.ws, self.ws / "w"),
+            "a folder below the root": (inner, inner / "w"),
+            "a path naming another folder": (self.parent, other / "w"),
+        }
+        place = project_git.pin(self.project, self.projects)
+        try:
+            for name, (opened, workspace) in cases.items():
+                with self.subTest(name):
+                    with mock.patch.object(project_git, "_beside", lambda root_fd, o=opened: os.open(o, project_git.O_DIR)):
+                        self.assertIsNone(project_git.make_private(place, workspace))
+                    for base in (self.ws, inner, other, self.parent):
+                        self.assertEqual(self.prefixed(base), [], f"a private folder was made in {base}")
+            private = project_git.make_private(place, self.ws)       # the control: the real parent is taken
+            self.assertIsNotNone(private)
+            self.assertEqual(private.path.parent, self.parent)
+            private.remove(lambda line: None)
+        finally:
+            place.close()
+        self.assertEqual(self.prefixed(self.parent), [])
 
     def test_a_rename_across_mounts_is_the_no_private_folder_outcome(self):
         cls = project_git._Pinned
