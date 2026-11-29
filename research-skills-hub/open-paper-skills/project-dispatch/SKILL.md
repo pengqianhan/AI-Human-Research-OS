@@ -12,7 +12,7 @@ subscription. Your job is to brief, dispatch, track, verify, and report, so the
 human never has to switch into a project to follow it.
 
 Commands below run from the repository root; `H` stands for
-`python os-harness/harness.py`. Vocabulary follows [CONTEXT.md](../../../CONTEXT.md):
+`uv run --no-project --python 3.12 -- python os-harness/harness.py`. Vocabulary follows [CONTEXT.md](../../../CONTEXT.md):
 a dispatched turn is an **Agent Run** on a **Research Task**, and each project
 has one **Write Lease**: at most one running session per project.
 
@@ -28,10 +28,15 @@ has one **Write Lease**: at most one running session per project.
    `claude`. The mode is `read-only` for questions and reviews, `workspace` for
    file edits only, and `full` when the task must run code (Claude refuses shell
    commands in the other modes).
-4. Note the baseline: `git status --porcelain -- projects-folder/<P>`. Files
-   already listed there are not the run's changes; copy any of them the run
-   will also edit (it always edits `PROJECT_MEMORY.md`) to a scratch location,
-   so the review can separate the run's edits from earlier ones.
+4. Note the baseline. A project whose `.git` is a folder of its own is its own
+   repository: its baseline is `git -C projects-folder/<P> status --porcelain`
+   now, plus the harness's start record once the run starts (the `git` field
+   of the turn's `prompt` record, in the trace file `H show <id>` names: the
+   commit and the files already changed). Any other project's baseline is
+   `git status --porcelain -- projects-folder/<P>`. Files already listed there
+   are not the run's changes; copy any of them the run will also edit (it
+   always edits `PROJECT_MEMORY.md`) to a scratch location, so the review can
+   separate the run's edits from earlier ones.
 5. Write the brief from the template below. Dispatch when the human asked for
    this specific work or confirmed your brief.
 6. Dispatch, passing the brief on stdin:
@@ -81,8 +86,10 @@ When a run ends `ok` or `failed`:
 
 1. Read the agent's final report (`last_result`, or `H show <id>`).
 2. Verify it yourself: run every validation command from the brief, and diff
-   `git status --porcelain` against the baseline. A change outside the project
-   directory is a boundary breach; report it first.
+   the baseline's status command, run again, against the baseline (the `done`
+   record's `git` field holds the end state). Then run the workspace's own
+   `git status --porcelain`: a change outside the project directory is a
+   boundary breach; report it first.
 3. Check that `PROJECT_MEMORY.md` gained the run's Progress Log bullet.
 4. Report to the human: files changed, each "Done when" criterion as met or
    unmet with its evidence, deviations, and open questions. Ask for acceptance.
@@ -93,7 +100,14 @@ the agent's word.
 ## 4. Act on the human's decision
 
 - **Accept**: append `(accepted YYYY-MM-DD)` to the run's Progress Log bullet,
-  then offer to commit; the human decides.
+  then offer to commit; the human decides. The commit goes in the project's
+  own repository when it has one (`git -C projects-folder/<P> commit`; a
+  project made by `research-project-manager new` starts with no commit, so
+  this is its first), else in the workspace's. Before offering it, show the
+  name and email it would carry (`git -C <that repository> config user.name`,
+  and `user.email`). When either is unset, commit nothing: say so, and show
+  the human the two `git config` commands to run, since Git on macOS makes
+  the commit anyway with the account's name and the machine's host name.
 - **Revise**: `H resume <id> --detach -` with the feedback on stdin; the session
   keeps its context. Review again when it ends.
 - **Reject**: report which files the run changed; revert them only on the
