@@ -195,10 +195,16 @@ describe("findGit", () => {
     const env = { PATH: "/usr/bin:/bin", HOME: root, xcrun_db: cache };
     const workspace = tempTree({ "projects-folder/P/PROJECT_MEMORY.md": "# P\n", "projects-folder/P/Code/a.txt": "a\n" });
     const git = await findGit({ env, dir: workspace, probe: realProbe(env) });
-    // The fail-safe and the pin: nothing below runs unless the git found is not the shim (gitEnv drops xcrun_db,
-    // so with the rule removed the handler would run the shim against the real cache). The fail-safe compares
-    // device and inode here, not through isMacShim, so it holds with the code under test broken.
-    assert.ok(git !== null && !sameFile(git, SHIM), `the git found is ${git}`);
+    assert.ok(git !== null, "no git found with /usr/bin first");
+    // The end-to-end check that can fail: the git found, run with the poisoned scratch cache in xcrun_db (safe
+    // whatever it is, the cache being scratch). Were it the shim, the planted program would run.
+    spawnSync(git, ["--version"], { env: shimEnv });
+    assert.equal(existsSync(marker), false, "the git found runs what the poisoned cache names: it is the shim");
+    // The pin and the fail-safe: nothing below runs unless the git found is not the shim, compared by device and
+    // inode here, not through isMacShim, so it holds with the code under test broken. Below, the handler runs Git
+    // with gitEnv, which drops xcrun_db: a shim there would read the per-user cache, so the last check cannot
+    // fail on its own and is the reproduction's shape only; this assertion and the one above are what fail.
+    assert.ok(!sameFile(git, SHIM), `the git found is the shim: ${git}`);
     const found: string = git;
     const project = join(workspace, "projects-folder", "P");
     const hermetic = { PATH: "/usr/bin:/bin", HOME: root, xcrun_db: cache, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
@@ -210,7 +216,7 @@ describe("findGit", () => {
     const { handler } = client(workspace, processRunner(env), () => {}, async () => found);
     const res = await handler(new Request("app://code-view/api/code-view/git/log?project=P"));
     assert.equal(res.status, 200, await res.clone().text());
-    assert.equal(existsSync(marker), false, "the program the poisoned cache names ran as git");
+    assert.equal(existsSync(marker), false, "the planted program ran (not proof by itself: gitEnv drops xcrun_db)");
   });
 });
 
