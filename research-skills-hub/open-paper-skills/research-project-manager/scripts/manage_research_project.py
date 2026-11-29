@@ -850,7 +850,9 @@ class Finding:
     message: str
 
 
-def validate_repo(root: Path, contract: Contract) -> list[Finding]:
+def validate_repo(root: Path, contract: Contract, absent_ok: bool = False) -> list[Finding]:
+    """With `absent_ok`, a row whose folder is missing and ignored by the workspace's
+    .gitignore (its own repository, not in this checkout) is a warning, not an error."""
     findings: list[Finding] = []
 
     def error(scope: str, code: str, message: str) -> None:
@@ -963,16 +965,27 @@ def validate_repo(root: Path, contract: Contract) -> list[Finding]:
             warning(scope, "index_bullet_missing",
                     f"{contract.index_file} has no bullet for {project.name}/ under {contract.index_heading!r}")
 
+    ignored = read_gitignore(root) if absent_ok else b""
+    absent: set[Path] = set()
     for row in portfolio.rows:
         path = row.path()
         directory = root / path if path else None
         if directory is None or directory not in project_dirs:
-            error("portfolio", "phantom_row", f"row {row.cells.get('Path', '')!r} has no project directory")
+            if (absent_ok and directory is not None and not os.path.lexists(directory)
+                    and has_ignore_line(ignored, f"/{path}/")):
+                absent.add(directory)
+                warning("portfolio", "project_not_in_checkout",
+                        f"row {row.cells.get('Path', '')!r}: the folder is not in this checkout, "
+                        f"and the workspace's .gitignore has /{path}/ (its own repository)")
+            else:
+                error("portfolio", "phantom_row", f"row {row.cells.get('Path', '')!r} has no project directory")
 
     for idea_path, target in promoted_ideas(root, contract):
         rel = idea_path.relative_to(root)
         if not target:
             error("ideas", "promoted_idea_without_project", f"{rel} is promoted but has no `project:`")
+        elif Path(os.path.normpath(idea_path.parent / target)) in absent:
+            continue                                   # its row's project_not_in_checkout says it
         elif Path(os.path.normpath(idea_path.parent / target)) not in project_dirs:
             error("ideas", "promoted_idea_without_project", f"{rel} `project:` {target} is not a project directory")
     return findings
@@ -1071,7 +1084,7 @@ def command_status(args: argparse.Namespace) -> None:
 def command_validate(args: argparse.Namespace) -> None:
     contract = load_contract()
     root = repo_root(args, contract)
-    findings = validate_repo(root, contract)
+    findings = validate_repo(root, contract, absent_ok=args.absent_ok)
     projects, _ = discover(root, contract)
     if args.project:
         if not any(project.name == args.project for project in projects):
@@ -1331,6 +1344,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("project", nargs="?", help="restrict findings to one project")
     p.add_argument("--all", action="store_true", help="every project (the default)")
     p.add_argument("--json", action="store_true")
+    p.add_argument("--absent-ok", action="store_true",
+                   help="a row whose folder is missing and ignored by the workspace's .gitignore is a warning")
     p.set_defaults(func=command_validate)
 
     p = sub.add_parser("new", help="instantiate a project from a template and register it")

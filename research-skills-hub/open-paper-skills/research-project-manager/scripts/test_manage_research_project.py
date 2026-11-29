@@ -788,6 +788,66 @@ class ValidateTests(FixtureCase):
         self.assertIn("stray_directory", out)
 
 
+class AbsentOkTests(FixtureCase):
+    """`validate --absent-ok`: a project that is its own repository, absent from a checkout of the workspace."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        with mock.patch.object(project_git, "locate", return_value=(None, "git-not-found")):
+            self.new_demo()                          # from ideas/demo.md, so the idea points at it
+
+    def findings(self, absent_ok: bool) -> dict[str, list[str]]:
+        found: dict[str, list[str]] = {}
+        for f in mrp.validate_repo(self.root, mrp.load_contract(), absent_ok=absent_ok):
+            found.setdefault(f.level, []).append(f.code)
+        return found
+
+    def remove_folder(self) -> None:
+        shutil.rmtree(self.root / "projects-folder" / "Demo")
+
+    def test_a_missing_ignored_folder_is_one_warning_with_the_flag(self) -> None:
+        (self.root / ".gitignore").write_bytes(b"*.log\n/projects-folder/Demo/\n")
+        self.remove_folder()
+        without = self.findings(False)
+        self.assertIn("phantom_row", without["error"])
+        self.assertIn("promoted_idea_without_project", without["error"])
+        with_flag = self.findings(True)
+        self.assertNotIn("error", with_flag)
+        self.assertEqual(with_flag["warning"].count("project_not_in_checkout"), 1)
+        code, out, _ = run(self.root, "validate")
+        self.assertEqual(code, 1)
+        code, out, _ = run(self.root, "validate", "--absent-ok")
+        self.assertEqual(code, 0)
+        self.assertIn("project_not_in_checkout", out)
+        code, out, _ = run(self.root, "validate", "--absent-ok", "--json")
+        self.assertEqual(code, 0)
+        self.assertIn('"ok": true', out)
+        self.assertIn('"code": "project_not_in_checkout"', out)
+        self.assertIn('"level": "warning"', out)
+
+    def test_a_missing_folder_without_its_line_stays_an_error(self) -> None:
+        (self.root / ".gitignore").write_bytes(b"*.log\n/projects-folder/Other/\n")
+        self.remove_folder()
+        with_flag = self.findings(True)
+        self.assertIn("phantom_row", with_flag["error"])
+        self.assertIn("promoted_idea_without_project", with_flag["error"])
+        self.assertNotIn("project_not_in_checkout", with_flag.get("warning", []))
+        code, _, _ = run(self.root, "validate", "--absent-ok")
+        self.assertEqual(code, 1)
+
+    def test_a_folder_that_is_present_keeps_todays_errors(self) -> None:
+        (self.root / ".gitignore").write_bytes(b"/projects-folder/Demo/\n")
+        (self.root / "projects-folder" / "Demo" / "PROJECT_MEMORY.md").unlink()   # present, not a project
+        with_flag = self.findings(True)
+        self.assertIn("phantom_row", with_flag["error"])
+        self.assertIn("stray_directory", with_flag["error"])
+        self.assertNotIn("project_not_in_checkout", with_flag.get("warning", []))
+
+    def test_the_flag_changes_nothing_else(self) -> None:
+        (self.root / ".gitignore").write_bytes(b"/projects-folder/Demo/\n")
+        self.assertEqual(self.findings(True), self.findings(False))   # the folder is here
+
+
 class SetTests(FixtureCase):
     def setUp(self) -> None:
         super().setUp()
