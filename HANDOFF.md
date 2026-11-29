@@ -328,8 +328,20 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       `__SUPERRESEARCH_OS_ENV__`, and the client name the harness sends to
       Codex, now `superresearch-os-harness`. The harness itself is still
       called the Research OS harness in its own documents. The example project's `AGENTS.md` keeps the template's earlier sentence
-      ("inside the AI-Human Research OS"). Next, in this repository: step
-      3's remaining pull requests, each page after its mockup. Every step 3 pull request that adds or removes a product file
+      ("inside the AI-Human Research OS"). The harness records the repository's
+      state at a turn's start and end (design §5.4; the field and its guards
+      are in [os-harness/README.md](os-harness/README.md)): a read that never
+      writes, of the turn's own folder only, with a reason where there is
+      nothing to record. With it a turn's `done` record is written once the
+      agent's process has ended, not before, and a turn can start up to 7
+      seconds later and end up to 7 seconds later when Git is slow (about 50
+      ms measured). Not established: the read on Windows, where no Python
+      test runs (CI's Windows rows drive one turn and assert nothing about the
+      field), and whether an empty hooks path stops hooks there. On 2026-11-27
+      the Human Owner gave their word (「可以」) for the generator's
+      empty-workspace rule and its CI line (design §7, PR 1). Next, in this
+      repository: step 3's remaining pull requests, each page after its
+      mockup. Every step 3 pull request that adds or removes a product file
       updates [`os-build/import/manifest.json`](os-build/import/manifest.json)
       in the same pull request. The import, making the repository public,
       and removing the product's files from here each wait for the Human

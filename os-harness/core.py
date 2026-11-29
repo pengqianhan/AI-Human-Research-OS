@@ -351,7 +351,14 @@ class SessionStore:
 
 
 def run_turn(session: Session, adapter, prompt: str, timeout: Optional[float] = None) -> Iterator[dict]:
-    """Run one turn, record every event in the session trace, and yield it."""
+    """Run one turn, record every event in the session trace, and yield it.
+
+    The `prompt` and `done` records carry `git`, the state of the repository
+    at the session's folder before the agent starts and after it ends
+    (git_state.py); a read that fails records a reason and never fails the turn.
+    """
+    from git_state import read_git  # here, since git_state imports this module
+
     turn = session.turns + 1
 
     def record(item: dict) -> dict:
@@ -359,8 +366,10 @@ def run_turn(session: Session, adapter, prompt: str, timeout: Optional[float] = 
         session.append(item)
         return item
 
-    record(event("prompt", text=prompt, pid=os.getpid()))  # the pid tells running from stopped
-    finished = False
+    # The pid tells running from stopped.
+    record(event("prompt", text=prompt, pid=os.getpid(), git=read_git(session.cwd)))
+    done = None
+    final = None
     try:
         for item in adapter.run_turn(
             prompt,
@@ -370,10 +379,16 @@ def run_turn(session: Session, adapter, prompt: str, timeout: Optional[float] = 
             native_id=session.native_id,
             timeout=timeout,
         ):
-            finished = finished or item["type"] == "done"
+            if item["type"] == "done":
+                done = item  # recorded once the adapter has ended, so its process has too
+                continue
             yield record(item)
+        if done is None:
+            done = event("done", ok=False, error="the adapter ended without a result")
+        final = record({**done, "git": read_git(session.cwd)})
     except KeyboardInterrupt:
-        record(event("done", ok=False, error="interrupted by the user"))
+        if final is None:  # an interrupt while the end was read keeps the agent's own result
+            end = done or event("done", ok=False, error="interrupted by the user")
+            record({**end, "git": read_git(session.cwd)})
         raise
-    if not finished:
-        yield record(event("done", ok=False, error="the adapter ended without a result"))
+    yield final

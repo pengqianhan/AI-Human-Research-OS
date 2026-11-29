@@ -125,6 +125,98 @@ and it also locates the vendor's full native log:
 - Claude: `~/.claude/projects/`
 - Codex: `$CODEX_HOME/sessions/`
 
+The `prompt` record holds `text` and `pid` (which tells a running turn from a
+stopped one), and both it and the `done` record hold `git`, below.
+
+## Repository state
+
+Each turn records the state of the Git repository at its `--cwd` twice: in its
+`prompt` record before the agent starts, and in its `done` record after the
+agent's process has ended. That holds for both agents and for every way a
+turn ends: finished, failed, interrupted, and the `done` record `stop` writes
+for a worker it had to kill. [git_state.py](git_state.py) reads it. **The
+read never writes**: it runs no `init`, `add`, `commit`, `stash`, `config`, or
+ref update, and `--no-optional-locks` keeps even the index's stat refresh from
+being written. Nobody commits on a turn's behalf; the record only says what
+was left uncommitted.
+
+`git` is one of two shapes:
+
+```json
+{"head": "<full hash>", "branch": "main", "changed": ["a.txt", "d.txt"], "untracked": ["notes.txt", "data/"],
+ "counts": {"changed": 2, "untracked": 2}, "truncated": false}
+{"reason": "no-repository"}
+```
+
+- `head`: the full hash of `HEAD`'s commit, or `null` when there is no commit
+  yet.
+- `branch`: the branch `HEAD` names, or `null` when detached.
+- `changed`: every tracked path `git status` reports as staged or unstaged,
+  deletions and unmerged paths included. With no commit yet, that is every
+  path the index holds, since it is compared with the empty tree.
+- `untracked`: paths neither tracked nor ignored. An untracked folder is one
+  entry, `name/`, not its files.
+- `counts`: the true number of each. Each list keeps its first **100** paths in
+  Git's order; `truncated` is true when either list was cut.
+
+The reasons, a fixed set:
+
+| `reason` | When |
+|---|---|
+| `git-not-found` | No `git` in an absolute `PATH` entry outside the turn's folder and this workspace (on Windows only `git.exe` or `git.com`), or only the macOS stub `/usr/bin/git` of a Mac without the Command Line Tools, which opens an install dialog when run |
+| `git-too-old` | Git older than 2.45, the Code view's floor |
+| `no-repository` | `<cwd>/.git` does not exist. Only `<cwd>/.git` counts: a project without its own `.git` never records the enclosing workspace's commit |
+| `git-file-or-link` | `<cwd>/.git` is a file (a linked worktree or a submodule checkout points elsewhere with `gitdir:`), a link or junction, or not a folder |
+| `refused` | `.git` has a `commondir` (another repository's config and refs) or an `info/attributes`, which could pick a filter that would run while status compares the working tree |
+| `timed-out` | the read passed its deadline |
+| `failed` | Git failed or printed what the reader does not expect, or the read itself broke. Git's stderr goes to the harness's log (a detached turn's `sessions/<id>.log`), never into the record |
+
+**Time.** One deadline of 5 s bounds the whole read: the stub check, `git
+--version` (once per process), `rev-parse --show-object-format`, `status`, and
+`symbolic-ref` when status prints `(detached)`, since a branch may be named
+that. A Git still running at the deadline is killed with its process group
+and reaped within 2 s more. So a read adds at most 7 s before the prompt
+record, and as much again before the `done` record: 14 s a turn at worst,
+outside the turn's own `--timeout`. An ordinary project's read takes tens of
+milliseconds. A failed read never fails the turn.
+
+**The guards** are the Code view's (`os-ui/frontend/server/codeGit.ts`),
+ported to `status`, and named beside each line in `git_state.py`:
+
+- Explicit `--git-dir` and `--work-tree`, never discovery.
+- No global or system config and no `GIT_*` variable from the environment;
+  `--no-lazy-fetch` and `protocol.allow=never`, so no transport starts.
+- Nothing the repository holds runs a program: no hook (no index write, and
+  `core.hooksPath` pointed nowhere), no `core.fsmonitor`, no `.gitattributes`
+  from the working tree, index, or `HEAD` (`--attr-source` with the empty
+  tree, `core.attributesFile` and system attributes off), so no filter, and no
+  Git started in a nested repository (`--ignore-submodules=all`).
+- Line-ending conversion off, long paths on for Git for Windows.
+
+**What a hostile `.git/config` can still do.** It cannot run a program or
+write through this read: every key that names one is overridden on the
+command line, which beats an `include` or `includeIf` file too. It can make
+the read fail (a broken file) or time out (an include or `core.excludesFile`
+naming a FIFO), read a file it names as config or as ignore rules, and make
+the record wrong: `core.ignoreStat`, ignore rules, or index flags can hide
+changes. Before a `full` turn this concedes nothing more, since that agent
+gets a shell in the same folder; the guards matter for the `read-only` and
+`workspace` turns, whose agent may write `.git` but not run it, and for the
+read after such a turn.
+
+**Limits.** The user's global config is not read, so neither are a
+`core.excludesFile` it names nor its Git LFS filter: a file only that list
+hides shows as untracked, and an LFS file whose stat changed shows as
+changed. Git's default ignore file, `~/.config/git/ignore` (or under
+`$XDG_CONFIG_HOME`), is still read. `--ignore-submodules=all` leaves a
+nested repository's changed commit out of `changed`. A path is kept whole, so
+a record holds at most 100 entries of at most 8 KiB in each list (an entry
+longer than that fails the read): about 1.6 MB at worst, against a few
+kilobytes for an ordinary project. A `.git` swapped between the checks and
+Git's own reads is not caught. A turn's prompt record is written after the
+first read, so for up to 7 s a second turn in the same folder is not yet
+refused.
+
 ## Using a different CLI build
 
 `OS_HARNESS_CLAUDE` and `OS_HARNESS_CODEX` override the command. Each takes a
@@ -141,7 +233,7 @@ On Windows, use the full path that `where npx` prints, such as
 ## Tests
 
 ```bash
-python -m unittest discover -s os-harness/tests            # offline, fake CLIs, ~3 s
+python -m unittest discover -s os-harness/tests            # offline: fake CLIs and temporary repositories, ~30 s
 OS_HARNESS_LIVE=1 python -m unittest os-harness/tests/test_live.py   # real CLIs, small quota use
 ```
 
