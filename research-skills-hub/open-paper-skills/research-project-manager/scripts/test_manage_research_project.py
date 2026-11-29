@@ -806,6 +806,116 @@ class ValidateTests(FixtureCase):
         self.assertIn("stray_directory", out)
 
 
+FIFO_PROBE = r'''
+import os, stat, sys
+sys.path.insert(0, sys.argv[1])
+import manage_research_project as mrp
+from pathlib import Path
+root, decoy = Path(sys.argv[2]), Path(sys.argv[3])
+real_lstat = os.lstat
+def lstat(path, *a, **k):                    # the check sees a regular file; the open then meets the FIFO
+    return real_lstat(decoy) if Path(path) == root / ".gitignore" else real_lstat(path, *a, **k)
+mrp.os.lstat = lstat
+print("read:", mrp.read_gitignore(root))
+try:
+    mrp.add_ignore_line(root, "/projects-folder/X/")
+    print("added")
+except SystemExit:
+    print("refused")
+'''
+
+
+class GitignoreTests(FixtureCase):
+    """The workspace's .gitignore (review findings F7, F8, and the lesser ones)."""
+
+    def gitignore(self) -> Path:
+        return self.root / ".gitignore"
+
+    @needs_git
+    def test_a_hard_linked_gitignore_is_refused(self) -> None:
+        (self.root / ".git").mkdir()
+        outside = self.tmp / "outside_rc"
+        outside.write_bytes(b"export SAFE=1\n")
+        try:
+            os.link(outside, self.gitignore())
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f"no hard links here: {exc}")
+        code, _, err = run(self.root, "new", "Delta")
+        self.assertEqual(code, 1)
+        self.assertIn(mrp.GITIGNORE_REFUSED, err)
+        self.assertEqual(outside.read_bytes(), b"export SAFE=1\n")
+        self.assertFalse(os.path.lexists(self.root / "projects-folder" / "Delta"))
+
+    @needs_git
+    def test_a_gitignore_over_the_cap_is_refused_and_read_bounded(self) -> None:
+        (self.root / ".git").mkdir()
+        self.gitignore().write_bytes(b"ab\n" * (mrp.GITIGNORE_CAP // 3 + 1))
+        code, _, err = run(self.root, "new", "Eps", "--dry-run")
+        self.assertEqual(code, 1)
+        self.assertIn(mrp.GITIGNORE_REFUSED, err)
+        self.assertEqual(mrp.read_gitignore(self.root), b"")
+        self.gitignore().write_bytes(b"ab\n" * (mrp.GITIGNORE_CAP // 3))        # at the cap: used
+        self.assertEqual(len(mrp.read_gitignore(self.root)), mrp.GITIGNORE_CAP // 3 * 3)
+
+    @unittest.skipIf(os.name == "nt" or not hasattr(os, "mkfifo"), "no FIFO on this OS")
+    def test_a_fifo_swapped_in_after_the_check_does_not_block(self) -> None:
+        os.mkfifo(self.gitignore())
+        decoy = self.tmp / "decoy"
+        decoy.write_bytes(b"*.log\n")
+        try:
+            done = subprocess.run([sys.executable, "-c", FIFO_PROBE, str(Path(mrp.__file__).parent), str(self.root),
+                                   str(decoy)], capture_output=True, text=True, timeout=20)
+        except subprocess.TimeoutExpired:
+            self.fail("reading .gitignore blocked on a FIFO")
+        self.assertEqual(done.stdout.split(), ["read:", "b''", "refused"], done.stderr)
+
+    def test_take_back_removes_only_this_runs_last_bytes(self) -> None:
+        a, b = "/projects-folder/A/", "/projects-folder/B/"
+        for start in (b"*.log\n", None):
+            with self.subTest(start=start):
+                if start is None:
+                    self.gitignore().unlink(missing_ok=True)
+                else:
+                    self.gitignore().write_bytes(start)
+                first = mrp.add_ignore_line(self.root, a)
+                second = mrp.add_ignore_line(self.root, b)
+                both = (start or b"") + b"/projects-folder/A/\n/projects-folder/B/\n"
+                self.assertFalse(mrp.take_back_ignore_line(self.root, first))  # not its last bytes: left
+                self.assertEqual(self.gitignore().read_bytes(), both)
+                self.assertTrue(mrp.take_back_ignore_line(self.root, second))
+                self.assertTrue(mrp.take_back_ignore_line(self.root, first))
+                self.assertEqual(self.gitignore().read_bytes() if start else self.gitignore().exists(),
+                                 start if start else False)
+        self.gitignore().write_bytes(b"*.log\n")
+        edit = mrp.add_ignore_line(self.root, a)
+        with self.gitignore().open("ab") as handle:                         # another edit after it
+            handle.write(b"mine\n")
+        self.assertFalse(mrp.take_back_ignore_line(self.root, edit))
+        self.assertEqual(self.gitignore().read_bytes(), b"*.log\n/projects-folder/A/\nmine\n")
+        replacement = self.tmp / "replacement"
+        replacement.write_bytes(b"*.log\n/projects-folder/A/\n")
+        edit = mrp.add_ignore_line(self.root, b)
+        os.replace(replacement, self.gitignore())                         # another file under the name
+        self.assertFalse(mrp.take_back_ignore_line(self.root, edit))
+        self.assertEqual(self.gitignore().read_bytes(), b"*.log\n/projects-folder/A/\n")
+
+    def test_a_failed_init_after_an_edit_leaves_the_line_and_says_so(self) -> None:
+        (self.root / ".git").mkdir()
+        self.gitignore().write_bytes(b"*.log\n")
+
+        def edited_then_failed(*args, **kwargs):
+            with self.gitignore().open("ab") as handle:
+                handle.write(b"x\n")
+            return "failed"
+
+        with mock.patch.object(project_git, "locate", return_value=(fake_git(self.tmp), "")), \
+                mock.patch.object(project_git, "init_project", edited_then_failed):
+            code, _, err = run(self.root, "new", "Demo")
+        self.assertEqual(code, 1)
+        self.assertIn("The .gitignore line stays: .gitignore changed after it was written.", err)
+        self.assertEqual(self.gitignore().read_bytes(), b"*.log\n/projects-folder/Demo/\nx\n")
+
+
 class GitShapeTests(FixtureCase):
     """A .git is a repository or it is refused (review findings F4 and F5)."""
 

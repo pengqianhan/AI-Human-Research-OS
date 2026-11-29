@@ -84,8 +84,9 @@ INIT_FAILED_GIT_LEFT = ("git init in {rel} failed: {why}. {undo}A .git is still 
                         'it was moved to: check it by hand before running "adopt {name}".')
 LINE_TAKEN_BACK = "The .gitignore line was taken back. "
 LINE_STAYS = "The .gitignore line stays: .gitignore changed after it was written. "
-GITIGNORE_REFUSED = (".gitignore at the workspace root is a link or not a regular file, and it is not "
-                     "written through; make it a regular file, then run again")
+GITIGNORE_REFUSED = (".gitignore at the workspace root is not one regular file of at most 1 MiB with a "
+                     "single name (it is a link, a hard link, a FIFO, a folder, or larger), and it is not "
+                     "written through; make it such a file, then run again")
 ADOPT_NOT_FOLDER = ("{rel} is not a real folder directly under {projects}/ (it is missing, or it or a "
                     "folder above it is a link)")
 ADOPT_NOT_LISTED = ("{rel} is not an entry of {projects}/ as the file system lists it (names are matched "
@@ -679,31 +680,87 @@ def template_sync(path: Path) -> tuple[str, str] | None:
 # whenever the workspace root has a .git: written before the init, and taken
 # back when the init fails, so no project ends with the line and no repository
 # of its own, nor with a repository and no line.
+#
+# The .gitignore is used only when it is one regular file of at most
+# GITIGNORE_CAP bytes with a single name (no link, no hard link, no FIFO). It
+# is opened without blocking and without following a link, and the open
+# descriptor is checked by fstat to be the file that was looked at, then read
+# once, bounded. Two runs at once are not locked against each other: the
+# take-back removes only this run's bytes while they are still the file's last
+# bytes, and otherwise leaves the file and says the line stays.
 
 NOFOLLOW = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+NONBLOCK = getattr(os, "O_NONBLOCK", 0)
+# 1 MiB: one line per project plus a few dozen rules is a few kilobytes (this
+# repository's is under 1 KiB), so the cap is far above any real file and bounds
+# the one read; Git itself skips ignore files over 100 MiB.
+GITIGNORE_CAP = 1 << 20
 
 
 def ignore_entry(contract: Contract, name: str) -> str:
     return f"/{contract.projects_root}/{name}/"
 
 
+def _gitignore_usable(info: os.stat_result) -> bool:
+    reparse = getattr(info, "st_file_attributes", 0) & 0x400
+    return (stat.S_ISREG(info.st_mode) and not reparse and info.st_nlink == 1
+            and info.st_size <= GITIGNORE_CAP)
+
+
 def gitignore_kind(root: Path) -> str:
-    """"absent", "file" (a regular file, not a link), or "refused" (a link, a folder, anything else)."""
+    """"absent", "file" (one regular file of at most GITIGNORE_CAP bytes, one name), or "refused"."""
     try:
         info = os.lstat(root / ".gitignore")
     except (FileNotFoundError, NotADirectoryError):
         return "absent"
-    reparse = getattr(info, "st_file_attributes", 0) & 0x400
-    return "file" if stat.S_ISREG(info.st_mode) and not reparse else "refused"
+    return "file" if _gitignore_usable(info) else "refused"
+
+
+def _open_gitignore(root: Path, flags: int) -> tuple[int, os.stat_result] | None:
+    """The .gitignore opened without blocking or following a link, and confirmed by fstat to be the
+    usable file lstat saw; None when it is not."""
+    path = root / ".gitignore"
+    before = os.lstat(path)
+    if not _gitignore_usable(before):
+        return None
+    fd = os.open(path, flags | NOFOLLOW | NONBLOCK)
+    info = os.fstat(fd)
+    if not _gitignore_usable(info) or project_git.identity(info) != project_git.identity(before):
+        os.close(fd)
+        return None
+    return fd, info
+
+
+def _read_bounded(fd: int) -> bytes | None:
+    chunks, size = [], 0
+    while True:
+        chunk = os.read(fd, 65536)
+        if not chunk:
+            return b"".join(chunks)
+        size += len(chunk)
+        if size > GITIGNORE_CAP:
+            return None
+        chunks.append(chunk)
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    while data:
+        data = data[os.write(fd, data):]
 
 
 def read_gitignore(root: Path) -> bytes:
-    """The workspace's .gitignore, never read through a link; empty when absent or refused."""
-    if gitignore_kind(root) != "file":
+    """The workspace's .gitignore, read once and bounded; empty when absent or refused."""
+    try:
+        opened = _open_gitignore(root, os.O_RDONLY)
+    except OSError:
         return b""
-    fd = os.open(root / ".gitignore", os.O_RDONLY | NOFOLLOW)
-    with os.fdopen(fd, "rb") as handle:
-        return handle.read()
+    if opened is None:
+        return b""
+    fd, _ = opened
+    try:
+        return _read_bounded(fd) or b""
+    finally:
+        os.close(fd)
 
 
 def has_ignore_line(data: bytes, entry: str) -> bool:
@@ -713,8 +770,10 @@ def has_ignore_line(data: bytes, entry: str) -> bool:
 
 @dataclass
 class IgnoreEdit:
-    created: bool       # the file did not exist
-    size: int           # its size before the line was appended
+    created: bool                      # the file did not exist
+    size: int                          # its size before the line was appended
+    added: bytes = b""                 # the bytes this run appended
+    ident: tuple[int, int] = (0, 0)    # the file's (device, inode)
 
 
 def add_ignore_line(root: Path, entry: str) -> IgnoreEdit | None:
@@ -723,36 +782,63 @@ def add_ignore_line(root: Path, entry: str) -> IgnoreEdit | None:
     kind = gitignore_kind(root)
     if kind == "refused":
         fail(GITIGNORE_REFUSED)
+    line = entry.encode("utf-8")
     if kind == "absent":
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | NOFOLLOW, 0o644)
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(entry.encode("utf-8") + b"\n")
-        return IgnoreEdit(created=True, size=0)
-    fd = os.open(path, os.O_RDWR | NOFOLLOW)
-    with os.fdopen(fd, "r+b") as handle:
-        data = handle.read()
+        try:
+            _write_all(fd, line + b"\n")
+            return IgnoreEdit(True, 0, line + b"\n", project_git.identity(os.fstat(fd)))
+        finally:
+            os.close(fd)
+    try:
+        opened = _open_gitignore(root, os.O_RDWR)
+    except OSError:
+        opened = None
+    if opened is None:
+        fail(GITIGNORE_REFUSED)
+    fd, info = opened
+    try:
+        data = _read_bounded(fd)
+        if data is None:
+            fail(GITIGNORE_REFUSED)
         if has_ignore_line(data, entry):
             return None
         newline = b"\r\n" if b"\r\n" in data else b"\n"
         lead = newline if data and not data.endswith(b"\n") else b""   # the last line keeps its own end
-        handle.seek(0, os.SEEK_END)
-        handle.write(lead + entry.encode("utf-8") + newline)
-    return IgnoreEdit(created=False, size=len(data))
+        os.lseek(fd, 0, os.SEEK_END)
+        _write_all(fd, lead + line + newline)
+        return IgnoreEdit(False, len(data), lead + line + newline, project_git.identity(info))
+    finally:
+        os.close(fd)
 
 
 def take_back_ignore_line(root: Path, edit: IgnoreEdit) -> bool:
-    """Restore the exact bytes from before `add_ignore_line`: unlink a file it created, else cut what it appended."""
+    """Remove the bytes `add_ignore_line` appended, only while they are still the same file's last bytes
+    (and the file it created, once empty). False, and the file left as it is, otherwise."""
     path = root / ".gitignore"
-    if gitignore_kind(root) != "file":
-        return False
-    if edit.created:
-        path.unlink()
-        return True
-    fd = os.open(path, os.O_RDWR | NOFOLLOW)
     try:
+        opened = _open_gitignore(root, os.O_RDWR)
+    except OSError:
+        return False
+    if opened is None:
+        return False
+    fd, info = opened
+    try:
+        if project_git.identity(info) != edit.ident or info.st_size != edit.size + len(edit.added):
+            return False
+        os.lseek(fd, edit.size, os.SEEK_SET)
+        if os.read(fd, len(edit.added) + 1) != edit.added:
+            return False
         os.ftruncate(fd, edit.size)
     finally:
         os.close(fd)
+    if edit.created:
+        try:
+            info = os.lstat(path)
+            if project_git.identity(info) == edit.ident and info.st_size == 0:
+                path.unlink()
+        except OSError:
+            pass
     return True
 
 
