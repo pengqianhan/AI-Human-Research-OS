@@ -193,6 +193,8 @@ ported to `status`, and named beside each line in `git_state.py`:
   Git started in a nested repository (`--ignore-submodules=all`).
 - Line-ending conversion off, long paths on for Git for Windows.
 
+**The twin.** [research-project-manager's project_git.py](../research-skills-hub/open-paper-skills/research-project-manager/scripts/project_git.py) reimplements these guards for a project's `git init` and one read of the workspace's index, since a skill cannot import the harness; a change to the guards here is made there too.
+
 **What a hostile `.git/config` can still do.** It cannot run a program or
 write through this read: every key that names one is overridden on the
 command line, which beats an `include` or `includeIf` file too. It can make

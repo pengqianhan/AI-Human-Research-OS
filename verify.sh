@@ -90,8 +90,16 @@ else
   #    projects-folder/ has the template's files and Snapshot fields, its
   #    Active Projects row is the projection of that Snapshot, and idea links
   #    resolve both ways. Warnings are printed only on failure.
+  #    A project is its own Git repository, ignored by this one, so a CI
+  #    checkout does not hold its folder: in CI only, a registered project
+  #    whose folder is absent and whose line is in .gitignore is a warning.
+  #    On a person's machine a missing folder stays an error.
+  RPM_VALIDATE=(validate)
+  if [ "${CI:-}" = "true" ]; then
+    RPM_VALIDATE+=(--absent-ok)
+  fi
   check "project contract" \
-    "${PYTHON[@]}" "$RPM_HUB/scripts/manage_research_project.py" validate
+    "${PYTHON[@]}" "$RPM_HUB/scripts/manage_research_project.py" "${RPM_VALIDATE[@]}"
 fi
 
 # 4. Installed-skill integrity (ADR 0002). The hub is canonical. Every install

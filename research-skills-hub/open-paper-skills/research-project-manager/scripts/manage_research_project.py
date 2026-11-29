@@ -9,6 +9,10 @@ reports drift and never edits.
 
 The contract (required files, Snapshot fields, vocabularies, portfolio
 columns) lives in assets/project-contract.toml beside this skill.
+
+`new` and `adopt` make a project its own Git repository (no commit) through
+the guarded runner in project_git.py beside this file, and write the
+project's line in the workspace's .gitignore before the init.
 """
 
 from __future__ import annotations
@@ -19,13 +23,25 @@ import json
 import os
 import re
 import shutil
+import stat
 import sys
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-CONTRACT_ASSET = Path(__file__).resolve().parents[1] / "assets" / "project-contract.toml"
-COPY_IGNORE = shutil.ignore_patterns(".DS_Store", "__pycache__", "*.pyc", ".venv")
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:  # project_git.py sits beside this file, also under `python -I`
+    sys.path.insert(0, str(HERE))
+import project_git  # noqa: E402
+
+CONTRACT_ASSET = HERE.parent / "assets" / "project-contract.toml"
+_COPY_SKIP = shutil.ignore_patterns(".DS_Store", "__pycache__", "*.pyc", ".venv")
+
+
+def COPY_IGNORE(directory: str, names: list[str]) -> set[str]:
+    """What the template copy skips. A template's .git, in any case and at any depth, is never
+    copied: a new project gets its own (a case-insensitive file system takes .GIT for .git)."""
+    return set(_COPY_SKIP(directory, names)) | {n for n in names if project_git.is_git_name(n)}
 NAME_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 SECTION_END = re.compile(r"^#{1,2}\s+")       # a `#` or `##` heading closes a section
 BULLET = re.compile(r"^\s*[-*]\s+(.+?)\s*$")
@@ -54,6 +70,48 @@ SETTABLE = {
     "current_question": "--question",
     "next_action": "--next-action",
 }
+
+
+# The fixed texts `new` and `adopt` print about a project's own repository.
+FLOOR = f"{project_git.MIN_GIT[0]}.{project_git.MIN_GIT[1]}"
+NO_REPOSITORY = ("note: {rel} has no Git repository of its own: {why}. "
+                 'Run "adopt {name}" with Git ' + FLOOR + " or later on PATH to give it one.")
+NO_REPOSITORY_HERE = ("note: {rel} has no Git repository of its own: {why}. {undo}"
+                      'Run "adopt {name}" from a shell that can write that folder.')
+INIT_FAILED = ("git init in {rel} failed: {why}. {undo}The project has no Git repository of its own; "
+               'run "adopt {name}" to try again.')
+INIT_FAILED_GIT_LEFT = ("git init in {rel} failed: {why}. {undo}A .git is still in the project folder, or where "
+                        'it was moved to: check it by hand before running "adopt {name}".')
+LINE_TAKEN_BACK = "The .gitignore line was taken back. "
+LINE_STAYS = "The .gitignore line stays: .gitignore changed after it was written. "
+GITIGNORE_REFUSED = (".gitignore at the workspace root is not one regular file of at most 1 MiB with a "
+                     "single name (it is a link, a hard link, a FIFO, a folder, or larger), and it is not "
+                     "written through; make it such a file, then run again")
+ADOPT_NOT_FOLDER = ("{rel} is not a real folder directly under {projects}/ (it is missing, or it or a "
+                    "folder above it is a link)")
+ADOPT_NOT_LISTED = ("{rel} is not an entry of {projects}/ as the file system lists it (names are matched "
+                    "exactly, case included)")
+NAME_CASE = "{projects}/ already holds {entry}, the name {name} in another case; choose another name"
+ADOPT_GIT_CASE = ("{rel} holds {entry}, which a case-insensitive file system takes for .git; adopt refuses "
+                  "it: rename or remove it, then run again")
+ADOPT_GIT_NOT_REPOSITORY = ("{rel}.git is a folder without the shape of a Git repository (a regular HEAD file "
+                            "holding a ref under refs/ or a full object id, and objects/ and refs/ folders "
+                            "Git can search, none of them links); adopt refuses it: remove it or make it a "
+                            "repository, then run again")
+ADOPT_GIT_POINTS_ELSEWHERE = ("{rel}.git holds a {file} file, which names another repository's files; adopt "
+                              "refuses it: make the project a repository of its own, then run again")
+NEW_COPIED_GIT = ("the template's copy in {rel} holds {entry}, which a new project never takes from its "
+                  "template; the copy {outcome}")
+ADOPT_GIT_FILE_OR_LINK = ("{rel}.git is a file or a link, which points at a repository elsewhere; adopt "
+                          "takes a project whose .git is a folder of its own or absent")
+WORKSPACE_GIT_FILE_OR_LINK = ("the workspace's .git is a file or a link (a linked worktree), so what the "
+                              "workspace repository tracks under {rel} cannot be read; run adopt in the "
+                              "main checkout")
+WORKSPACE_NO_GIT = ("the workspace is a Git repository, but {why}, so what it tracks under {rel} cannot "
+                    "be read; run adopt with Git " + FLOOR + " or later on PATH")
+WORKSPACE_READ_FAILED = "what the workspace repository tracks under {rel} could not be read: {why}"
+WORKSPACE_TRACKS = ("the workspace repository tracks {count} file(s) under {rel}; they must be untracked "
+                    'there first ("git rm --cached -r {path}" keeps them on disk), then run adopt again')
 
 
 def rel_link(path: Path, start: Path) -> str:
@@ -317,7 +375,10 @@ def load_project(root: Path, contract: Contract, name: str) -> Project:
     memory = directory / contract.memory_file
     if name in contract.exclude or not memory.is_file():
         fail(f"{contract.projects_root}/{name}/ is not a project (no {contract.memory_file})")
-    lines = read_lines(memory)
+    try:
+        lines = read_lines(memory)
+    except OSError:                                    # gone between the check and the read
+        fail(f"{contract.projects_root}/{name}/ is not a project (no {contract.memory_file})")
     return Project(name, directory, f"{contract.projects_root}/{name}/", parse_snapshot(lines, contract))
 
 
@@ -615,6 +676,289 @@ def template_sync(path: Path) -> tuple[str, str] | None:
     return None
 
 
+# ------------------------------------------------- the project's own repository
+#
+# A project made by `new` or `adopt` is its own Git repository, with no commit,
+# and the workspace's .gitignore holds its line, `/projects-folder/<Name>/`,
+# whenever the workspace root has a .git: written before the init, and taken
+# back when the init fails, so no project ends with the line and no repository
+# of its own, nor with a repository and no line.
+#
+# The .gitignore is used only when it is one regular file of at most
+# GITIGNORE_CAP bytes with a single name (no link, no hard link, no FIFO). It
+# is opened without blocking and without following a link, and the open
+# descriptor is checked by fstat to be the file that was looked at, then read
+# once, bounded (O_NOFOLLOW is a second layer there: a link swapped in after the
+# look opens another file, which that fstat refuses). Two runs at once are not locked against each other: the
+# take-back removes only this run's bytes while they are still the file's last
+# bytes, and otherwise leaves the file and says the line stays.
+
+NOFOLLOW = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+NONBLOCK = getattr(os, "O_NONBLOCK", 0)
+# 1 MiB: one line per project plus a few dozen rules is a few kilobytes (this
+# repository's is under 1 KiB), so the cap is far above any real file and bounds
+# the one read; Git itself skips ignore files over 100 MiB.
+GITIGNORE_CAP = 1 << 20
+
+
+def ignore_entry(contract: Contract, name: str) -> str:
+    return f"/{contract.projects_root}/{name}/"
+
+
+def _gitignore_usable(info: os.stat_result) -> bool:
+    reparse = getattr(info, "st_file_attributes", 0) & 0x400
+    return (stat.S_ISREG(info.st_mode) and not reparse and info.st_nlink == 1
+            and info.st_size <= GITIGNORE_CAP)
+
+
+def gitignore_kind(root: Path) -> str:
+    """"absent", "file" (one regular file of at most GITIGNORE_CAP bytes, one name), or "refused"."""
+    try:
+        info = os.lstat(root / ".gitignore")
+    except (FileNotFoundError, NotADirectoryError):
+        return "absent"
+    return "file" if _gitignore_usable(info) else "refused"
+
+
+def _open_gitignore(root: Path, flags: int) -> tuple[int, os.stat_result] | None:
+    """The .gitignore opened without blocking or following a link, and confirmed by fstat to be the
+    usable file lstat saw; None when it is not."""
+    path = root / ".gitignore"
+    before = os.lstat(path)
+    if not _gitignore_usable(before):
+        return None
+    fd = os.open(path, flags | NOFOLLOW | NONBLOCK)
+    info = os.fstat(fd)
+    if not _gitignore_usable(info) or project_git.identity(info) != project_git.identity(before):
+        os.close(fd)
+        return None
+    return fd, info
+
+
+def _read_bounded(fd: int) -> bytes | None:
+    chunks, size = [], 0
+    while True:
+        chunk = os.read(fd, 65536)
+        if not chunk:
+            return b"".join(chunks)
+        size += len(chunk)
+        if size > GITIGNORE_CAP:
+            return None
+        chunks.append(chunk)
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    while data:
+        data = data[os.write(fd, data):]
+
+
+def read_gitignore(root: Path) -> bytes:
+    """The workspace's .gitignore, read once and bounded; empty when absent or refused."""
+    try:
+        opened = _open_gitignore(root, os.O_RDONLY)
+    except OSError:
+        return b""
+    if opened is None:
+        return b""
+    fd, _ = opened
+    try:
+        return _read_bounded(fd) or b""
+    finally:
+        os.close(fd)
+
+
+def has_ignore_line(data: bytes, entry: str) -> bool:
+    """Whether `entry` is a line and no line after its last occurrence starts with `!`. In .gitignore the
+    last match wins, so any negation after the line might re-include the project, however it is spelled
+    (without the leading slash, with trailing spaces, a wider glob): the line then counts as absent and is
+    appended again, which makes it last, so a second run changes nothing. Conceded: a .gitignore in a
+    folder below the root can still re-include the project, and no Git command is run to find that."""
+    target = entry.encode("utf-8")
+    present = False
+    for line in data.split(b"\n"):
+        line = line.rstrip(b"\r")
+        if line == target:
+            present = True
+        elif line.startswith(b"!"):
+            present = False
+    return present
+
+
+@dataclass
+class IgnoreEdit:
+    created: bool                      # the file did not exist
+    size: int                          # its size before the line was appended
+    added: bytes = b""                 # the bytes this run appended
+    ident: tuple[int, int] = (0, 0)    # the file's (device, inode)
+
+
+def add_ignore_line(root: Path, entry: str) -> IgnoreEdit | None:
+    """Append `entry` as a line; None when an identical line is already there. Every other byte stays."""
+    path = root / ".gitignore"
+    kind = gitignore_kind(root)
+    if kind == "refused":
+        fail(GITIGNORE_REFUSED)
+    line = entry.encode("utf-8")
+    if kind == "absent":
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | NOFOLLOW, 0o644)
+        try:
+            _write_all(fd, line + b"\n")
+            return IgnoreEdit(True, 0, line + b"\n", project_git.identity(os.fstat(fd)))
+        finally:
+            os.close(fd)
+    try:
+        opened = _open_gitignore(root, os.O_RDWR)
+    except OSError:
+        opened = None
+    if opened is None:
+        fail(GITIGNORE_REFUSED)
+    fd, info = opened
+    try:
+        data = _read_bounded(fd)
+        if data is None:
+            fail(GITIGNORE_REFUSED)
+        if has_ignore_line(data, entry):
+            return None
+        newline = b"\r\n" if b"\r\n" in data else b"\n"
+        lead = newline if data and not data.endswith(b"\n") else b""   # the last line keeps its own end
+        os.lseek(fd, 0, os.SEEK_END)
+        _write_all(fd, lead + line + newline)
+        return IgnoreEdit(False, len(data), lead + line + newline, project_git.identity(info))
+    finally:
+        os.close(fd)
+
+
+def take_back_ignore_line(root: Path, edit: IgnoreEdit) -> bool:
+    """Remove the bytes `add_ignore_line` appended, only while they are still the same file's last bytes
+    (and the file it created, once empty). False, and the file left as it is, otherwise. The size check is
+    a second layer: reading one byte more than was appended already sees anything written after it."""
+    path = root / ".gitignore"
+    try:
+        opened = _open_gitignore(root, os.O_RDWR)
+    except OSError:
+        return False
+    if opened is None:
+        return False
+    fd, info = opened
+    try:
+        if project_git.identity(info) != edit.ident or info.st_size != edit.size + len(edit.added):
+            return False
+        os.lseek(fd, edit.size, os.SEEK_SET)
+        if os.read(fd, len(edit.added) + 1) != edit.added:
+            return False
+        os.ftruncate(fd, edit.size)
+    finally:
+        os.close(fd)
+    if edit.created:
+        try:
+            info = os.lstat(path)
+            if project_git.identity(info) == edit.ident and info.st_size == 0:
+                path.unlink()
+        except OSError:
+            pass
+    return True
+
+
+@dataclass
+class RepoPlan:
+    """What `new` or `adopt` will do about a project's own repository, decided before anything is written."""
+    name: str
+    rel: str                  # "projects-folder/<Name>/"
+    entry: str                # "/projects-folder/<Name>/"
+    git: list[str] | None     # the guarded git, when one is usable and needed
+    why: str                  # project_git reason when `git` is None
+    workspace_git: bool       # the workspace root has a .git (a folder, a file, or a link)
+    has_repo: bool            # the project's .git is already a folder of its own
+    gitignore: str            # gitignore_kind of the workspace's .gitignore
+    line_present: bool
+    init_why: str = ""        # project_git reason the init cannot run although Git is usable
+    expect: tuple[int, int] | None = None  # the project folder's (device, inode) as the caller checked it
+
+    @property
+    def init(self) -> bool:
+        return not self.has_repo and self.git is not None and not self.init_why
+
+    @property
+    def writes_line(self) -> bool:
+        return self.workspace_git and (self.has_repo or self.init) and not self.line_present
+
+    def ignore_step(self) -> str:
+        if not self.workspace_git:
+            return "no .gitignore line: the workspace root has no .git"
+        if not (self.has_repo or self.init):
+            return "no .gitignore line: the project gets no repository of its own"
+        if self.line_present:
+            return f"leave .gitignore: it already has the line {self.entry}"
+        if self.gitignore == "absent":
+            return f"create .gitignore at the workspace root with the one line {self.entry}"
+        return f"add the line {self.entry} to .gitignore"
+
+    def init_step(self) -> str:
+        if self.has_repo:
+            return f"{self.rel}.git is a folder of its own: register only, no Git command runs in it"
+        if self.init:
+            return f"git init {self.rel} (branch {project_git.BRANCH}, no commit)"
+        return f"no git init: {project_git.REASONS[self.init_why or self.why]}"
+
+    def no_repository(self, undo: str = "") -> str:
+        if self.init_why:
+            return NO_REPOSITORY_HERE.format(rel=self.rel, why=project_git.REASONS[self.init_why], name=self.name,
+                                             undo=undo)
+        return NO_REPOSITORY.format(rel=self.rel, why=project_git.REASONS[self.why], name=self.name)
+
+
+def plan_repository(root: Path, contract: Contract, name: str, has_repo: bool, need_git: bool,
+                    device: int | None = None) -> RepoPlan:
+    """Find Git when it is needed and refuse, before any write, what the line or the init could not do safely.
+    `device` is the project folder's file system (the projects folder's, for a folder not made yet)."""
+    git, why = project_git.locate(root) if need_git else (None, "")
+    plan = RepoPlan(
+        name=name,
+        rel=f"{contract.projects_root}/{name}/",
+        entry=ignore_entry(contract, name),
+        git=git,
+        why=why,
+        workspace_git=os.path.lexists(root / ".git"),
+        has_repo=has_repo,
+        gitignore=gitignore_kind(root),
+        line_present=has_ignore_line(read_gitignore(root), ignore_entry(contract, name)),
+    )
+    projects = root / contract.projects_root
+    if plan.init and project_git.private_base(device if device is not None else os.stat(projects).st_dev,
+                                              root) is None:
+        plan.init_why = "no-private-folder"      # a note, as without Git: decided before anything is written
+    if plan.workspace_git and (plan.has_repo or plan.init) and plan.gitignore == "refused":
+        fail(GITIGNORE_REFUSED)
+    if plan.init and Path(os.path.realpath(projects)) != projects:
+        fail(f"git init in {plan.rel} would not run: {project_git.REASONS['not-project-folder']}")
+    return plan
+
+
+def apply_repository(root: Path, contract: Contract, plan: RepoPlan) -> str | None:
+    """The line, then the init. A failed init takes the line back and leaves no .git it made, or says so.
+    Returns a note to print when the project ends with no repository of its own and that is not an error."""
+    edit = add_ignore_line(root, plan.entry) if plan.writes_line else None
+    if not plan.init:
+        return None
+    folder = root / contract.projects_root / plan.name
+    try:
+        reason = project_git.init_project(plan.git, folder, root / contract.projects_root, expect=plan.expect)
+    except BaseException:                         # an interrupt during the init: the same cleanup, then on
+        if edit is not None:
+            take_back_ignore_line(root, edit)
+        raise
+    if not reason:
+        return None
+    undo = ""
+    if edit is not None:
+        undo = LINE_TAKEN_BACK if take_back_ignore_line(root, edit) else LINE_STAYS
+    if reason == "no-private-folder":
+        plan.init_why = reason
+        return plan.no_repository(undo)            # it says whether the line was taken back or stays
+    text = INIT_FAILED_GIT_LEFT if reason in project_git.LEAVES_GIT else INIT_FAILED
+    fail(text.format(rel=plan.rel, why=project_git.REASONS[reason], undo=undo, name=plan.name))
+
+
 # --------------------------------------------------------------------- ideas
 
 
@@ -654,7 +998,9 @@ class Finding:
     message: str
 
 
-def validate_repo(root: Path, contract: Contract) -> list[Finding]:
+def validate_repo(root: Path, contract: Contract, absent_ok: bool = False) -> list[Finding]:
+    """With `absent_ok`, a row whose folder is missing and ignored by the workspace's
+    .gitignore (its own repository, not in this checkout) is a warning, not an error."""
     findings: list[Finding] = []
 
     def error(scope: str, code: str, message: str) -> None:
@@ -767,16 +1113,27 @@ def validate_repo(root: Path, contract: Contract) -> list[Finding]:
             warning(scope, "index_bullet_missing",
                     f"{contract.index_file} has no bullet for {project.name}/ under {contract.index_heading!r}")
 
+    ignored = read_gitignore(root) if absent_ok else b""
+    absent: set[Path] = set()
     for row in portfolio.rows:
         path = row.path()
         directory = root / path if path else None
         if directory is None or directory not in project_dirs:
-            error("portfolio", "phantom_row", f"row {row.cells.get('Path', '')!r} has no project directory")
+            if (absent_ok and directory is not None and not os.path.lexists(directory)
+                    and has_ignore_line(ignored, f"/{path}/")):
+                absent.add(directory)
+                warning("portfolio", "project_not_in_checkout",
+                        f"row {row.cells.get('Path', '')!r}: the folder is not in this checkout, "
+                        f"and the workspace's .gitignore has /{path}/ (its own repository)")
+            else:
+                error("portfolio", "phantom_row", f"row {row.cells.get('Path', '')!r} has no project directory")
 
     for idea_path, target in promoted_ideas(root, contract):
         rel = idea_path.relative_to(root)
         if not target:
             error("ideas", "promoted_idea_without_project", f"{rel} is promoted but has no `project:`")
+        elif Path(os.path.normpath(idea_path.parent / target)) in absent:
+            continue                                   # its row's project_not_in_checkout says it
         elif Path(os.path.normpath(idea_path.parent / target)) not in project_dirs:
             error("ideas", "promoted_idea_without_project", f"{rel} `project:` {target} is not a project directory")
     return findings
@@ -875,9 +1232,10 @@ def command_status(args: argparse.Namespace) -> None:
 def command_validate(args: argparse.Namespace) -> None:
     contract = load_contract()
     root = repo_root(args, contract)
-    findings = validate_repo(root, contract)
+    findings = validate_repo(root, contract, absent_ok=args.absent_ok)
     projects, _ = discover(root, contract)
     if args.project:
+        check_name(args.project, contract)
         if not any(project.name == args.project for project in projects):
             fail(f"{args.project!r} is not a project under {contract.projects_root}/")
         findings = [f for f in findings if f.scope in (args.project, "portfolio", "templates")
@@ -904,14 +1262,32 @@ def resolve_under_root(root: Path, raw: str) -> Path:
     return path
 
 
+def check_name(name: str, contract: Contract) -> None:
+    """The whole name matches the pattern (fullmatch: a trailing newline is refused)."""
+    if not NAME_PATTERN.fullmatch(name) or name in contract.exclude:
+        fail(f"project name {name!r} must match {NAME_PATTERN.pattern} and not be one of {sorted(contract.exclude)}")
+
+
+def listed(projects: Path) -> list[str]:
+    """The entries of projects-folder/ as the file system lists them, which is the name on disk in its case."""
+    try:
+        return os.listdir(projects)
+    except OSError:
+        return []
+
+
 def command_new(args: argparse.Namespace) -> None:
     contract = load_contract()
     root = repo_root(args, contract)
     name = args.name
-    if not NAME_PATTERN.match(name) or name in contract.exclude:
-        fail(f"project name {name!r} must match {NAME_PATTERN.pattern} and not be one of {sorted(contract.exclude)}")
+    check_name(name, contract)
     dest = root / contract.projects_root / name
-    if dest.exists():
+    clash = [entry for entry in listed(root / contract.projects_root) if entry.casefold() == name.casefold()]
+    if name in clash:
+        fail(f"{contract.projects_root}/{name}/ already exists")
+    if clash:                                      # the listing decides, not the file system's case folding
+        fail(NAME_CASE.format(projects=contract.projects_root, entry=clash[0], name=name))
+    if os.path.lexists(dest):
         fail(f"{contract.projects_root}/{name}/ already exists")
     template_name = args.template or contract.default_template
     templates_dir = root / contract.templates_root
@@ -969,6 +1345,8 @@ def command_new(args: argparse.Namespace) -> None:
     ]
     if idea_path is not None:
         plan.append(f"promote {idea_path.relative_to(root)}: status=promoted, project={rel_link(dest, idea_path.parent)}/")
+    repo = plan_repository(root, contract, name, has_repo=False, need_git=True)
+    plan += [repo.ignore_step(), repo.init_step()]
     if args.dry_run:
         print("dry run; would:")
         for step in plan:
@@ -976,6 +1354,12 @@ def command_new(args: argparse.Namespace) -> None:
         return
 
     shutil.copytree(template, dest, ignore=COPY_IGNORE)
+    repo.expect = project_git.identity(os.lstat(dest))   # the folder the init must find
+    copied = [n for n in project_git.pinned_names(dest, root / contract.projects_root) if project_git.is_git_name(n)]
+    if copied:                                     # nothing registered yet: removing the copy undoes `new`
+        gone = project_git.remove_folder(dest, root / contract.projects_root, repo.expect)
+        fail(NEW_COPIED_GIT.format(rel=f"{contract.projects_root}/{name}/", entry=copied[0],
+                                   outcome="was removed" if gone else "is still there: remove it by hand"))
     update_snapshot(dest / contract.memory_file, updates, contract)
     if (dest / PROJECT_INDEX).is_file():
         fill_project_index(dest / PROJECT_INDEX, name, args.goal or "")
@@ -988,18 +1372,93 @@ def command_new(args: argparse.Namespace) -> None:
         write_lines(idea_path, set_frontmatter(read_lines(idea_path), {"status": "promoted", "project": rel_project}))
 
     print(f"created {contract.projects_root}/{name}/ from {template_name}")
-    for step in plan[1:]:
+    for step in plan[1:-2]:
         print(f"  - {step}")
     if not stamped:
         print(f"  ! {template_name} has no template line in {PROJECT_AGENTS}; add one by hand")
+    sys.stdout.flush()
+    note = apply_repository(root, contract, repo)       # after today's steps: the line, then the init
+    for step in plan[-2:]:
+        print(f"  - {step}")
+    if note or not repo.init:
+        print(note or repo.no_repository())
     empty = [contract.label_for(k) for k, v in project.snapshot.values.items() if not v]
     print("next: fill the remaining Snapshot fields (" + ", ".join(empty) + "), "
           f"then follow 'Setup after copying' in {PROJECT_INDEX}; then run validate")
 
 
+def command_adopt(args: argparse.Namespace) -> None:
+    """Register an existing project folder and give it its own repository; a second run changes nothing."""
+    contract = load_contract()
+    root = repo_root(args, contract)
+    name = args.name
+    check_name(name, contract)
+    projects = root / contract.projects_root
+    folder = projects / name
+    rel = f"{contract.projects_root}/{name}/"
+    if name not in listed(projects):                 # the exact name: a case variant is another name
+        fail(ADOPT_NOT_LISTED.format(rel=rel, projects=contract.projects_root))
+    if Path(os.path.realpath(projects)) != projects or not project_git.project_folder_ok(folder, projects):
+        fail(ADOPT_NOT_FOLDER.format(rel=rel, projects=contract.projects_root))
+    project = load_project(root, contract, name)
+    portfolio = load_portfolio(root, contract)
+    if portfolio.problems:
+        fail("; ".join(portfolio.problems))
+    bullet = index_bullet_present(root, contract, name)
+    if bullet is None:
+        fail(f"{contract.index_file}: heading {contract.index_heading!r} not found")
+    variants = [n for n in listed(folder) if project_git.is_git_name(n) and n != ".git"]
+    if variants:
+        fail(ADOPT_GIT_CASE.format(rel=rel, entry=variants[0]))
+    own = project_git.entry_kind(folder / ".git")
+    if own == "other":
+        fail(ADOPT_GIT_FILE_OR_LINK.format(rel=rel))
+    if own == "folder":
+        problem = project_git.existing_repository_problem(folder / ".git")   # Git's own test, and no pointer
+        if problem in ("commondir", "gitdir"):
+            fail(ADOPT_GIT_POINTS_ELSEWHERE.format(rel=rel, file=problem))
+        if problem:
+            fail(ADOPT_GIT_NOT_REPOSITORY.format(rel=rel))
+    workspace = project_git.entry_kind(root / ".git")
+    if workspace == "other":
+        fail(WORKSPACE_GIT_FILE_OR_LINK.format(rel=rel))
+    checked = os.lstat(folder)
+    repo = plan_repository(root, contract, name, has_repo=own == "folder",
+                           need_git=own == "absent" or workspace == "folder", device=checked.st_dev)
+    repo.expect = project_git.identity(checked)        # the folder the init must find
+    if workspace == "folder":
+        # The workspace repository must not track the folder too: one guarded, read-only ls-files.
+        if repo.git is None:
+            fail(WORKSPACE_NO_GIT.format(why=project_git.REASONS[repo.why], rel=rel))
+        count, why = project_git.tracked_count(repo.git, root, f"{contract.projects_root}/{name}")
+        if count is None:
+            fail(WORKSPACE_READ_FAILED.format(rel=rel, why=project_git.REASONS[why]))
+        if count:
+            fail(WORKSPACE_TRACKS.format(count=count, rel=rel, path=f"{contract.projects_root}/{name}"))
+    row = sync_rows(root, contract, [project], dry_run=True)[0][1]
+    steps = [repo.ignore_step(), repo.init_step(), f"portfolio row: {row}",
+             f"index bullet: {'present' if bullet else 'added'} in {contract.index_file}"]
+    if args.dry_run:
+        print("dry run; would:")
+        for step in steps:
+            print(f"  - {step}")
+        return
+
+    note = apply_repository(root, contract, repo)  # the line, then the init: a failed init leaves nothing
+    sync_rows(root, contract, [project], dry_run=False)
+    if not bullet:
+        add_index_bullet(root, contract, project)
+    print(f"adopted {rel}")
+    for step in steps:
+        print(f"  - {step}")
+    if note or (own == "absent" and not repo.init):
+        print(note or repo.no_repository())
+
+
 def command_set(args: argparse.Namespace) -> None:
     contract = load_contract()
     root = repo_root(args, contract)
+    check_name(args.project, contract)
     project = load_project(root, contract, args.project)
     updates = {key: getattr(args, key) for key in SETTABLE if getattr(args, key) is not None}
     if not updates:
@@ -1010,6 +1469,7 @@ def command_set(args: argparse.Namespace) -> None:
 def command_archive(args: argparse.Namespace) -> None:
     contract = load_contract()
     root = repo_root(args, contract)
+    check_name(args.project, contract)
     project = load_project(root, contract, args.project)
     updates = {"stage": "archived"}
     if args.status is not None:
@@ -1041,6 +1501,8 @@ def command_sync(args: argparse.Namespace) -> None:
     root = repo_root(args, contract)
     projects, _ = discover(root, contract)
     if args.project:
+        for name in args.project:
+            check_name(name, contract)
         chosen = [p for p in projects if p.name in args.project]
         unknown = set(args.project) - {p.name for p in chosen}
         if unknown:
@@ -1071,6 +1533,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("project", nargs="?", help="restrict findings to one project")
     p.add_argument("--all", action="store_true", help="every project (the default)")
     p.add_argument("--json", action="store_true")
+    p.add_argument("--absent-ok", action="store_true",
+                   help="a row whose folder is missing and ignored by the workspace's .gitignore is a warning")
     p.set_defaults(func=command_validate)
 
     p = sub.add_parser("new", help="instantiate a project from a template and register it")
@@ -1084,6 +1548,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--origin", help="where the project came from")
     p.add_argument("--dry-run", action="store_true", help="print the plan without writing")
     p.set_defaults(func=command_new)
+
+    p = sub.add_parser("adopt", help="register an existing project folder and give it its own Git repository")
+    p.add_argument("name", help="directory name under projects-folder/")
+    p.add_argument("--dry-run", action="store_true", help="print the plan without writing")
+    p.set_defaults(func=command_adopt)
 
     p = sub.add_parser("set", help="change Snapshot fields and re-project the portfolio row")
     p.add_argument("project")

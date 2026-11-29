@@ -52,9 +52,10 @@ table; symlink or copy form comes from the collection's `SOURCE.md`. See
   fetches papers through `paper-search`.
 - `filetree-simple`: Python 3.9+ standard library; Git is not required.
 - `research-project-manager`: Python 3.11+ standard library (`tomllib`); run
-  its script with `uv run` as `verify.sh` does.
-- `project-dispatch`: Python 3.9+ for `os-harness/harness.py`, plus a logged-in
-  `claude` or `codex` CLI for the project agents.
+  its script with `uv run` as `verify.sh` does. `new` and `adopt` use Git 2.45
+  or later when it is on `PATH` to make each project its own repository.
+- `project-dispatch`: `uv`, which runs `os-harness/harness.py` with Python 3.12,
+  plus a logged-in `claude` or `codex` CLI for the project agents.
 - `explain-paper-html`: Python 3.9+ standard library for
   `scripts/verify_explanation.py`, Node for its inline-JavaScript syntax check,
   and browser automation (or a headless browser) for the required browser and
@@ -434,11 +435,13 @@ Example requests:
 
 ## research-project-manager
 
-Creates, validates, updates, syncs, and archives Research Projects under
+Creates, adopts, validates, updates, syncs, and archives Research Projects under
 `projects-folder/`. A project's `PROJECT_MEMORY.md` Snapshot is the source of
 its state; its row in the Active Projects table of `memory/MEMORY.md` is a
 projection written by `sync`. `validate` is what `./verify.sh` runs for
-projects; the contract lives in `assets/project-contract.toml`.
+projects; the contract lives in `assets/project-contract.toml`. `new` and
+`adopt` make each project its own Git repository, with no commit, and ignore
+it in the workspace's `.gitignore`.
 
 Example commands:
 
@@ -448,6 +451,7 @@ python research-skills-hub/open-paper-skills/research-project-manager/scripts/ma
 python research-skills-hub/open-paper-skills/research-project-manager/scripts/manage_research_project.py new my_project --from-idea ideas/my-idea.md --stage probe
 python research-skills-hub/open-paper-skills/research-project-manager/scripts/manage_research_project.py set my_project --stage develop
 python research-skills-hub/open-paper-skills/research-project-manager/scripts/manage_research_project.py sync
+python research-skills-hub/open-paper-skills/research-project-manager/scripts/manage_research_project.py adopt my_project --dry-run
 ```
 
 ## project-dispatch
