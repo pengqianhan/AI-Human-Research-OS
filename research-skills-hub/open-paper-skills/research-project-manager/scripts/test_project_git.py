@@ -29,7 +29,7 @@ HERE = Path(__file__).resolve().parent
 SCRIPT = HERE / "manage_research_project.py"
 import project_git  # noqa: E402
 from project_git import find_git, git_env, init_command, init_project, locate, ls_files_command, tracked_count  # noqa: E402
-from test_manage_research_project import TEST_ROOT, make_repo  # noqa: E402  (the fixture workspace, the one root)
+from test_manage_research_project import REAL_SYSTEM_TEMP, SYSTEM_TEMP, TEST_ROOT, make_repo  # noqa: E402  (the one root)
 
 TEMP = Path(tempfile.mkdtemp(prefix="git-", dir=TEST_ROOT)).resolve()  # every fixture lives here, under the one root
 HOME = TEMP / "home"
@@ -98,11 +98,25 @@ def clean_env(**extra) -> dict:
     return env
 
 
+LAUNCH = TEMP / "launch" / "launch.py"  # a folder of its own: the launcher's folder leads its sys.path
+LAUNCH.parent.mkdir()
+LAUNCH.write_text(
+    "import runpy, sys\n"
+    "sys.path.insert(0, sys.argv[1])\n"
+    "import project_git\n"
+    "project_git.system_temp = lambda: sys.argv[2]  # the tests' stand-in, never the real temporary folder\n"
+    "sys.argv = sys.argv[3:]\n"
+    "runpy.run_path(sys.argv[0], run_name='__main__')\n",
+    encoding="utf-8",
+)
+
+
 def cli(root: Path, *argv: str, env: dict) -> subprocess.CompletedProcess:
-    """The skill's script in its own process, always with --repo and its cwd in the fixture."""
+    """The skill's script in its own process, always with --repo and its cwd in the fixture; only its
+    system_temp is replaced, by the same stand-in as in this process."""
     inside(root)
-    return subprocess.run([sys.executable, str(SCRIPT), "--repo", str(root), *argv], cwd=root, env=env,
-                          capture_output=True, text=True)
+    return subprocess.run([sys.executable, str(LAUNCH), str(HERE), str(SYSTEM_TEMP), str(SCRIPT), "--repo", str(root),
+                           *argv], cwd=root, env=env, capture_output=True, text=True)
 
 
 def folder() -> Path:
@@ -872,11 +886,8 @@ def tree(path: Path) -> dict:
 
 def private_leftovers() -> set:
     """Private folders anywhere one can be made in these tests: beside each test workspace (in TEMP or a
-    folder of it), and in the real system temporary folder."""
-    bases = [TEMP] + [p for p in TEMP.iterdir() if p.is_dir() and not p.is_symlink()]
-    real_temp = project_git.system_temp()
-    if real_temp:
-        bases.append(Path(real_temp))
+    folder of it), and in the tests' stand-in for the system temporary folder."""
+    bases = [TEMP, SYSTEM_TEMP] + [p for p in TEMP.iterdir() if p.is_dir() and not p.is_symlink()]
     found = set()
     for base in bases:
         try:
@@ -1204,12 +1215,15 @@ class PinnedInitTest(unittest.TestCase):
         self.assertFalse(os.path.lexists(self.project / ".git"), "the .git that failed the check was left")
 
     def test_a_listing_that_changes_between_reads_is_read_once(self):
-        # D1: listed with a .git on the first read and without on a second must not pass as no .git.
+        # D1: listed with a .git on one read and without on the next must not pass as no .git, before the
+        # init (the first read) and just before the rename (the first read is empty, the second has it).
         cls = self.place_class()
-        reads = iter([[".git"]] + [[]] * 10)
-        with mock.patch.object(cls, "names", lambda place: next(reads)):
-            self.assertEqual(self.init(), "git-exists")
-        self.assertFalse(os.path.lexists(self.project / ".git"))
+        for where, listings in (("before the init", [[".git"]]), ("before the rename", [[], [".git"]])):
+            with self.subTest(where):
+                reads = iter(listings + [[]] * 10)
+                with mock.patch.object(cls, "names", lambda place: next(reads)):
+                    self.assertEqual(self.init(), "git-exists")
+                self.assertFalse(os.path.lexists(self.project / ".git"))
 
     def test_an_interrupt_as_the_rename_completes_takes_the_git_back_out(self):
         # D2: the rename is done, then the interrupt arrives before the next line.
@@ -1319,17 +1333,13 @@ class PrivatePlaceTest(unittest.TestCase):
         return [n for n in os.listdir(folder_) if n.startswith(".research-os-init-")]
 
     def test_the_system_temporary_folder_reads_no_environment(self):
-        self.temp_patch.stop()
-        try:
-            named = folder()
-            with mock.patch.dict(os.environ, {"TMPDIR": str(named), "TEMP": str(named), "TMP": str(named)}):
-                found = project_git.system_temp()
-            if found is not None:
-                self.assertNotEqual(os.path.realpath(found), os.path.realpath(named))
-            if sys.platform == "darwin":
-                self.assertTrue(found and os.path.isdir(found), found)   # the per-user folder from confstr
-        finally:
-            self.temp_patch.start()
+        named = folder()                                   # the real function, which only reads
+        with mock.patch.dict(os.environ, {"TMPDIR": str(named), "TEMP": str(named), "TMP": str(named)}):
+            found = REAL_SYSTEM_TEMP()
+        if found is not None:
+            self.assertNotEqual(os.path.realpath(found), os.path.realpath(named))
+        if sys.platform == "darwin":
+            self.assertTrue(found and os.path.isdir(found), found)   # the per-user folder from confstr
 
     def test_beside_the_workspace_first(self):
         with recording_private() as made:

@@ -89,8 +89,9 @@ Human Owner's, offered on Accept by `project-dispatch`.
   and the temporary folders (unless the workspace itself sits in a
   temporary folder); in the temporary folder, closed against an agent
   confined to the workspace, while one that can write the temporary folder
-  can make Git write an empty repository into another folder, and nothing
-  else is reported clean. A program with the user's full file access needs
+  can make Git write an empty repository into another folder, and can open
+  the new `.git` while Git runs and change it after it was checked (nothing
+  else is reported clean). A program with the user's full file access needs
   no race and is out of scope.
 - Without a usable Git, or with no such private folder, `new` still creates
   and registers the project and prints one `note:` line; `adopt <Name>`

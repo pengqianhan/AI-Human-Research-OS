@@ -150,6 +150,14 @@ posix = unittest.skipIf(os.name == "nt", "a planted shell-script git is not made
 # (at exit, so it goes whichever file runs, alone or with the other).
 TEST_ROOT = Path(tempfile.mkdtemp(prefix="rpm-tests-")).resolve()
 atexit.register(shutil.rmtree, TEST_ROOT, True)
+# The platform temporary folder is where a private folder goes when the workspace's parent cannot hold it.
+# No test writes the real one, even with a guard removed: in this process it is a folder under the root
+# (the one test of the real function uses REAL_SYSTEM_TEMP, which only reads), and test_project_git's
+# cli() passes the same folder to the script it starts.
+REAL_SYSTEM_TEMP = project_git.system_temp
+SYSTEM_TEMP = TEST_ROOT / "system-temp"
+SYSTEM_TEMP.mkdir(mode=0o700)
+project_git.system_temp = lambda: str(SYSTEM_TEMP)
 FIXTURE_HOME = TEST_ROOT / "fixture-home"
 FIXTURE_HOME.mkdir()
 (FIXTURE_HOME / "empty.gitconfig").write_text("", encoding="utf-8")
