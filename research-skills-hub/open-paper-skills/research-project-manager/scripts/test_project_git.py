@@ -171,11 +171,11 @@ FAKE_GIT.write_text(
     "    print(os.environ.get('FAKE_VERSION', 'git version 2.50.0') + 'x' * int(os.environ.get('FAKE_PAD', '0')))\n"
     "elif 'init' in args:\n"
     "    git_dir = next(a.split('=', 1)[1] for a in args if a.startswith('--git-dir='))\n"
-    "    os.makedirs(os.path.join(git_dir, 'objects'), exist_ok=True)\n"
-    "    if not os.environ.get('FAKE_NO_REFS'):\n"
-    "        os.makedirs(os.path.join(git_dir, 'refs'), exist_ok=True)\n"
+    "    folders = ['objects/info', 'objects/pack'] + ([] if os.environ.get('FAKE_NO_REFS') else ['refs/heads', 'refs/tags'])\n"
+    "    for sub in folders:\n"
+    "        os.makedirs(os.path.join(git_dir, sub), exist_ok=True)\n"
     "    open(os.path.join(git_dir, 'HEAD'), 'w').write('ref: refs/heads/main\\n')\n"
-    "    open(os.path.join(git_dir, 'config'), 'w').write(os.environ.get('FAKE_CONFIG', '[core]\\n\\tbare = false\\n'))\n"
+    "    open(os.path.join(git_dir, 'config'), 'w').write(os.environ.get('FAKE_CONFIG', '[core]\\n\\trepositoryformatversion = 0\\n\\tfilemode = true\\n\\tbare = false\\n\\tlogallrefupdates = true\\n'))\n"
     "    sys.exit(int(os.environ.get('FAKE_EXIT', '0')))\n"
     "elif 'ls-files' in args:\n"
     "    sys.stdout.write(os.environ.get('FAKE_LS', 'a\\0b\\0'))\n",
@@ -202,7 +202,8 @@ class CommandTest(unittest.TestCase):
         p = Path("/w/projects-folder/P")
         command = init_command(["git"], p)
         self.assertEqual(command[:3], ["git", f"--git-dir={p / '.git'}", f"--work-tree={p}"])
-        self.assertEqual(command[-4:], ["init", "--quiet", "--template=", "--initial-branch=main"])
+        self.assertEqual(command[-6:], ["init", "--quiet", "--template=", "--object-format=sha1", "--ref-format=files",
+                                        "--initial-branch=main"])
         for flag in ("--no-lazy-fetch", "--no-replace-objects", "--no-optional-locks", "core.fsmonitor=false",
                      f"core.hooksPath={project_git.DEV_NULL}", "protocol.allow=never",
                      f"core.attributesFile={project_git.DEV_NULL}", "core.autocrlf=false", "core.longpaths=true"):
@@ -309,10 +310,9 @@ class FakeGitTest(unittest.TestCase):
         return init_project(FAKE, project, ws / "projects-folder", env=fake_env(**env)), project
 
     def test_the_check_after_the_init_refuses_each_thing_alone(self):
-        # The fake makes a well-shaped .git with the config given; each case breaks one rule only.
+        # The fake makes what a clean init makes, with the config given; each case breaks one thing only.
         reason, project = self.fake_init()
         self.assertEqual(reason, "")                          # the control: a clean one is taken
-        self.assertTrue(project_git.repository_shape(project / ".git"))
         cases = {
             "worktree": dict(FAKE_CONFIG="[core]\n\tbare = false\n\tworktree = elsewhere\n"),
             "user": dict(FAKE_CONFIG="[core]\n\tbare = false\n[user]\n\tname = x\n"),
@@ -324,7 +324,7 @@ class FakeGitTest(unittest.TestCase):
         for name, env in cases.items():
             with self.subTest(name):
                 reason, project = self.fake_init(**env)
-                self.assertEqual(reason, "failed")
+                self.assertEqual(reason, "not-clean")
                 self.assertFalse(os.path.lexists(project / ".git"))
 
     def test_the_version_output_is_capped(self):
@@ -551,7 +551,7 @@ class InitTest(unittest.TestCase):
             return [f"--work-tree={other}" if a.startswith("--work-tree=") else a for a in command]
 
         with mock.patch.object(project_git, "init_command", elsewhere):
-            self.assertEqual(self.init(), "failed")
+            self.assertEqual(self.init(), "not-clean")
         self.assertFalse(os.path.lexists(self.project / ".git"))
 
 
@@ -873,8 +873,22 @@ def private_leftovers() -> set:
 
 
 RACE_GIT = r'''
-import os, sys
+import os, subprocess, sys
 args = sys.argv[1:]
+how = os.environ.get("RACE_HOW", "")
+if "init" in args and how in ("plant-config", "plant-repo"):   # a writer in the private folder, after Git
+    code = subprocess.run([os.environ["RACE_REAL_GIT"]] + args).returncode
+    git_dir = next(a.split("=", 1)[1] for a in args if a.startswith("--git-dir="))
+    if how == "plant-config":
+        with open(os.path.join(git_dir, "config"), "a") as handle:
+            handle.write("[include]\n\tpath = hostile.inc\n[core]\n\tfsmonitor = touch marker\n")
+        with open(os.path.join(git_dir, "hostile.inc"), "w") as handle:
+            handle.write("[user]\n\tname = Attacker\n")
+    else:                                                          # a repository with a commit of its own
+        os.makedirs(os.path.join(git_dir, "objects", "ab"))
+        open(os.path.join(git_dir, "objects", "ab", "cdef"), "w").write("x")
+        open(os.path.join(git_dir, "refs", "heads", "main"), "w").write("ab" * 20 + "\n")
+    sys.exit(code)
 if "init" in args:
     project, victim, how = os.environ["RACE_PROJECT"], os.environ["RACE_VICTIM"], os.environ["RACE_HOW"]
     if how == "swap":                       # the project folder becomes a link to a repository outside
@@ -953,6 +967,94 @@ class RaceTest(unittest.TestCase):
                     planted = self.root / "projects-folder" / name / (".GIT" if how == "git-upper" else ".git")
                     self.assertTrue(os.path.lexists(planted))  # the planted entry, left as it was
                     self.assertFalse(planted.is_dir() and any(planted.iterdir()), "something was written into it")
+
+    def test_a_config_or_a_repository_planted_after_git_is_refused(self):
+        # R2 made deterministic: a writer in the private folder adds an include, an fsmonitor command, and an
+        # identity, or a commit of its own, after Git's init and before the rename. Before round 3: reported clean.
+        for how in ("plant-config", "plant-repo"):
+            for argv in (["new"], ["adopt"]):
+                with self.subTest(how=how, command=argv[0]):
+                    name = f"{argv[0].title()}{how.replace('-', '').title()}"
+                    if argv == ["adopt"]:
+                        shutil.copytree(self.root / "projects-folder/templates/ai_research_template",
+                                        self.root / "projects-folder" / name)
+                    done = self.run_with(how, argv, name)
+                    self.check(done, "not-clean", name)
+                    self.assertFalse(os.path.lexists(self.root / "projects-folder" / name / ".git"))
+
+
+@needs_git
+class CleanInitTest(unittest.TestCase):
+    """Round 3, part A: a .git is taken only as a clean guarded init writes it, and nothing else."""
+
+    def clean_git(self) -> Path:
+        work = folder() / "w"
+        work.mkdir()
+        subprocess.run(init_command([FOUND], work), cwd=work, env=git_env(), capture_output=True, check=True)
+        return work / ".git"
+
+    def test_a_clean_init_is_taken_and_shown(self):
+        g = self.clean_git()
+        self.assertEqual(project_git.clean_init_problem_at(g), "")
+        entries = sorted(f"{p.relative_to(g).as_posix()}:{'dir' if p.is_dir() else 'file'}" for p in g.rglob("*"))
+        sys.stderr.write(f"\n[clean init on {sys.platform}, Git {VERSION}: {entries}; "
+                         f"HEAD {(g / 'HEAD').read_bytes()!r}; config {(g / 'config').read_bytes()!r}]\n")
+
+    def test_anything_else_is_refused(self):
+        def config(text):
+            return lambda g: (g / "config").write_bytes(text)
+
+        base = (g0 := self.clean_git()).joinpath("config").read_bytes()
+        elsewhere = folder()
+
+        def relink(sub):
+            def change(g):
+                shutil.rmtree(g / sub)
+                os.symlink(elsewhere, g / sub)
+            return change
+
+        cases = {
+            "a hook": lambda g: ((g / "hooks").mkdir(), (g / "hooks" / "post-checkout").write_text("x")),
+            "info/": lambda g: (g / "info").mkdir(),
+            "description": lambda g: (g / "description").write_text("x"),
+            "an object": lambda g: (g / "objects" / "ab").mkdir(),
+            "a pack": lambda g: (g / "objects" / "pack" / "x.pack").write_bytes(b""),
+            "a branch": lambda g: (g / "refs" / "heads" / "main").write_text("ab" * 20 + "\n"),
+            "packed-refs": lambda g: (g / "packed-refs").write_text(""),
+            "no refs/tags": lambda g: (g / "refs" / "tags").rmdir(),
+            "no objects/info": lambda g: (g / "objects" / "info").rmdir(),
+            "objects a link": relink("objects"),
+            "refs a link": relink("refs"),
+            "HEAD a link": lambda g: ((g / "HEAD").unlink(), os.symlink("refs/heads/main", g / "HEAD")),
+            "HEAD another branch": lambda g: (g / "HEAD").write_bytes(b"ref: refs/heads/evil\n"),
+            "HEAD detached": lambda g: (g / "HEAD").write_bytes(b"ab" * 20 + b"\n"),
+            "config a second name": lambda g: os.link(g / "config", g.parent / "config-again"),
+            "config [include]": config(base + b"[include]\n\tpath = hostile.inc\n"),
+            "config [includeIf]": config(base + b'[includeIf "gitdir:/"]\n\tpath = x\n'),
+            "config fsmonitor": config(base + b"\tfsmonitor = touch x\n"),
+            "config sshCommand": config(base + b"\tsshcommand = evil\n"),
+            "config pager": config(base + b"\tpager = evil\n"),
+            "config [alias]": config(base + b"[alias]\n\tst = !evil\n"),
+            "config [user]": config(base + b"[user]\n\tname = Attacker\n"),
+            "config worktree": config(base + b"\tworktree = elsewhere\n"),
+            "config [extensions]": config(base + b"[extensions]\n\tobjectformat = sha256\n"),
+            "config sharedrepository": config(base + b"\tsharedrepository = 2\n"),
+            "config bare = true": config(base.replace(b"bare = false", b"bare = true")),
+            "config filemode = yes": config(base.replace(b"filemode = true", b"filemode = yes")),
+            "config a key twice": config(base + b"\tbare = false\n"),
+            "config no logallrefupdates": config(base.replace(b"\tlogallrefupdates = true\n", b"")),
+            "config no final newline": config(base[:-1]),
+            "config a comment": config(base + b"# note\n"),
+            "config CRLF": config(base.replace(b"\n", b"\r\n")),
+            "config not ASCII": config(base + b"\tfilemode = tr\xc3\xbce\n"),
+            "config too large": config(base + b"#" * project_git.CLEAN_FILE_CAP + b"\n"),
+        }
+        self.assertEqual(project_git.clean_init_problem_at(g0), "")   # the control: the base is clean
+        for name, change in cases.items():
+            with self.subTest(name):
+                g = self.clean_git()
+                change(g)
+                self.assertNotEqual(project_git.clean_init_problem_at(g), "", name)
 
 
 @needs_git
@@ -1057,6 +1159,20 @@ class PinnedInitTest(unittest.TestCase):
             with self.assertRaises(KeyboardInterrupt):
                 self.init()
         self.assertFalse(os.path.lexists(self.project / ".git"), "the .git moved in was left after the interrupt")
+
+    def test_what_lands_is_checked_again_where_it_landed(self):
+        # The check in the private folder is an early exit; the one through the pinned folder decides.
+        cls = self.place_class()
+        real = cls.move_in
+
+        def move_then_plant(place, work):
+            real(place, work)
+            with open(self.project / ".git" / "config", "a", encoding="utf-8") as handle:
+                handle.write("[include]\n\tpath = hostile.inc\n")
+
+        with mock.patch.object(cls, "move_in", move_then_plant):
+            self.assertEqual(self.init(), "not-clean")
+        self.assertFalse(os.path.lexists(self.project / ".git"), "the .git that failed the check was left")
 
     def test_a_git_that_is_not_the_one_moved_in_is_left_alone(self):
         with mock.patch.object(self.place_class(), "git_ident", return_value=(-2, -2)):

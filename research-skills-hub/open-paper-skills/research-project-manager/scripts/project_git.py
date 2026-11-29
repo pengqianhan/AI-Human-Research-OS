@@ -107,7 +107,10 @@ names a test that shows nothing hostile happened without exercising a guard.
     .git/config is the user's own repository, read once with the same guards
     (TrackedTest.test_hostile_workspace_config); a hostile one can make the
     read fail or time out, which refuses adopt, but cannot run a program
-    through it. Conceded: whoever can rewrite the workspace's .git/index can
+    through it. The .git is taken only as a clean guarded init writes it (entries,
+    HEAD, config keys and values; see "What a clean guarded init writes"), read
+    once where it lands; a writer in the workspace can change it a moment after
+    that check, as it can any file of the project. Conceded: whoever can rewrite the workspace's .git/index can
     hide tracked files from adopt's read (they own the workspace repository
     already); a workspace that sits inside another Git repository is not
     detected (the ignore line and the tracked check concern the workspace root
@@ -160,8 +163,10 @@ REASONS = {
     "moved-git-left": "the project folder was moved while Git ran, and the .git this run moved into it could not be removed",
     "not-moved-in": "the new .git could not be moved into the project folder (a .git appeared there, or the folder refused it)",
     "replaced": "the .git now in the project folder is not the one this run made",
+    "not-clean": "the new .git holds what a clean init does not write",
+    "not-clean-git-left": "the new .git holds what a clean init does not write, and it could not be removed",
 }
-LEAVES_GIT = frozenset({"moved-git-left", "replaced"})  # after these, a .git is still in the folder
+LEAVES_GIT = frozenset({"moved-git-left", "replaced", "not-clean-git-left"})  # after these, a .git is still there
 
 Log = Callable[[str], None]
 Probe = Callable[[List[str], float], int]
@@ -226,6 +231,8 @@ def init_command(git: Sequence[str], folder: Path) -> List[str]:
         "init",
         "--quiet",
         "--template=",  # empty: no template copied, so no hooks from init.templateDir or GIT_TEMPLATE_DIR
+        "--object-format=sha1",  # pinned (2.45 has both): the accepted set stays the same when Git's defaults change
+        "--ref-format=files",
         f"--initial-branch={BRANCH}",
     ]
 
@@ -542,24 +549,180 @@ def repository_shape(git_dir: Path) -> bool:
         return False
 
 
-def _config_is_plain(git_dir: Path) -> bool:
-    """What init wrote: bare = false, and no core.worktree, no user, and no absolute path."""
+# --- What a clean guarded init writes; nothing else is accepted ------------------
+#
+# The entries: from running the guarded init (init_command, formats pinned) with
+# Apple Git 2.54.0 (/usr/bin/git) and Homebrew Git 2.55.0 on macOS, which wrote
+# exactly these; CI's Git 2.56.1 on Linux is shown by the test that prints them.
+# The config keys and their values: every repo_config_set a fresh, non-bare init
+# can reach in Git's own source, setup.c create_default_files() and
+# initialize_repository_version() (v2.54.0 lines 2376-2440 and 2496-2586;
+# v2.55.0 2419-2486 and 2541-2632; v2.56.1 2444-2513 and 2566-2664), and
+# compat/precompose_utf8.c probe_utf8_pathname_composition() (v2.54.0 line 59,
+# v2.55.0 61, v2.56.1 66). Left out on purpose, so refused: core.worktree (a work
+# tree elsewhere), core.sharedrepository and receive.denyNonFastforwards (--shared
+# or a sharedRepository config), extensions.* (another object or ref format, or
+# init.defaultSubmodulePathConfig), and core.bare = true. Pinning
+# --object-format=sha1 --ref-format=files keeps this set the same when Git's
+# defaults change (hash.h makes GIT_HASH_DEFAULT SHA-256 under its breaking
+# changes; GIT_HASH_SHA1_LEGACY is GIT_HASH_SHA1, so an explicit sha1 writes no
+# extension, setup.c v2.56.1 lines 2460-2467). Git for Windows' own patches were
+# not read.
+CLEAN_ENTRIES = {"HEAD": "file", "config": "file", "objects": "dir", "objects/info": "dir",
+                 "objects/pack": "dir", "refs": "dir", "refs/heads": "dir", "refs/tags": "dir"}
+CLEAN_HEAD = b"ref: refs/heads/main\n"
+CLEAN_CONFIG = {
+    "repositoryformatversion": ("0",),       # sha1 and files: version 0
+    "filemode": ("true", "false"),           # the chmod probe
+    "bare": ("false",),
+    "logallrefupdates": ("true",),           # a non-bare repository
+    "symlinks": ("false",),                  # a file system without links (Windows)
+    "ignorecase": ("true",),                 # a case-insensitive file system
+    "precomposeunicode": ("true", "false"),  # macOS's probe
+}
+CLEAN_REQUIRED = ("repositoryformatversion", "filemode", "bare", "logallrefupdates")
+CLEAN_FILE_CAP = 4096  # bytes in HEAD or config; a clean one is under 200
+
+
+def _config_problem(data: bytes) -> str:
+    """"" when `data` is a config a clean init writes, else what is not."""
     try:
-        text = (git_dir / "config").read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return False
-    bare_false = False
-    for line in text.splitlines():
-        stripped = line.strip().lower()
-        if stripped.startswith("worktree") or stripped.startswith("[user"):
-            return False
-        if re.fullmatch(r"bare\s*=\s*false", stripped):
-            bare_false = True
-        _, sep, value = line.partition("=")
-        value = value.strip().strip('"')
-        if sep and (value.startswith("/") or value.startswith("\\") or re.match(r"^[A-Za-z]:[\\/]", value)):
-            return False
-    return bare_false
+        text = data.decode("ascii")
+    except UnicodeDecodeError:
+        return "config: not ASCII"
+    if not text.endswith("\n"):
+        return "config: no final newline"
+    lines = text[:-1].split("\n")
+    if lines[0] != "[core]":
+        return f"config: first line {lines[0][:40]!r}"
+    seen: Dict[str, str] = {}
+    for line in lines[1:]:
+        match = re.fullmatch(r"\t([a-z]+) = ([a-z0-9]+)", line)
+        if not match:
+            return f"config: line {line[:60]!r}"
+        key, value = match.groups()
+        if key in seen or value not in CLEAN_CONFIG.get(key, ()):
+            return f"config: {key} = {value}"
+        seen[key] = value
+    missing = [k for k in CLEAN_REQUIRED if k not in seen]
+    return f"config: no {missing[0]}" if missing else ""
+
+
+def _kind(info: os.stat_result) -> str:
+    reparse = getattr(info, "st_file_attributes", 0) & 0x400
+    if stat.S_ISLNK(info.st_mode) or reparse:
+        return "link"
+    return "dir" if stat.S_ISDIR(info.st_mode) else "file" if stat.S_ISREG(info.st_mode) else "other"
+
+
+class _FdTree:
+    """A folder walked through descriptors: each level opened relative to the last, following no link."""
+
+    def __init__(self, fd: int):
+        self.fd = fd
+
+    def names(self) -> List[str]:
+        return os.listdir(self.fd)
+
+    def lstat(self, name: str) -> os.stat_result:
+        return os.stat(name, dir_fd=self.fd, follow_symlinks=False)
+
+    def child(self, name: str) -> "_FdTree":
+        return _FdTree(os.open(name, O_DIR, dir_fd=self.fd))
+
+    def read(self, name: str, info: os.stat_result) -> Optional[bytes]:
+        fd = os.open(name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0), dir_fd=self.fd)
+        try:
+            if identity(os.fstat(fd)) != identity(info):
+                return None
+            return os.read(fd, CLEAN_FILE_CAP + 1)
+        finally:
+            os.close(fd)
+
+    def close(self) -> None:
+        os.close(self.fd)
+
+
+class _PathTree:
+    """The same walk by path, where there are no directory descriptors (Windows)."""
+
+    def __init__(self, path: Path):
+        self.path = path
+
+    def names(self) -> List[str]:
+        return os.listdir(self.path)
+
+    def lstat(self, name: str) -> os.stat_result:
+        return os.lstat(self.path / name)
+
+    def child(self, name: str) -> "_PathTree":
+        return _PathTree(self.path / name)
+
+    def read(self, name: str, info: os.stat_result) -> Optional[bytes]:
+        with open(self.path / name, "rb") as handle:
+            if identity(os.fstat(handle.fileno())) != identity(info):
+                return None
+            return handle.read(CLEAN_FILE_CAP + 1)
+
+    def close(self) -> None:
+        pass
+
+
+def clean_init_problem(tree) -> str:
+    """"" when the .git walked by `tree` is exactly what a clean guarded init writes, else what is not."""
+    found = set()
+
+    def walk(level, prefix: str) -> str:
+        for name in sorted(level.names()):
+            rel = prefix + name
+            info = level.lstat(name)
+            kind = _kind(info)
+            if CLEAN_ENTRIES.get(rel) != kind:
+                return f"entry {rel} ({kind})"
+            found.add(rel)
+            if kind == "dir":
+                sub = level.child(name)
+                try:
+                    problem = walk(sub, rel + "/")
+                finally:
+                    sub.close()
+                if problem:
+                    return problem
+                continue
+            if info.st_nlink != 1 or info.st_size > CLEAN_FILE_CAP:
+                return f"entry {rel} (links {info.st_nlink}, {info.st_size} bytes)"
+            data = level.read(name, info)
+            if data is None:
+                return f"entry {rel} changed while read"
+            if rel == "HEAD" and data != CLEAN_HEAD:
+                return f"HEAD {data[:60]!r}"
+            if rel == "config":
+                problem = _config_problem(data)
+                if problem:
+                    return problem
+        return ""
+
+    try:
+        problem = walk(tree, "")
+    except OSError as exc:
+        return f"unreadable: {exc}"
+    missing = sorted(set(CLEAN_ENTRIES) - found)
+    return problem or (f"entry {missing[0]} missing" if missing else "")
+
+
+def clean_init_problem_at(git_dir: Path) -> str:
+    """The same check for a .git named by a path (its own folder opened without following a link)."""
+    if not FD_SAFE:
+        return clean_init_problem(_PathTree(git_dir)) if entry_kind(git_dir) == "folder" else "not a folder"
+    try:
+        fd = os.open(str(git_dir), O_DIR)
+    except OSError as exc:
+        return f"unreadable: {exc}"
+    tree = _FdTree(fd)
+    try:
+        return clean_init_problem(tree)
+    finally:
+        tree.close()
 
 
 # --- The init: Git never runs on a path inside the workspace -------------------
@@ -622,6 +785,20 @@ class _Pinned:
     def remove_git(self) -> None:
         shutil.rmtree(".git", dir_fd=self.fd)
 
+    def landed_problem(self, ours: Tuple[int, int]) -> str:
+        """The clean-init check of the .git in the pinned folder, read through its descriptor."""
+        try:
+            fd = os.open(".git", O_DIR, dir_fd=self.fd)
+        except OSError as exc:
+            return f"unreadable: {exc}"
+        tree = _FdTree(fd)
+        try:
+            if identity(os.fstat(fd)) != ours:
+                return "not the .git moved in"
+            return clean_init_problem(tree)
+        finally:
+            tree.close()
+
     def still_named(self) -> bool:
         try:
             return identity(os.stat(self.name, dir_fd=self.parent, follow_symlinks=False)) == self.ident
@@ -657,6 +834,11 @@ class _ByPath:
 
     def remove_git(self) -> None:
         shutil.rmtree(self.folder / ".git")
+
+    def landed_problem(self, ours: Tuple[int, int]) -> str:
+        if self.git_ident() != ours:
+            return "not the .git moved in"
+        return clean_init_problem(_PathTree(self.folder / ".git"))
 
     def still_named(self) -> bool:
         try:
@@ -789,9 +971,10 @@ def _init_pinned(place, git, workspace: Path, env, until: float, log: Log, expec
         work.mkdir(mode=0o700)
         _run(init_command(git, work), work, git_env(env), until, _Small(), "init", log)  # cwd and paths: private only
         made = work / ".git"
-        if not repository_shape(made) or not _config_is_plain(made):
-            log("git init: the new repository is not the one asked for (its shape or its config)")
-            return "failed"
+        problem = clean_init_problem_at(made)  # an early exit; the check where it lands decides
+        if problem:
+            log(f"git init: not what a clean init writes, in the private folder: {problem}")
+            return "not-clean"
         ours = identity(os.lstat(made))
         if _git_entry(place):  # again, just before the rename
             return _git_entry(place)
@@ -808,6 +991,12 @@ def _init_pinned(place, git, workspace: Path, env, until: float, log: Log, expec
             gone = _take_out(place, placed, log)
             placed = None
             return "moved" if gone else "moved-git-left"
+        problem = place.landed_problem(ours)  # read where it landed, through the pinned folder: this decides
+        if problem:
+            log(f"git init: not what a clean init writes, in the project folder: {problem}")
+            gone = _take_out(place, placed, log)
+            placed = None
+            return "not-clean" if gone else "not-clean-git-left"
         placed = None
         return ""
     except _Stop as stop:
