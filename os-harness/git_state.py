@@ -39,7 +39,7 @@ MIN_GIT = (2, 45)  # --no-lazy-fetch is 2.45 (the Code view's floor); --attr-sou
 
 # The fixed reasons a record holds instead of the state.
 REASONS = (
-    "git-not-found",  # no git in an absolute PATH entry outside the folder, or only the macOS stub
+    "git-not-found",  # no git in an absolute PATH entry outside the folder; on macOS none behind the shim
     "git-too-old",  # older than MIN_GIT
     "no-repository",  # <cwd>/.git does not exist: never the enclosing workspace's repository
     "git-file-or-link",  # <cwd>/.git is a file (a linked worktree, a submodule), a link, or not a folder
@@ -63,7 +63,8 @@ VERSION = re.compile(r"^git version (\d+)\.(\d+)")
 WORKSPACE = Path(__file__).resolve().parent.parent
 
 Log = Callable[[str], None]
-Probe = Callable[[List[str], float], int]
+Probe = Callable[[List[str], float], Optional[str]]  # what xcode-select -p printed, or None when it failed
+SHIM = "/usr/bin/git"  # macOS: a shim that runs the program its xcrun cache names; never executed here
 
 
 def _log_stderr(line: str) -> None:
@@ -146,14 +147,36 @@ def real_path(path: str) -> Optional[str]:
         return None
 
 
-def xcode_select(command: List[str], timeout: float) -> int:
-    """The probe find_git runs for the macOS stub; tests replace it, since the stub cannot be staged."""
+def xcode_select(command: List[str], timeout: float) -> Optional[str]:
+    """What `xcode-select -p` prints (the developer folder), or None when it fails or prints more than a
+    path could be; tests replace it. It reads a link owned by root, and runs with Git's environment, so
+    DEVELOPER_DIR, which it would print instead, is dropped (project_git.xcode_select, the twin)."""
     try:
-        return subprocess.run(
-            command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout
-        ).returncode
+        done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              timeout=timeout, env=git_env())
     except (OSError, subprocess.TimeoutExpired):
-        return -1
+        return None
+    if done.returncode != 0 or len(done.stdout) > SMALL_CAP:
+        return None
+    return done.stdout.decode("utf-8", "replace")
+
+
+def developer_git(answer: Optional[str], exists: Callable[[str], bool], real: Callable[[str], Optional[str]],
+                  within: Callable[[str], bool]) -> Optional[str]:
+    """The Git to run in place of the shim: `<developer folder>/usr/bin/git`, for the folder `xcode-select -p`
+    printed, as its real path. Accepted only when the answer is one line holding an absolute path, and the
+    Git under it is a regular executable file whose real path is outside the turn's folder and the
+    workspace and is not the shim itself; None (git-not-found) for anything else (project_git.developer_git)."""
+    if answer is None:
+        return None
+    lines = answer[:-1].split("\n") if answer.endswith("\n") else answer.split("\n")
+    if len(lines) != 1 or not lines[0].startswith("/") or "\0" in lines[0] or "\r" in lines[0]:
+        return None
+    candidate = lines[0].rstrip("/") + "/usr/bin/git"
+    resolved = real(candidate)
+    if resolved is None or resolved == SHIM or not exists(resolved) or within(candidate):
+        return None
+    return resolved
 
 
 def find_git(
@@ -165,14 +188,17 @@ def find_git(
     probe: Probe = xcode_select,
     timeout: float = DEADLINE,
 ) -> Optional[str]:
-    """The git to run, as the desktop client finds it (codeView.ts findGit, process.ts findProgram).
+    """The git to run: the lookup of the desktop client (codeView.ts findGit, process.ts findProgram), but
+    on macOS never its /usr/bin/git, which the client still runs.
 
     Only absolute PATH entries, so neither the working folder nor a relative
     entry can supply one; on Windows only git.com or git.exe, never a .bat or
     .cmd; never one whose real path lies in a folder of `outside` (the turn's
-    folder, the workspace); and never the Command Line Tools stub at
-    /usr/bin/git on a Mac without them, which opens an install dialog when run.
-    None when there is no such git.
+    folder, the workspace). On macOS the shim /usr/bin/git (by path or real
+    path), which runs the program an xcrun cache in the temporary folder names,
+    is never run: the Git run in its place is the developer folder's
+    (developer_git), and without one (the Command Line Tools stub, which opens
+    an install dialog when run) there is none. None when there is no such git.
     """
     source = os.environ if env is None else env
     windows = platform == "win32"
@@ -211,10 +237,8 @@ def find_git(
             break
     if found is None:
         return None
-    if platform == "darwin" and found.startswith("/usr/bin/"):
-        # The stub: /usr/bin/git without the Command Line Tools (codeView.ts, python.ts isXcodeStub).
-        if probe(["/usr/bin/xcode-select", "-p"], timeout) != 0:
-            return None
+    if platform == "darwin" and (found == SHIM or real(found) == SHIM):  # it runs what a writable cache names
+        return developer_git(probe(["/usr/bin/xcode-select", "-p"], timeout), exists, real, within)
     return found
 
 

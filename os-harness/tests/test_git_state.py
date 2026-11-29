@@ -10,6 +10,7 @@ program writes its marker; then the guarded read, and no marker.
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -60,7 +61,8 @@ def tearDownModule():
     shutil.rmtree(TEMP, ignore_errors=True)
 
 
-GIT = shutil.which("git")
+FOUND = find_git()  # the git the read itself will run
+GIT = FOUND  # the fixtures' Git is the same program: on macOS never the /usr/bin/git shim
 
 
 def _version():
@@ -72,7 +74,6 @@ def _version():
 
 
 VERSION = _version()
-FOUND = find_git()  # the git the read itself will run
 GIT_OK = VERSION is not None and VERSION >= git_state.MIN_GIT and FOUND is not None
 needs_git = unittest.skipUnless(
     GIT_OK,
@@ -122,6 +123,43 @@ def planted(name: str):
     script.write_text(f'#!/bin/sh\ntouch "{marker.as_posix()}"\nexit 1\n', encoding="utf-8")
     script.chmod(0o755)
     return script, marker
+
+
+def poison_xcrun_cache(path: Path, program: Path) -> bool:
+    """Rewrite every `git|...` entry of a scratch xcrun cache to name `program` (the skill's test of the same
+    name, from the review's poison.py). The format as read there: b"XR1L", a 4-byte version and an 8-byte
+    string-table size (little-endian), 16-byte (key offset, value offset) pairs, then the NUL-ended strings.
+    False when the file does not parse so, or names no git entry."""
+    assert path.resolve().is_relative_to(TEMP), path
+    data = path.read_bytes()
+    if len(data) < 16 or data[:4] != b"XR1L":
+        return False
+    version, size = struct.unpack_from("<IQ", data, 4)
+    if size > len(data) - 16 or (len(data) - 16 - size) % 16:
+        return False
+    strings = data[len(data) - size:]
+    pairs = [struct.unpack_from("<QQ", data, 16 + 16 * i) for i in range((len(data) - 16 - size) // 16)]
+
+    def at(offset: int) -> bytes:
+        end = strings.find(b"\0", offset)
+        if offset >= len(strings) or end < 0:
+            raise ValueError(offset)
+        return strings[offset:end]
+
+    try:
+        entries = [(at(key), at(value)) for key, value in pairs]
+    except ValueError:
+        return False
+    if not any(key.startswith(b"git|") for key, _ in entries):
+        return False
+    entries = [(key, os.fsencode(program) if key.startswith(b"git|") else value) for key, value in entries]
+    blob, offsets = b"", []
+    for key, value in entries:
+        offsets.append((len(blob), len(blob) + len(key) + 1))
+        blob += key + b"\0" + value + b"\0"
+    path.write_bytes(b"XR1L" + struct.pack("<IQ", version, len(blob))
+                     + b"".join(struct.pack("<QQ", a, b) for a, b in offsets) + blob)
+    return True
 
 
 def without(command, *guards):
@@ -318,13 +356,89 @@ class WhichGitTest(unittest.TestCase):
 
         def probe(command, timeout):
             calls.append(command)
-            return 2  # xcode-select -p without the Command Line Tools
+            return None  # xcode-select -p without the Command Line Tools fails
 
         self.assertIsNone(find_git({"PATH": "/usr/bin"}, (), "darwin", exists, lambda p: p, probe))
         self.assertEqual(calls, [["/usr/bin/xcode-select", "-p"]])
-        tools = find_git({"PATH": "/usr/bin"}, (), "darwin", exists, lambda p: p, lambda c, t: 0)
-        self.assertEqual(tools, "/usr/bin/git")
         self.assertEqual(find_git({"PATH": "/usr/bin"}, (), "linux", exists, lambda p: p, probe), "/usr/bin/git")
+
+    def test_the_shim_is_never_run_the_developer_folders_git_is(self):
+        # On macOS the PATH entry /usr/bin/git is never the Git run; <xcode-select -p>/usr/bin/git is, as its
+        # real path, and only as the rule says (the skill's test of the same name). Nothing here runs.
+        exists = {"/usr/bin/git", "/opt/link/git", "/Dev/usr/bin/git", "/work/P/Dev/usr/bin/git",
+                  "/work/W/Dev/usr/bin/git"}.__contains__
+        links = {"/opt/link/git": "/usr/bin/git"}                   # a link elsewhere on PATH to the shim
+
+        def real(path):
+            return links.get(path, path) if path != "/Missing/usr/bin/git" else None
+
+        def pick(answer, path="/usr/bin", outside=("/work/P", "/work/W")):
+            return find_git({"PATH": path}, outside, "darwin", exists, real, lambda c, t: answer)
+
+        self.assertEqual(pick("/Dev\n"), "/Dev/usr/bin/git")
+        self.assertEqual(pick("/Dev/\n"), "/Dev/usr/bin/git")
+        self.assertEqual(pick("/Dev\n", path="/opt/link"), "/Dev/usr/bin/git")
+        refused = {
+            "xcode-select failed": None,
+            "an empty answer": "",
+            "a relative path": "Dev\n",
+            "two lines": "/Dev\n/Other\n",
+            "a carriage return": "/Dev\r\n",
+            "a folder with no Git": "/NoGit\n",
+            "a Git that does not resolve": "/Missing\n",
+            "a Git inside the turn's folder": "/work/P/Dev\n",
+            "a Git inside the workspace": "/work/W/Dev\n",
+            "the shim again": "/\n",
+        }
+        for name, answer in refused.items():
+            with self.subTest(name):
+                self.assertIsNone(pick(answer))
+        links["/Dev/usr/bin/git"] = "/Dev/libexec/git-real"           # its real path is what runs
+        exists_real = {"/usr/bin/git", "/Dev/libexec/git-real"}.__contains__
+        self.assertEqual(find_git({"PATH": "/usr/bin"}, (), "darwin", exists_real, real, lambda c, t: "/Dev\n"),
+                         "/Dev/libexec/git-real")
+
+    def shim_and_developer_git(self) -> str:
+        """The developer folder's Git that replaces the shim here, or a skip where there is none to test. Also
+        the fail-safe of the test below: it reads with /usr/bin first on PATH only after this, in this process,
+        shows the code under test will not pick the shim."""
+        if sys.platform != "darwin" or not os.path.isfile(git_state.SHIM):
+            self.skipTest("only macOS has the /usr/bin/git shim")
+        chosen = find_git({"PATH": "/usr/bin:/bin"})
+        if chosen is None:
+            self.skipTest("no developer folder with a Git (the Command Line Tools stub)")
+        self.assertNotEqual(os.path.realpath(chosen), git_state.SHIM, "the code under test picks the shim")
+        return chosen
+
+    def shim(self, xcrun_db: Path) -> subprocess.CompletedProcess:
+        """The shim itself, for a control only, and only with xcrun_db naming a scratch file."""
+        assert xcrun_db.parent.resolve().is_relative_to(TEMP), xcrun_db
+        env = {"PATH": "/usr/bin:/bin", "HOME": str(HOME), "xcrun_db": str(xcrun_db)}
+        return subprocess.run([git_state.SHIM, "--version"], env=env, capture_output=True, text=True, timeout=30)
+
+    @needs_git
+    def test_a_poisoned_xcrun_cache_does_not_choose_the_git(self):
+        # The shim runs what its xcrun cache names, and a writer of the temporary folders can write the cache.
+        # A scratch cache, built by running the shim once with xcrun_db naming it, has every git entry
+        # rewritten to a marker script; the read runs with xcrun_db naming it and /usr/bin first on PATH.
+        self.shim_and_developer_git()
+        cache = TEMP / f"xcrun_db-{os.urandom(4).hex()}"
+        script, marker = planted("poisoned-git")
+        self.shim(cache)
+        if not cache.exists():
+            self.skipTest("the shim made no cache at xcrun_db")
+        if not poison_xcrun_cache(cache, script):
+            self.skipTest("the xcrun cache is not in the format this test rewrites")
+        self.shim(cache)                                           # the control: the shim runs the planted script
+        if not marker.exists():
+            self.skipTest(f"the control did not run the program a poisoned xcrun cache names on {sys.platform}")
+        marker.unlink()
+        d = repo()
+        (d / "a.txt").write_text("changed\n", encoding="utf-8")
+        state = read_git(str(d), env={**os.environ, "PATH": "/usr/bin:/bin", "xcrun_db": str(cache)})
+        self.assertFalse(marker.exists(), "the program the poisoned cache names ran as Git")
+        self.assertEqual(state["head"], head(d))
+        self.assertEqual(state["changed"], ["a.txt"])
 
 
 @needs_git
