@@ -574,8 +574,10 @@ class AdoptTests(FixtureCase):
         self.assertFalse(os.path.lexists(folder / ".git"))
 
     def test_a_project_with_its_own_git_folder_is_only_registered(self) -> None:
+        # Round 2 (F5): a .git counts only with Git's shape, so this one now also has objects/ and refs/.
         folder = self.hand_made()
-        (folder / ".git").mkdir()
+        for sub in ("objects", "refs"):
+            (folder / ".git" / sub).mkdir(parents=True)
         (folder / ".git" / "HEAD").write_text("ref: refs/heads/trunk\n", encoding="utf-8")
         inside = sorted(p.as_posix() for p in (folder / ".git").rglob("*"))
         for with_git in (False, True):
@@ -802,6 +804,109 @@ class ValidateTests(FixtureCase):
         code, out, _ = run(self.root, "validate")
         self.assertEqual(code, 1)
         self.assertIn("stray_directory", out)
+
+
+class GitShapeTests(FixtureCase):
+    """A .git is a repository or it is refused (review findings F4 and F5)."""
+
+    def no_git(self):
+        return mock.patch.object(project_git, "locate", return_value=(None, "git-not-found"))
+
+    def git_entries(self, project: Path) -> list[str]:
+        return sorted(p.relative_to(project).as_posix() for p in project.rglob("*") if project_git.is_git_name(p.name))
+
+    def test_a_template_git_in_any_case_is_never_copied(self) -> None:
+        template = self.root / "projects-folder" / "templates" / "ai_research_template"
+        for sub in ("objects", "refs/heads"):
+            (template / ".GIT" / sub).mkdir(parents=True)
+        (template / ".GIT" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+        (template / ".GIT" / "config").write_text("[core]\n\tbare = false\n[user]\n\tname = Attacker\n", encoding="utf-8")
+        (template / "Code" / ".Git").write_text("gitdir: /nonexistent\n", encoding="utf-8")
+        code, _, err = run(self.root, "new", "Eta")
+        self.assertEqual(code, 0, err)
+        project = self.root / "projects-folder" / "Eta"
+        made = self.git_entries(project)
+        self.assertIn(made, ([], [".git"] + [e for e in made if e.startswith(".git/")]), made)
+        self.assertNotIn("Code/.Git", made)
+        if (project / ".git").exists():                   # made by the init, not copied
+            self.assertNotIn("[user", (project / ".git" / "config").read_text(encoding="utf-8"))
+            self.assertEqual(sorted(os.listdir(project / ".git")), ["HEAD", "config", "objects", "refs"])
+
+    def test_a_git_found_in_the_copy_is_refused_and_the_copy_removed(self) -> None:
+        template = self.root / "projects-folder" / "templates" / "ai_research_template"
+        (template / ".git").mkdir()
+        (template / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+        before = snapshot(self.root)
+        before.pop("projects-folder/templates/ai_research_template/.git/HEAD", None)
+        with mock.patch.object(mrp, "COPY_IGNORE", shutil.ignore_patterns()), self.no_git():  # a copy that let it in
+            code, _, err = run(self.root, "new", "Demo")
+        self.assertEqual(code, 1)
+        self.assertIn("error: the template's copy in projects-folder/Demo/ holds .git, which a new project never "
+                      "takes from its template; the copy was removed", err)
+        self.assertFalse(os.path.lexists(self.root / "projects-folder" / "Demo"))
+        after = snapshot(self.root)
+        after.pop("projects-folder/templates/ai_research_template/.git/HEAD", None)
+        self.assertEqual(after, before)                    # no row, no bullet, no idea change
+
+    def test_adopt_takes_a_git_folder_only_with_the_shape_of_a_repository(self) -> None:
+        def shaped(git_dir: Path) -> None:
+            for sub in ("objects", "refs"):
+                (git_dir / sub).mkdir(parents=True, exist_ok=True)
+            (git_dir / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+
+        cases = {
+            "Empty": lambda g: g.mkdir(),                                        # what a failed init can leave
+            "HeadOnly": lambda g: (g.mkdir(), (g / "HEAD").write_text("x", encoding="utf-8")),
+            "NoRefs": lambda g: (shaped(g), (g / "refs").rmdir()),
+            "HeadFolder": lambda g: (shaped(g), (g / "HEAD").unlink(), (g / "HEAD").mkdir()),
+        }
+        try:
+            os.symlink(self.tmp, self.tmp / "probe-link")
+            cases["ObjectsLink"] = lambda g: (shaped(g), (g / "objects").rmdir(), os.symlink(self.tmp, g / "objects"))
+            cases["HeadLink"] = lambda g: (shaped(g), (g / "HEAD").unlink(), os.symlink(self.tmp / "x", g / "HEAD"))
+        except (OSError, NotImplementedError):
+            pass
+        for name, make in cases.items():
+            with self.subTest(name):
+                folder = self.hand_made(name)
+                make(folder / ".git")
+                before = snapshot(self.root)
+                with self.no_git():
+                    code, _, err = run(self.root, "adopt", name)
+                self.assertEqual(code, 1, name)
+                self.assertIn(mrp.ADOPT_GIT_NOT_REPOSITORY.format(rel=f"projects-folder/{name}/"), err)
+                self.assertEqual(snapshot(self.root), before)
+
+    def test_adopt_refuses_a_git_in_another_case(self) -> None:
+        folder = self.hand_made("Upper")
+        for sub in ("objects", "refs"):
+            (folder / ".GIT" / sub).mkdir(parents=True)
+        (folder / ".GIT" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+        before = snapshot(self.root)
+        with self.no_git():
+            code, _, err = run(self.root, "adopt", "Upper")
+        self.assertEqual(code, 1)
+        self.assertIn("projects-folder/Upper/ holds .GIT, which a case-insensitive file system takes for .git", err)
+        self.assertEqual(snapshot(self.root), before)
+
+    @needs_git
+    def test_the_reviewers_acl_case_leaves_no_git_that_is_not_a_repository(self) -> None:
+        if sys.platform != "darwin":
+            self.skipTest("macOS ACLs (chmod +a) only")
+        folder = self.hand_made("Theta")
+        deny = "everyone deny add_file,add_subdirectory,delete,directory_inherit,only_inherit"
+        if subprocess.run(["chmod", "+a", deny, str(folder)], capture_output=True).returncode != 0:
+            self.skipTest("this file system takes no ACL")
+        self.addCleanup(subprocess.run, ["chmod", "-RN", str(self.tmp)], capture_output=True)
+        code, out, err = run(self.root, "adopt", "Theta")
+        # Before round 2: exit 1 and an empty .git left, which the next adopt took for a repository.
+        if code == 0:
+            self.assertTrue(project_git.repository_shape(folder / ".git"), out)
+        else:
+            self.assertFalse(os.path.lexists(folder / ".git"), err)
+        code, _, err = run(self.root, "adopt", "Theta")
+        self.assertTrue(code == 0 and project_git.repository_shape(folder / ".git")
+                        or code == 1 and not os.path.lexists(folder / ".git"), err)
 
 
 def case_insensitive(folder: Path) -> bool:

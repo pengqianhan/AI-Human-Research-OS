@@ -35,8 +35,13 @@ if str(HERE) not in sys.path:  # project_git.py sits beside this file, also unde
 import project_git  # noqa: E402
 
 CONTRACT_ASSET = HERE.parent / "assets" / "project-contract.toml"
-# A template's .git (a folder or a file) is never copied: a new project gets its own.
-COPY_IGNORE = shutil.ignore_patterns(".git", ".DS_Store", "__pycache__", "*.pyc", ".venv")
+_COPY_SKIP = shutil.ignore_patterns(".DS_Store", "__pycache__", "*.pyc", ".venv")
+
+
+def COPY_IGNORE(directory: str, names: list[str]) -> set[str]:
+    """What the template copy skips. A template's .git, in any case and at any depth, is never
+    copied: a new project gets its own (a case-insensitive file system takes .GIT for .git)."""
+    return set(_COPY_SKIP(directory, names)) | {n for n in names if project_git.is_git_name(n)}
 NAME_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 SECTION_END = re.compile(r"^#{1,2}\s+")       # a `#` or `##` heading closes a section
 BULLET = re.compile(r"^\s*[-*]\s+(.+?)\s*$")
@@ -86,6 +91,13 @@ ADOPT_NOT_FOLDER = ("{rel} is not a real folder directly under {projects}/ (it i
 ADOPT_NOT_LISTED = ("{rel} is not an entry of {projects}/ as the file system lists it (names are matched "
                     "exactly, case included)")
 NAME_CASE = "{projects}/ already holds {entry}, the name {name} in another case; choose another name"
+ADOPT_GIT_CASE = ("{rel} holds {entry}, which a case-insensitive file system takes for .git; adopt refuses "
+                  "it: rename or remove it, then run again")
+ADOPT_GIT_NOT_REPOSITORY = ("{rel}.git is a folder without the shape of a Git repository (a regular HEAD file, "
+                            "and objects/ and refs/ folders, none of them links); adopt refuses it: remove "
+                            "it or make it a repository, then run again")
+NEW_COPIED_GIT = ("the template's copy in {rel} holds {entry}, which a new project never takes from its "
+                  "template; the copy {outcome}")
 ADOPT_GIT_FILE_OR_LINK = ("{rel}.git is a file or a link, which points at a repository elsewhere; adopt "
                           "takes a project whose .git is a folder of its own or absent")
 WORKSPACE_GIT_FILE_OR_LINK = ("the workspace's .git is a file or a link (a linked worktree), so what the "
@@ -1239,6 +1251,11 @@ def command_new(args: argparse.Namespace) -> None:
 
     shutil.copytree(template, dest, ignore=COPY_IGNORE)
     repo.expect = project_git.identity(os.lstat(dest))   # the folder the init must find
+    copied = [n for n in project_git.pinned_names(dest, root / contract.projects_root) if project_git.is_git_name(n)]
+    if copied:                                     # nothing registered yet: removing the copy undoes `new`
+        gone = project_git.remove_folder(dest, root / contract.projects_root, repo.expect)
+        fail(NEW_COPIED_GIT.format(rel=f"{contract.projects_root}/{name}/", entry=copied[0],
+                                   outcome="was removed" if gone else "is still there: remove it by hand"))
     update_snapshot(dest / contract.memory_file, updates, contract)
     if (dest / PROJECT_INDEX).is_file():
         fill_project_index(dest / PROJECT_INDEX, name, args.goal or "")
@@ -1286,9 +1303,14 @@ def command_adopt(args: argparse.Namespace) -> None:
     bullet = index_bullet_present(root, contract, name)
     if bullet is None:
         fail(f"{contract.index_file}: heading {contract.index_heading!r} not found")
+    variants = [n for n in listed(folder) if project_git.is_git_name(n) and n != ".git"]
+    if variants:
+        fail(ADOPT_GIT_CASE.format(rel=rel, entry=variants[0]))
     own = project_git.entry_kind(folder / ".git")
     if own == "other":
         fail(ADOPT_GIT_FILE_OR_LINK.format(rel=rel))
+    if own == "folder" and not project_git.repository_shape(folder / ".git"):
+        fail(ADOPT_GIT_NOT_REPOSITORY.format(rel=rel))
     workspace = project_git.entry_kind(root / ".git")
     if workspace == "other":
         fail(WORKSPACE_GIT_FILE_OR_LINK.format(rel=rel))

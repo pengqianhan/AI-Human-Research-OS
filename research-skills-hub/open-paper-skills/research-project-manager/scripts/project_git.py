@@ -601,6 +601,36 @@ def pin(folder: Path, projects: Path):
     return _Pinned(folder, projects) if FD_SAFE else _ByPath(folder, projects)
 
 
+def pinned_names(folder: Path, projects: Path) -> List[str]:
+    """The folder's entries, read through the pinned folder; empty when it cannot be pinned."""
+    try:
+        place = pin(folder, projects)
+    except OSError:
+        return []
+    try:
+        return place.names()
+    finally:
+        place.close()
+
+
+def remove_folder(folder: Path, projects: Path, expect: Tuple[int, int]) -> bool:
+    """Remove `folder`, a copy the caller just made, through projects-folder's descriptor and only while
+    the name is still the folder whose (device, inode) is `expect`; never by following a path."""
+    try:
+        place = pin(folder, projects)
+    except OSError:
+        return False
+    try:
+        if place.ident != expect or not place.still_named():
+            return False
+        place.remove_self()
+        return True
+    except OSError:
+        return False
+    finally:
+        place.close()
+
+
 def private_base(device: int, workspace: Path) -> Optional[Path]:
     """Where the private folder goes: the system temporary folder, else the workspace's parent,
     whichever lies outside the workspace on the file system `device`; None when neither does."""
