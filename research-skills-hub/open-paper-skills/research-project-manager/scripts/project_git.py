@@ -23,7 +23,8 @@ thing fires without the guard, and skips when it cannot fire there):
     is absent, never again; a .git file or link refused; init leaves no
     core.worktree or absolute path. InitTest (test_a_work_tree_elsewhere_...
     is the control for core.worktree; test_new_and_adopt_through_a_linked_path),
-    AdoptCliTest.test_git_file_and_link (control).
+    AdoptCliTest.test_git_file_and_link (control), ExampleFlowTest (a project's
+    own .git folder is left byte for byte).
  2. Which Git: an absolute PATH entry outside the workspace, not the macOS stub,
     2.45 or later. WhichGitTest, FakeGitTest.test_git_older_than_the_floor,
     HostileCliTest.test_planted_git (control).
@@ -480,9 +481,9 @@ def init_project(
     until = time.monotonic() + deadline
     try:
         _run(init_command(git, folder), folder, git_env(env), until, _Small(), "init", log)
-        head = (git_dir / "HEAD").read_text(encoding="utf-8", errors="replace").strip()
-        if entry_kind(git_dir) != "folder" or head != f"ref: refs/heads/{BRANCH}" or not _config_is_plain(git_dir):
-            log("git init: the new repository is not the one asked for (HEAD, a link, or its config)")
+        # HEAD is not read: with the reftable ref format it holds refs/heads/.invalid.
+        if entry_kind(git_dir) != "folder" or not _config_is_plain(git_dir):
+            log("git init: the new repository is not the one asked for (a link, or its config)")
             raise _Stop("failed")
         return ""
     except _Stop as stop:

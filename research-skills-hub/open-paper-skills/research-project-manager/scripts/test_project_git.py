@@ -676,6 +676,31 @@ class AdoptCliTest(unittest.TestCase):
 
 
 @needs_git
+class ExampleFlowTest(unittest.TestCase):
+    """The design's example (§5.2): a project with a commit of its own, in a new workspace repository with no commit."""
+
+    def test_adopt_registers_writes_the_line_and_leaves_the_project_git_alone(self):
+        root = make_repo(folder())
+        git(root, "init", "-q", "--template=", ".")          # the workspace: a repository with no commit yet
+        example = root / "projects-folder" / "Example"
+        shutil.copytree(root / "projects-folder" / "templates" / "ai_research_template", example)
+        git(example, "init", "-q", "--template=", ".")
+        git(example, "add", "-A")
+        git(example, "commit", "-qm", "the example")         # as the bundle's clone would hold it
+        before = {p.relative_to(example).as_posix(): p.read_bytes() for p in (example / ".git").rglob("*") if p.is_file()}
+        done = cli(root, "adopt", "Example", env=clean_env())
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("create .gitignore at the workspace root with the one line /projects-folder/Example/", done.stdout)
+        self.assertIn("projects-folder/Example/.git is a folder of its own: register only", done.stdout)
+        after = {p.relative_to(example).as_posix(): p.read_bytes() for p in (example / ".git").rglob("*") if p.is_file()}
+        self.assertEqual(after, before, "adopt changed the project's own repository")
+        self.assertEqual((root / ".gitignore").read_bytes(), b"/projects-folder/Example/\n")
+        self.assertIn("| `projects-folder/Example/` |", (root / "memory" / "MEMORY.md").read_text(encoding="utf-8"))
+        status = git(root, "status", "--porcelain", "--untracked-files=all").stdout
+        self.assertNotIn("projects-folder/Example", status)
+
+
+@needs_git
 @posix
 class RecordingGitTest(unittest.TestCase):
     """The twin rule within the skill: every Git run goes through the runner, and only these commands exist."""
