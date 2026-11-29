@@ -165,7 +165,7 @@ Each finding carries a code; the fix follows from it:
 | `unregistered`, `row_drift` | `sync` |
 | `snapshot_missing_label` | add the labelled bullet from the template's Snapshot, then `sync` |
 | `stage_vocabulary`, `owner_vocabulary` | `set --stage` or `set --owner` with a listed value |
-| `phantom_row` | delete the row by hand, or restore the directory it names; a project that is its own repository and absent from this checkout is `project_not_in_checkout` under `validate --absent-ok` when `.gitignore` has its line |
+| `phantom_row` | delete the row by hand, or restore the directory it names; a project that is its own repository and absent from this checkout is `project_not_in_checkout` under `validate --absent-ok` when `.gitignore` has its line. The line counts only while no `!` line follows it: after a `!` line is added below it, CI reports `phantom_row` for that project until `adopt <Name>` is run in the main checkout (it appends the line again) or the `!` line is moved above it |
 | `stray_directory` | move the directory out, or give it a `PROJECT_MEMORY.md` |
 | `idea_*`, `promoted_idea_without_project` | fix the idea's frontmatter: `status: promoted`, `project:` pointing at the project |
 | `template_*` | edit the contract and the template together |
