@@ -350,8 +350,20 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       request: with an empty table and a project folder on disk, Home and
       Projects list that project twice, as registered and as unregistered;
       and the policy panel shows "agent-led" with no value when the policy
-      is absent. Next, in this repository: step 3's remaining pull requests,
-      each page after its mockup. Every step 3 pull request that adds or removes a product file
+      is absent. A conversation's turns show the commit they started
+      and ended on (design §6 S5, the text line the Human Owner chose), in
+      Home's and each project's conversation, with the short hash a button
+      that copies the full one; an end-to-end case makes a project a
+      repository with one commit and reads "on <short> · clean". Waiting on
+      the Human Owner there: the wordings the design does not give (same
+      commit and nothing left: "ended on <short> · clean"; a new commit with
+      files left: "ended on <short> (new commit) · 2 changed, not
+      committed"; only changed or only new files), whether the reasons the
+      design has no words for (`git-too-old`, `git-file-or-link`, `refused`,
+      `timed-out`, `failed`) should show anything (they show nothing), and
+      whether a copy should be confirmed on screen (it is announced to a
+      screen reader only). Next, in this repository: step 3's remaining pull
+      requests, each page after its mockup. Every step 3 pull request that adds or removes a product file
       updates [`os-build/import/manifest.json`](os-build/import/manifest.json)
       in the same pull request. The import, making the repository public,
       and removing the product's files from here each wait for the Human
