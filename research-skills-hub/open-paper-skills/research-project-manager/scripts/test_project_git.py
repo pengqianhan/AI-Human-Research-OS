@@ -347,6 +347,9 @@ class FakeGitTest(unittest.TestCase):
         start = time.monotonic()
         self.assertEqual(tracked_count(endless, ws, "projects-folder/P", deadline=5.0), (None, "failed"))
         self.assertLess(time.monotonic() - start, 3.0)
+        # A short entry cut off without its NUL is refused too (the read ends in the middle of one).
+        cut = [sys.executable, "-c", "import sys; sys.stdout.write('a' + chr(0) + 'b')"]
+        self.assertEqual(tracked_count(cut, ws, "projects-folder/P"), (None, "failed"))
         env = fake_env(FAKE_LS="x" * (project_git.TOKEN_CAP + 10))  # a cut one
         self.assertEqual(tracked_count(FAKE, ws, "projects-folder/P", env=env), (None, "failed"))
         self.assertEqual(tracked_count(FAKE, ws, "projects-folder/P", env=fake_env()), (2, ""))
@@ -1196,6 +1199,46 @@ class PinnedInitTest(unittest.TestCase):
         with mock.patch.object(cls, "move_in", move_then_plant):
             self.assertEqual(self.init(), "not-clean")
         self.assertFalse(os.path.lexists(self.project / ".git"), "the .git that failed the check was left")
+
+    def test_a_listing_that_changes_between_reads_is_read_once(self):
+        # D1: listed with a .git on the first read and without on a second must not pass as no .git.
+        cls = self.place_class()
+        reads = iter([[".git"]] + [[]] * 10)
+        with mock.patch.object(cls, "names", lambda place: next(reads)):
+            self.assertEqual(self.init(), "git-exists")
+        self.assertFalse(os.path.lexists(self.project / ".git"))
+
+    def test_an_interrupt_as_the_rename_completes_takes_the_git_back_out(self):
+        # D2: the rename is done, then the interrupt arrives before the next line.
+        cls = self.place_class()
+        real = cls.move_in
+
+        def move_then_interrupt(place, src):
+            real(place, src)
+            raise KeyboardInterrupt
+
+        with mock.patch.object(cls, "move_in", move_then_interrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.init()
+        self.assertFalse(os.path.lexists(self.project / ".git"), "the .git moved in was left after the interrupt")
+
+    def test_remove_folder_removes_only_the_folder_it_was_told(self):
+        copy = self.projects / "Copy"
+        copy.mkdir()
+        (copy / "f.txt").write_text("x", encoding="utf-8")
+        self.assertFalse(project_git.remove_folder(copy, self.projects, (0, 0)))
+        self.assertTrue((copy / "f.txt").exists())
+        self.assertTrue(project_git.remove_folder(copy, self.projects, project_git.identity(os.lstat(copy))))
+        self.assertFalse(os.path.lexists(copy))
+
+    def test_the_path_form_refuses_a_linked_spelling(self):
+        # Without descriptors, project_folder_ok's real-path rule is what refuses a link on the way.
+        spelled = TEMP / f"spelled-{os.urandom(4).hex()}"
+        os.symlink(self.ws, spelled, target_is_directory=True)
+        with mock.patch.object(project_git, "FD_SAFE", False):
+            reason = init_project([FOUND], spelled / "projects-folder" / "P", spelled / "projects-folder")
+        self.assertEqual(reason, "not-project-folder")
+        self.assertFalse(os.path.lexists(self.project / ".git"))
 
     def test_a_git_that_is_not_the_one_moved_in_is_left_alone(self):
         with mock.patch.object(self.place_class(), "git_ident", return_value=(-2, -2)):

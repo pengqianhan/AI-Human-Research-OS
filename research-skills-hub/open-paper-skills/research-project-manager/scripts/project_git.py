@@ -16,7 +16,8 @@ copy into other folders, so it cannot import the harness: the two are
 reimplementations of one design, and a change to either is made to both.
 Round 2's runner changes (the program-choosing variables dropped, the stub
 probe run with Git's environment, the deadline held against a held pipe) are
-not yet in git_state.py: that is a follow-up there.
+not yet in git_state.py: that is a follow-up there, as is item 8's group-kill
+concession, which holds for both.
 
 The security review of os-build/step3-split-and-git.md §5.6, one line per item.
 Every claim was made by removing that guard alone on a scratch copy of this
@@ -91,7 +92,11 @@ names a test that shows nothing hostile happened without exercising a guard.
     deadline_is_killed_with_its_group) and even after its leader exits
     (test_a_child_left_holding_the_pipe_is_killed_with_the_group); a pipe held
     open by a child out of reach does not hold the call (test_a_grandchild_
-    holding_the_pipe_does_not_hold_the_call). SMALL_CAP, STDERR_CAP, TOKEN_CAP:
+    holding_the_pipe_does_not_hold_the_call). Conceded: the group kill after the
+    leader has been reaped can, if the group is empty by then and its id reused
+    within the grace, signal an unrelated group of the same user; a wait that
+    does not reap (os.waitid with WNOWAIT) is not in Python 3.12 on macOS.
+    SMALL_CAP, STDERR_CAP, TOKEN_CAP:
     FakeGitTest.test_the_version_output_is_capped, test_stderr_is_capped,
     test_entry_cap. --no-lazy-fetch, --no-replace-objects, --no-optional-locks,
     --literal-pathspecs, -c protocol.allow=never, and init's --quiet: pinned by
@@ -1161,8 +1166,9 @@ def _git_entry(place) -> str:
 def _init_pinned(place, git, workspace: Path, env, until: float, log: Log, expect) -> str:
     if expect is not None and place.ident != expect:
         return "moved"
-    if _git_entry(place):
-        return _git_entry(place)
+    entry = _git_entry(place)  # read once: a listing that changes between two reads must not pass
+    if entry:
+        return entry
     private = make_private(place, workspace, log)
     if private is None:
         return "no-private-folder"
@@ -1182,14 +1188,16 @@ def _init_pinned(place, git, workspace: Path, env, until: float, log: Log, expec
             log(f"git init: not what a clean init writes, in the private folder: {problem}")
             return "not-clean"
         ours = identity(os.stat(".git", dir_fd=src, follow_symlinks=False)) if FD_SAFE else identity(os.lstat(made))
-        if _git_entry(place):  # again, just before the rename
-            return _git_entry(place)
+        entry = _git_entry(place)  # again, just before the rename, read once
+        if entry:
+            return entry
+        placed = ours  # before the rename: an interrupt right after it takes it back out (_take_out checks it)
         try:
             place.move_in(src)  # one rename; a .git link or file at the destination makes it fail
         except OSError as exc:
+            placed = None
             log(f"rename into the project folder: {exc}")
             return "no-private-folder" if exc.errno == errno.EXDEV else "not-moved-in"
-        placed = ours  # from here an interrupt takes it back out, and _take_out checks it is still ours
         if place.git_ident() != ours:
             placed = None
             return "replaced"  # nothing removed: it is not provably this call's

@@ -642,6 +642,24 @@ class AdoptTests(FixtureCase):
         self.assertEqual(snapshot(self.root), before)
 
     @needs_git
+    def test_a_folder_replaced_after_adopts_checks_is_not_inited(self) -> None:
+        # adopt passes the identity it checked: another folder under the name by the time of the init is refused.
+        folder = self.hand_made()
+        real_plan = mrp.plan_repository
+
+        def plan_then_replace(*args, **kwargs):
+            plan = real_plan(*args, **kwargs)
+            os.rename(folder, folder.with_name("Hand.checked"))
+            shutil.copytree(folder.with_name("Hand.checked"), folder)   # the same files, another folder
+            return plan
+
+        with mock.patch.object(mrp, "plan_repository", plan_then_replace):
+            code, _, err = run(self.root, "adopt", "Hand")
+        self.assertEqual(code, 1)
+        self.assertIn(project_git.REASONS["moved"], err)
+        self.assertFalse(os.path.lexists(folder / ".git"))
+
+    @needs_git
     def test_a_second_run_changes_nothing(self) -> None:
         fixture_git(self.root, "init", "-q", "--template=", ".")
         self.hand_made()
@@ -728,7 +746,7 @@ class InitOutcomeTests(FixtureCase):
 
     def test_no_private_folder_is_the_no_repository_note(self) -> None:
         note = mrp.NO_REPOSITORY_HERE.format(rel="projects-folder/Demo/", name="Demo",
-                                             why=project_git.REASONS["no-private-folder"])
+                                             why=project_git.REASONS["no-private-folder"], undo="")
         with self.git_found(), mock.patch.object(project_git, "private_base", return_value=None):
             code, out, err = run(self.root, "new", "Demo", "--dry-run")
             self.assertEqual(code, 0, err)
@@ -738,13 +756,25 @@ class InitOutcomeTests(FixtureCase):
         self.assertEqual(code, 0, err)
         self.assertEqual([line for line in out.splitlines() if line.startswith("note:")], [note])
         self.assertEqual(self.gitignore.read_bytes(), b"*.log\n")
-        # Decided at run time instead (the folder could not be made after the plan): the line is taken back.
+        # Decided at run time instead (the folder could not be made after the plan): the line is taken back,
+        # and the note says so (D3).
         with self.git_found(), mock.patch.object(project_git, "init_project", return_value="no-private-folder"):
             code, out, err = run(self.root, "new", "Other")
         self.assertEqual(code, 0, err)
         self.assertIn(mrp.NO_REPOSITORY_HERE.format(rel="projects-folder/Other/", name="Other",
-                                                    why=project_git.REASONS["no-private-folder"]), out)
+                                                    why=project_git.REASONS["no-private-folder"],
+                                                    undo=mrp.LINE_TAKEN_BACK), out)
         self.assertEqual(self.gitignore.read_bytes(), b"*.log\n")
+
+        def edited_then_none(*args, **kwargs):   # the line stays when .gitignore changed after it
+            with self.gitignore.open("ab") as handle:
+                handle.write(b"x\n")
+            return "no-private-folder"
+
+        with self.git_found(), mock.patch.object(project_git, "init_project", edited_then_none):
+            code, out, err = run(self.root, "new", "Third")
+        self.assertEqual(code, 0, err)
+        self.assertIn(f"{project_git.REASONS['no-private-folder']}. {mrp.LINE_STAYS}Run", out)
 
 
 class ValidateTests(FixtureCase):
@@ -963,6 +993,29 @@ class GitignoreTests(FixtureCase):
             finally:
                 os.close(fd)
             self.assertEqual(data is None, bounded)
+
+    def test_a_negated_line_is_not_the_line(self) -> None:
+        # R6: .gitignore's last match wins, so a later "!" of the same path undoes the line.
+        line = "/projects-folder/Rho/"
+        for negation in (b"!/projects-folder/Rho/", b"!/projects-folder/Rho"):
+            with self.subTest(negation=negation):
+                start = b"/projects-folder/Rho/\n" + negation + b"\n"
+                self.gitignore().write_bytes(start)
+                self.assertFalse(mrp.has_ignore_line(start, line))
+                self.assertIsNotNone(mrp.add_ignore_line(self.root, line))   # appended again, after the negation
+                self.assertEqual(self.gitignore().read_bytes(), start + b"/projects-folder/Rho/\n")
+                self.assertTrue(mrp.has_ignore_line(self.gitignore().read_bytes(), line))
+        self.assertTrue(mrp.has_ignore_line(b"!/projects-folder/Rho/\n/projects-folder/Rho/\n", line))
+
+    def test_take_back_leaves_a_file_replaced_by_an_identical_one(self) -> None:
+        # The same bytes in another file under the name: not this run's file, so left as it is.
+        self.gitignore().write_bytes(b"*.log\n")
+        edit = mrp.add_ignore_line(self.root, "/projects-folder/A/")
+        copy = self.tmp / "same-bytes"
+        copy.write_bytes(self.gitignore().read_bytes())
+        os.replace(copy, self.gitignore())
+        self.assertFalse(mrp.take_back_ignore_line(self.root, edit))
+        self.assertEqual(self.gitignore().read_bytes(), b"*.log\n/projects-folder/A/\n")
 
     def test_take_back_leaves_bytes_rewritten_in_place(self) -> None:
         self.gitignore().write_bytes(b"*.log\n")

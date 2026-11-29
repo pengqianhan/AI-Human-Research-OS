@@ -76,7 +76,7 @@ SETTABLE = {
 FLOOR = f"{project_git.MIN_GIT[0]}.{project_git.MIN_GIT[1]}"
 NO_REPOSITORY = ("note: {rel} has no Git repository of its own: {why}. "
                  'Run "adopt {name}" with Git ' + FLOOR + " or later on PATH to give it one.")
-NO_REPOSITORY_HERE = ("note: {rel} has no Git repository of its own: {why}. "
+NO_REPOSITORY_HERE = ("note: {rel} has no Git repository of its own: {why}. {undo}"
                       'Run "adopt {name}" once such a folder can be made to give it one.')
 INIT_FAILED = ("git init in {rel} failed: {why}. {undo}The project has no Git repository of its own; "
                'run "adopt {name}" to try again.')
@@ -688,7 +688,8 @@ def template_sync(path: Path) -> tuple[str, str] | None:
 # GITIGNORE_CAP bytes with a single name (no link, no hard link, no FIFO). It
 # is opened without blocking and without following a link, and the open
 # descriptor is checked by fstat to be the file that was looked at, then read
-# once, bounded. Two runs at once are not locked against each other: the
+# once, bounded (O_NOFOLLOW is a second layer there: a link swapped in after the
+# look opens another file, which that fstat refuses). Two runs at once are not locked against each other: the
 # take-back removes only this run's bytes while they are still the file's last
 # bytes, and otherwise leaves the file and says the line stays.
 
@@ -767,8 +768,19 @@ def read_gitignore(root: Path) -> bytes:
 
 
 def has_ignore_line(data: bytes, entry: str) -> bool:
+    """Whether `entry` is a line that no later line negates (`!` and that exact path, with or without its
+    final slash): in .gitignore the last match wins. Other negating patterns (a wider `!` glob, a negation
+    in a nested .gitignore) go undetected, and no Git command is run to find them."""
     target = entry.encode("utf-8")
-    return any(line.rstrip(b"\r") == target for line in data.split(b"\n"))
+    negations = (b"!" + target, b"!" + target.rstrip(b"/"))
+    present = False
+    for line in data.split(b"\n"):
+        line = line.rstrip(b"\r")
+        if line == target:
+            present = True
+        elif line in negations:
+            present = False
+    return present
 
 
 @dataclass
@@ -887,9 +899,10 @@ class RepoPlan:
             return f"git init {self.rel} (branch {project_git.BRANCH}, no commit)"
         return f"no git init: {project_git.REASONS[self.init_why or self.why]}"
 
-    def no_repository(self) -> str:
+    def no_repository(self, undo: str = "") -> str:
         if self.init_why:
-            return NO_REPOSITORY_HERE.format(rel=self.rel, why=project_git.REASONS[self.init_why], name=self.name)
+            return NO_REPOSITORY_HERE.format(rel=self.rel, why=project_git.REASONS[self.init_why], name=self.name,
+                                             undo=undo)
         return NO_REPOSITORY.format(rel=self.rel, why=project_git.REASONS[self.why], name=self.name)
 
 
@@ -940,7 +953,7 @@ def apply_repository(root: Path, contract: Contract, plan: RepoPlan) -> str | No
         undo = LINE_TAKEN_BACK if take_back_ignore_line(root, edit) else LINE_STAYS
     if reason == "no-private-folder":
         plan.init_why = reason
-        return plan.no_repository()
+        return plan.no_repository(undo)            # it says whether the line was taken back or stays
     text = INIT_FAILED_GIT_LEFT if reason in project_git.LEAVES_GIT else INIT_FAILED
     fail(text.format(rel=plan.rel, why=project_git.REASONS[reason], undo=undo, name=plan.name))
 
