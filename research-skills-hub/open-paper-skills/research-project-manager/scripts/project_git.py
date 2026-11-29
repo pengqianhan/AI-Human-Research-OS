@@ -120,10 +120,21 @@ def _quiet(line: str) -> None:
     """The default log: Git's stderr is never printed."""
 
 
+def chooses_the_program(key: str) -> bool:
+    """A variable that decides which program runs as `git` behind a path find_git accepted: the macOS
+    /usr/bin/git shim follows DEVELOPER_DIR, SDKROOT, and TOOLCHAINS to an xcrun, and the dynamic loader
+    takes DYLD_* (macOS) and LD_* (Linux) to load code into it. PATH itself is trusted: find_git takes the
+    first absolute entry outside the workspace, as review item 2 allows."""
+    key = key.upper()
+    return key in ("DEVELOPER_DIR", "SDKROOT", "TOOLCHAINS") or key.startswith(("DYLD_", "LD_"))
+
+
 def git_env(inherited: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
     """The environment every git command here gets (the twin's git_env)."""
     source = os.environ if inherited is None else inherited
-    env = {key: value for key, value in source.items() if not key.upper().startswith("GIT_")}  # every GIT_* dropped
+    env = {key: value for key, value in source.items()
+           if not key.upper().startswith("GIT_")  # every GIT_* dropped
+           and not chooses_the_program(key)}  # nor what picks the program behind an accepted git path
     env["GIT_CONFIG_NOSYSTEM"] = "1"  # no system config
     env["GIT_CONFIG_GLOBAL"] = DEV_NULL  # no global config: no init.templateDir, init.defaultBranch, hooks, or user
     env["GIT_ATTR_NOSYSTEM"] = "1"  # no system attributes
@@ -193,8 +204,9 @@ def real_path(path: str) -> Optional[str]:
 def xcode_select(command: List[str], timeout: float) -> int:
     """The probe for the macOS stub; tests replace it, since the stub cannot be staged."""
     try:
-        return subprocess.run(
-            command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout
+        return subprocess.run(  # with Git's environment: DEVELOPER_DIR would make the stub look installed
+            command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout,
+            env=git_env(),
         ).returncode
     except (OSError, subprocess.TimeoutExpired):
         return -1
@@ -274,6 +286,13 @@ def _kill_tree(pid: int) -> None:
             pass
 
 
+def _close(stream) -> None:
+    try:
+        stream.close()
+    except (OSError, ValueError):
+        pass
+
+
 class _Run:
     """One git process: stdout to `sink` as it arrives, stderr capped, killed at `until`."""
 
@@ -302,19 +321,22 @@ class _Run:
         except BaseException:
             self._kill()
             raise
+        grace_end = max(until, time.monotonic()) + KILL_GRACE / 2
         for thread in (out, err):
-            thread.join(timeout=KILL_GRACE / 2)
-            if thread.is_alive():  # a pipe still held open: the answer is not whole
-                self.timed_out = True
-        for stream in (self.proc.stdout, self.proc.stderr):
-            try:
-                stream.close()
-            except OSError:
-                pass
+            thread.join(timeout=max(0.0, grace_end - time.monotonic()))
+        if out.is_alive() or err.is_alive():  # a pipe still held open, by a child of Git: the answer is not whole
+            self.timed_out = True
+            self._kill(group=True)  # the leader may be gone while its group lives on
+            for thread in (out, err):
+                thread.join(timeout=KILL_GRACE / 4)
+        # A stream is closed by its own reader when it ends: closing one its reader still blocks on would
+        # block here until the child holding the pipe exits (review finding F9).
 
-    def _kill(self) -> None:
+    def _kill(self, group: bool = False) -> None:
         try:
-            if self.proc.poll() is None:
+            if os.name != "nt" and group:
+                os.killpg(self.proc.pid, signal.SIGKILL)  # the group outlives its leader while a member lives
+            elif self.proc.poll() is None:
                 _kill_tree(self.proc.pid)
         except OSError:
             pass
@@ -331,6 +353,8 @@ class _Run:
                     return
         except (OSError, ValueError):
             return
+        finally:
+            _close(self.proc.stdout)  # a reader outliving the call closes its own stream
 
     def _read_err(self) -> None:
         try:
@@ -343,6 +367,8 @@ class _Run:
                     self.stderr += chunk[:room]
         except (OSError, ValueError):
             return
+        finally:
+            _close(self.proc.stderr)
 
     def stderr_text(self) -> str:
         return " ".join(self.stderr.decode("utf-8", "replace").split())[:2000]

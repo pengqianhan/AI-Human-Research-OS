@@ -310,6 +310,61 @@ class FakeGitTest(unittest.TestCase):
         self.assertEqual(tracked_count(FAKE, ws, "projects-folder/P", env=fake_env()), (2, ""))
 
 
+class RunnerTest(unittest.TestCase):
+    """The runner itself (review findings F9 and F10)."""
+
+    @unittest.skipIf(not hasattr(os, "fork"), "no fork on this OS")
+    def test_a_grandchild_holding_the_pipe_does_not_hold_the_call(self):
+        pidfile = TEMP / f"grandchild-{os.urandom(4).hex()}.pid"
+        fake = TEMP / f"escaping-{os.urandom(4).hex()}.py"
+        fake.write_text(
+            "import os, sys, time\n"
+            "if os.fork() == 0:\n"
+            "    os.setsid()\n"                         # its own session: no group kill reaches it
+            f"    open({str(pidfile)!r}, 'w').write(str(os.getpid()))\n"
+            "    time.sleep(8)\n"
+            "    os._exit(0)\n"
+            "print('git version 2.50.0', flush=True)\n", encoding="utf-8")
+
+        def reap():
+            try:
+                os.kill(int(pidfile.read_text()), 9)
+            except (OSError, ValueError):
+                pass
+
+        self.addCleanup(reap)
+        start = time.monotonic()
+        self.assertEqual(locate(workspace(), git=[sys.executable, str(fake)], deadline=1.0), (None, "timed-out"))
+        self.assertLess(time.monotonic() - start, 1.0 + 2 * project_git.KILL_GRACE + 0.5)
+
+    def test_variables_that_choose_the_program_are_dropped(self):
+        env = git_env({"PATH": "/bin", "DEVELOPER_DIR": "/x", "SDKROOT": "/x", "TOOLCHAINS": "x",
+                       "DYLD_INSERT_LIBRARIES": "/x.dylib", "DYLD_LIBRARY_PATH": "/x", "LD_PRELOAD": "/x.so",
+                       "LD_LIBRARY_PATH": "/x", "LDFLAGS": "-L/x"})
+        self.assertEqual(sorted(k for k in env if not k.startswith("GIT_")), ["LDFLAGS", "PATH"])
+
+    @needs_git
+    def test_developer_dir_does_not_choose_the_git(self):
+        if sys.platform != "darwin" or FOUND != "/usr/bin/git":
+            self.skipTest("only the macOS /usr/bin/git shim follows DEVELOPER_DIR")
+        devdir = folder()
+        marker = TEMP / f"devdir-{os.urandom(4).hex()}.marker"
+        for tool in ("xcrun", "git"):
+            path = devdir / "usr" / "bin" / tool
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f'#!/bin/sh\necho "$*" >> "{marker.as_posix()}"\nexit 1\n', encoding="utf-8")
+            path.chmod(0o755)
+        root = make_repo(folder())
+        # The control: a plain /usr/bin/git under that DEVELOPER_DIR runs the planted tool.
+        plain(root, "--version", env=clean_env(DEVELOPER_DIR=str(devdir)))
+        fired(self, marker.exists(), "run the planted xcrun through DEVELOPER_DIR")
+        marker.unlink()
+        done = cli(root, "new", "Beta", env=clean_env(DEVELOPER_DIR=str(devdir)))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertFalse(marker.exists(), "the git behind /usr/bin/git came from DEVELOPER_DIR")
+        assert_empty_repository(self, root / "projects-folder" / "Beta")
+
+
 @needs_git
 class InitTest(unittest.TestCase):
     def setUp(self):
