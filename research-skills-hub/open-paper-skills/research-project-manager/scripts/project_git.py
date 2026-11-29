@@ -15,54 +15,100 @@ arguments, the deadline, fixed reasons). The skill is installed by link or
 copy into other folders, so it cannot import the harness: the two are
 reimplementations of one design, and a change to either is made to both.
 
-The security review of os-build/step3-split-and-git.md §5.6, one line per item
-(tests in test_project_git.py; "control" means the test also shows the hostile
-thing fires without the guard, and skips when it cannot fire there):
- 1. Which repository: explicit --git-dir/--work-tree; the folder's real path is
-    <workspace>/projects-folder/<Name> (no link on the way); init only when .git
-    is absent, never again; a .git file or link refused; init leaves no
-    core.worktree or absolute path. InitTest (test_a_work_tree_elsewhere_...
-    is the control for core.worktree; test_new_and_adopt_through_a_linked_path),
-    AdoptCliTest.test_git_file_and_link (control), ExampleFlowTest (a project's
-    own .git folder is left byte for byte).
- 2. Which Git: an absolute PATH entry outside the workspace, not the macOS stub,
-    2.45 or later. WhichGitTest, FakeGitTest.test_git_older_than_the_floor,
-    HostileCliTest.test_planted_git (control).
- 3. Configuration: no global or system config, an empty --template=, -c for
-    core.hooksPath, core.fsmonitor, core.attributesFile. HostileCliTest:
-    test_global_template_dir_and_default_branch, test_global_hooks_path,
-    test_env_git_config_global (controls: a plain init); test_global_fsmonitor
-    and test_clean_filter (an init reads no index and adds nothing, so their
-    controls are a plain status and a plain add in what new and adopt made);
-    TrackedTest.test_hostile_workspace_config (control). Signing: not
-    applicable, nothing here commits.
+The security review of os-build/step3-split-and-git.md §5.6, one line per item.
+Every claim was made by removing that guard alone on a scratch copy of this
+skill and running both test files (round 2 of the review); a test named is
+one that failed then. "Pinned by the argv test only" means only a test that
+compares the command line or the environment to a list failed. "Second
+layer" means no test failed; the reason it stays is given. "Outcome check"
+names a test that shows nothing hostile happened without exercising a guard.
+ 1. Which repository. Git never runs on a path inside the workspace: it runs in
+    a private folder (see "The init" below), and the .git is moved into the
+    project folder, pinned by a no-follow descriptor chain
+    (InitTest.test_a_linked_folder_is_refused) and checked to be the folder the
+    caller checked (PinnedInitTest.test_the_folder_checked_is_the_folder_inited).
+    A .git in any case is refused just before the rename (RaceTest.test_a_git_
+    link_file_or_folder_placed_during_the_init); the check before the init is a
+    second layer (the later one refuses the same; this one spares a Git run).
+    The .git placed must be the one made (test_a_git_that_is_not_the_one_moved_
+    in_is_left_alone), the name must still be the pinned folder (RaceTest.test_
+    the_project_folder_swapped_for_a_link), and cleanup removes only the .git it
+    moved in (test_cleanup_removes_only_the_git_it_moved_in), also on an
+    interrupt (test_an_interrupt_after_the_move_takes_the_git_back_out). The
+    private folder lies outside the workspace (test_no_private_folder_on_the_
+    projects_file_system). --git-dir: every init test. --work-tree: pinned by
+    the argv test only (with --git-dir given and GIT_WORK_TREE dropped, Git
+    takes its working folder, the same folder; test_a_work_tree_elsewhere_... also
+    fails, but only because its own patch edits that argument). The check after
+    the init (no core.worktree, no user, no absolute path, bare = false, Git's
+    shape): FakeGitTest.test_the_check_after_the_init_refuses_each_thing_alone,
+    each rule alone. Windows has no directory descriptors, so there the same
+    steps run by path with the checks before and after: the swap is not closed
+    on Windows, and nothing here has run on Windows.
+ 2. Which Git: absolute PATH entries (WhichGitTest.test_only_absolute_entries_
+    outside_the_workspace), outside the workspace (and HostileCliTest.test_
+    planted_git), not the macOS stub (test_the_macos_stub_is_not_git), the
+    floor (FakeGitTest.test_git_older_than_the_floor), the stub probe run with
+    Git's environment (RunnerTest.test_the_stub_probe_runs_with_gits_
+    environment). PATH itself is trusted.
+ 3. Configuration. GIT_CONFIG_GLOBAL=/dev/null: HostileCliTest.test_global_
+    shared_repository and the other hostile-HOME tests. --template=: InitTest and
+    every HostileCliTest (hooks/ stays empty). --initial-branch=main: every test
+    that reads HEAD. -c core.fsmonitor=false: TrackedTest.test_hostile_
+    workspace_config. GIT_CONFIG_NOSYSTEM=1 and -c core.hooksPath=/dev/null:
+    pinned by the argv test only (no test can plant a system config without
+    writing outside its folder, and with global config and GIT_* kept out no
+    hook path reaches init); they stay as the second wall the design asks
+    for. -c core.attributesFile=/dev/null: pinned by the argv test only, and
+    GIT_ATTR_NOSYSTEM=1 is a second layer: init and ls-files --cached read no
+    attributes. Signing: not applicable, nothing here commits.
  4. What gets committed: not applicable; nothing is committed or added, so no
     file, link, size, or .env is staged. Every HostileCliTest asserts no commit.
- 5. Identity: never written; the new config has no user. entry.
-    HostileCliTest.test_global_identity_is_not_written (control: a plain git
-    reads the hostile HOME's user.name).
+ 5. Identity: init writes none, whatever the config names: an outcome check,
+    HostileCliTest.test_outcome_no_identity_is_written. The check after the
+    init refuses a user section (FakeGitTest, as in 1).
  6. Concurrency: by instruction only. SKILL.md tells the root agent to check
     the Write Lease (`H sessions --json`) before adopt; this file reads no
     harness session.
- 7. Environment: every GIT_* variable dropped. CommandTest.test_environment;
-    HostileCliTest: test_env_git_template_dir, test_env_git_dir,
-    test_env_git_work_tree, test_env_git_config_global (each with its
-    control), test_everything_at_once. Line endings and long paths on Windows:
-    not applicable to an init with no commit and a read of the index;
-    core.autocrlf=false and core.longpaths=true are passed anyway, as the twin does.
- 8. Bounds: one deadline per operation, the process group killed at it, stdout
-    and stderr capped, Git's stderr to `log` only, fixed texts. FakeGitTest
-    (test_the_deadline_bounds_the_lookup_and_the_init, test_entry_cap,
-    test_a_failed_init_leaves_no_git), TrackedTest.test_a_config_that_hangs_...
+ 7. Environment. The GIT_* drop: HostileCliTest.test_env_git_trace alone (the
+    GIT_DIR, GIT_WORK_TREE, and GIT_TEMPLATE_DIR tests pin it only together with
+    the flags that override the same variables). DEVELOPER_DIR, SDKROOT,
+    TOOLCHAINS, DYLD_*, LD_*: RunnerTest.test_variables_that_choose_the_
+    program_are_dropped, and on macOS with /usr/bin/git, test_developer_dir_
+    does_not_choose_the_git. GIT_GRAFT_FILE and GIT_ALLOC_LIMIT: second layer
+    (init and ls-files --cached read no grafts and allocate little; kept as the
+    twin has them). -c core.autocrlf=false and -c core.longpaths=true: pinned
+    by the argv test only; line endings and Windows long paths do not apply to
+    an init with no commit and a read of the index.
+ 8. Bounds. One deadline per operation (FakeGitTest.test_the_deadline_bounds_
+    the_lookup_and_the_init, TrackedTest.test_a_config_that_hangs_...); its own
+    process group, killed at the deadline (RunnerTest.test_a_git_past_the_
+    deadline_is_killed_with_its_group) and even after its leader exits
+    (test_a_child_left_holding_the_pipe_is_killed_with_the_group); a pipe held
+    open by a child out of reach does not hold the call (test_a_grandchild_
+    holding_the_pipe_does_not_hold_the_call). SMALL_CAP, STDERR_CAP, TOKEN_CAP:
+    FakeGitTest.test_the_version_output_is_capped, test_stderr_is_capped,
+    test_entry_cap. --no-lazy-fetch, --no-replace-objects, --no-optional-locks,
+    --literal-pathspecs, -c protocol.allow=never, and init's --quiet: pinned by
+    the argv test only (nothing init or ls-files --cached does fetches, reads a
+    replaced object, writes an index, or reads a pattern; a project name cannot
+    hold pathspec magic); kept as the twin has them.
  9. Twin: new and adopt run every Git command through this file, and only
-    --version, init, and ls-files; both build the same init argv; none names
-    an existing project's .git. RecordingGitTest.
-10. Threat model: the project folder (an agent may have written its
-    .gitattributes or .git), the user's HOME, and the environment are hostile
-    inputs. The workspace's .git/config is the user's own repository, read once
-    with the same guards (TrackedTest.test_hostile_workspace_config); a hostile
-    one can still make the read fail or time out, which refuses adopt, or hide
-    index entries, but it cannot run a program through the read.
+    --version, init, and ls-files; the init names only a private folder; none
+    names an existing project's .git. RecordingGitTest.
+10. Threat model. The project folder (an agent may write its .gitattributes or
+    .git, or swap the folder during the init), the user's HOME, and the
+    environment are hostile inputs; PATH is trusted. The workspace's
+    .git/config is the user's own repository, read once with the same guards
+    (TrackedTest.test_hostile_workspace_config); a hostile one can make the
+    read fail or time out, which refuses adopt, but cannot run a program
+    through it. Conceded: whoever can rewrite the workspace's .git/index can
+    hide tracked files from adopt's read (they own the workspace repository
+    already); a workspace that sits inside another Git repository is not
+    detected (the ignore line and the tracked check concern the workspace root
+    only); `new`'s template copy follows links in the template, as before; a
+    process that can write the system temporary folder as the same user can
+    enter the private folder, which the closure of the swap assumes it cannot.
 """
 
 from __future__ import annotations
