@@ -696,6 +696,57 @@ class AdoptTests(FixtureCase):
         self.assertFalse(os.path.lexists(folder / ".git"))
 
 
+class InitOutcomeTests(FixtureCase):
+    """What `new` and `adopt` do with each outcome of the init (review part A, the manager's side)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        (self.root / ".git").mkdir()
+        self.gitignore = self.root / ".gitignore"
+        self.gitignore.write_bytes(b"*.log\n")
+
+    def git_found(self):
+        return mock.patch.object(project_git, "locate", return_value=(fake_git(self.tmp), ""))
+
+    def test_an_interrupt_during_the_init_takes_the_line_back_and_propagates(self) -> None:
+        for argv in (["new", "Demo"], ["adopt", "Hand"]):
+            with self.subTest(argv[0]):
+                if argv[0] == "adopt":
+                    self.hand_made()
+                with self.git_found(), mock.patch.object(project_git, "init_project", side_effect=KeyboardInterrupt):
+                    with self.assertRaises(KeyboardInterrupt):
+                        run(self.root, *argv)
+                self.assertEqual(self.gitignore.read_bytes(), b"*.log\n")
+
+    def test_a_git_left_in_the_folder_is_said_and_not_denied(self) -> None:
+        with self.git_found(), mock.patch.object(project_git, "init_project", return_value="replaced"):
+            code, _, err = run(self.root, "new", "Demo")
+        self.assertEqual(code, 1)
+        self.assertIn("A .git is still in the project folder, or where it was moved to: check it by hand", err)
+        self.assertNotIn("has no Git repository of its own", err)
+        self.assertEqual(self.gitignore.read_bytes(), b"*.log\n")
+
+    def test_no_private_folder_is_the_no_repository_note(self) -> None:
+        note = mrp.NO_REPOSITORY_HERE.format(rel="projects-folder/Demo/", name="Demo",
+                                             why=project_git.REASONS["no-private-folder"])
+        with self.git_found(), mock.patch.object(project_git, "private_base", return_value=None):
+            code, out, err = run(self.root, "new", "Demo", "--dry-run")
+            self.assertEqual(code, 0, err)
+            self.assertIn(f"  - no git init: {project_git.REASONS['no-private-folder']}", out)
+            self.assertIn("  - no .gitignore line: the project gets no repository of its own", out)
+            code, out, err = run(self.root, "new", "Demo")
+        self.assertEqual(code, 0, err)
+        self.assertEqual([line for line in out.splitlines() if line.startswith("note:")], [note])
+        self.assertEqual(self.gitignore.read_bytes(), b"*.log\n")
+        # Decided at run time instead (the folder could not be made after the plan): the line is taken back.
+        with self.git_found(), mock.patch.object(project_git, "init_project", return_value="no-private-folder"):
+            code, out, err = run(self.root, "new", "Other")
+        self.assertEqual(code, 0, err)
+        self.assertIn(mrp.NO_REPOSITORY_HERE.format(rel="projects-folder/Other/", name="Other",
+                                                    why=project_git.REASONS["no-private-folder"]), out)
+        self.assertEqual(self.gitignore.read_bytes(), b"*.log\n")
+
+
 class ValidateTests(FixtureCase):
     def setUp(self) -> None:
         super().setUp()

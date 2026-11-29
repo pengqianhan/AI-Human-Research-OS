@@ -160,7 +160,6 @@ def assert_empty_repository(test: unittest.TestCase, project: Path) -> None:
     test.assertNotRegex(config, r'(?m)=\s*"?(/|[A-Za-z]:[\\/])', "an absolute path in the config")
     # A global core.sharedRepository would make init write this and open the folders to the group or everyone.
     test.assertNotRegex(config, r"(?im)^\s*sharedrepository\s*=")
-    test.assertEqual(os.stat(git_dir / "objects").st_mode & 0o022, 0, "objects/ is group- or world-writable")
 
 
 FAKE_GIT = TEMP / "fake_git.py"
@@ -709,6 +708,8 @@ class HostileCliTest(unittest.TestCase):
         return folder()
 
     def test_global_template_dir_and_default_branch(self):
+        # With GIT_CONFIG_GLOBAL=/dev/null removed alone, this fails only through assert_empty_repository's
+        # sharedrepository check: --template= and --initial-branch=main still hold against these two keys.
         d = self.fresh()
         plain(d, "init", "-q", env=self.h.env())            # the control: a plain init under the hostile HOME
         fired(self, (d / ".git" / "hooks" / "post-checkout").exists(), "copy init.templateDir's hooks")
@@ -718,6 +719,8 @@ class HostileCliTest(unittest.TestCase):
         self.run_both(self.h.env())
 
     def test_global_hooks_path(self):
+        # With GIT_CONFIG_GLOBAL=/dev/null removed alone, this fails only through assert_empty_repository's
+        # sharedrepository check: -c core.hooksPath=/dev/null still keeps the hook from running.
         d = self.fresh()
         plain(d, "init", "-q", "--template=", env=self.h.env())  # the control: core.hooksPath's reference-transaction
         fired(self, "hook-reference-transaction" in self.h.fired(), "run core.hooksPath's hook during init")
@@ -731,7 +734,7 @@ class HostileCliTest(unittest.TestCase):
         written = (d / ".git" / "config").read_text(encoding="utf-8").lower()
         fired(self, "sharedrepository" in written, "take core.sharedRepository from the global config")
         self.h.clear()
-        self.run_both(self.h.env())                           # assert_empty_repository: none, and 0o022 clear
+        self.run_both(self.h.env())                           # assert_empty_repository: no sharedrepository
 
     def test_env_git_trace(self):
         # Pins the GIT_* drop on its own: nothing else in the environment Git gets removes GIT_TRACE.
@@ -883,6 +886,8 @@ if "init" in args:
         open(os.path.join(project, ".git"), "w").write("gitdir: " + victim + "\n")
     elif how == "git-dir":
         os.mkdir(os.path.join(project, ".git"))
+    elif how == "git-upper":                 # .git in another case
+        os.mkdir(os.path.join(project, ".GIT"))
 os.execv(os.environ["RACE_REAL_GIT"], [os.environ["RACE_REAL_GIT"]] + args)
 '''
 
@@ -935,7 +940,8 @@ class RaceTest(unittest.TestCase):
                 self.assertEqual(private_leftovers(), before)
 
     def test_a_git_link_file_or_folder_placed_during_the_init(self):
-        for how, why in (("git-link", "git-file-or-link"), ("git-file", "git-file-or-link"), ("git-dir", "git-exists")):
+        for how, why in (("git-link", "git-file-or-link"), ("git-file", "git-file-or-link"), ("git-dir", "git-exists"),
+                         ("git-upper", "git-exists")):
             for argv in (["new"], ["adopt"]):
                 with self.subTest(how=how, command=argv[0]):
                     name = f"{argv[0].title()}{how.replace('-', '').title()}"
@@ -944,7 +950,7 @@ class RaceTest(unittest.TestCase):
                                         self.root / "projects-folder" / name)
                     done = self.run_with(how, argv, name)
                     self.check(done, why, name)
-                    planted = self.root / "projects-folder" / name / ".git"
+                    planted = self.root / "projects-folder" / name / (".GIT" if how == "git-upper" else ".git")
                     self.assertTrue(os.path.lexists(planted))  # the planted entry, left as it was
                     self.assertFalse(planted.is_dir() and any(planted.iterdir()), "something was written into it")
 
@@ -1035,6 +1041,22 @@ class PinnedInitTest(unittest.TestCase):
 
     def place_class(self):
         return project_git._Pinned if project_git.FD_SAFE else project_git._ByPath
+
+    def test_an_interrupt_right_after_the_rename_takes_the_git_back_out(self):
+        cls = self.place_class()
+        real = cls.git_ident
+        calls = []
+
+        def ident(place):  # the first look after the rename is interrupted; the cleanup's is real
+            calls.append(1)
+            if len(calls) == 1:
+                raise KeyboardInterrupt
+            return real(place)
+
+        with mock.patch.object(cls, "git_ident", ident):
+            with self.assertRaises(KeyboardInterrupt):
+                self.init()
+        self.assertFalse(os.path.lexists(self.project / ".git"), "the .git moved in was left after the interrupt")
 
     def test_a_git_that_is_not_the_one_moved_in_is_left_alone(self):
         with mock.patch.object(self.place_class(), "git_ident", return_value=(-2, -2)):

@@ -106,11 +106,14 @@ second run changes nothing.
    `running` session in the project holds it; wait for it to end.
 2. Run `adopt <Name> --dry-run`, then `adopt <Name>`.
 
-It refuses, writing nothing, a `.git` file or link in the project, and a
-workspace repository that still tracks files under the folder (they are
-untracked there first, a Human Owner decision) or whose index it cannot read
-(the workspace's `.git` is a file, as in a linked worktree, or no usable Git
-is found).
+It refuses, writing nothing: a name that is not an entry of
+`projects-folder/` exactly as listed (case included); a `.git` file or link
+in the project, a `.git` folder without Git's shape (a regular `HEAD`, and
+`objects/` and `refs/`), and a `.git` in another case; and a workspace
+repository that still tracks files under the folder (they are untracked
+there first, a Human Owner decision) or whose index it cannot read (the
+workspace's `.git` is a file, as in a linked worktree, or no usable Git is
+found).
 
 ### Change project state
 
@@ -168,9 +171,12 @@ agent run `sync`.
   as `row_drift` and overwritten by the next `sync`.
 - `sync` never deletes a row: phantom rows are reported, and removing one is a
   deliberate manual edit.
-- `new` refuses an existing directory, a name outside the pattern, a file
-  without `type: Idea`, an idea already promoted to another project, and a
-  workspace `.gitignore` that is a link.
+- `new` refuses an existing directory or one whose name differs only in
+  case, a name outside the pattern (the whole name: a trailing newline
+  too), a file without `type: Idea`, an idea already promoted to another
+  project, a template copy that holds a `.git` in any case (the copy is
+  removed), and a workspace `.gitignore` that is not one regular file of at
+  most 1 MiB with a single name (a link, a hard link, a FIFO, or larger).
 - Run `./verify.sh` after any command that writes.
 
 ---

@@ -14,6 +14,9 @@ The twin of os-harness/git_state.py (which Git, the environment, the guard
 arguments, the deadline, fixed reasons). The skill is installed by link or
 copy into other folders, so it cannot import the harness: the two are
 reimplementations of one design, and a change to either is made to both.
+Round 2's runner changes (the program-choosing variables dropped, the stub
+probe run with Git's environment, the deadline held against a held pipe) are
+not yet in git_state.py: that is a follow-up there.
 
 The security review of os-build/step3-split-and-git.md §5.6, one line per item.
 Every claim was made by removing that guard alone on a scratch copy of this
@@ -795,9 +798,10 @@ def _init_pinned(place, git, workspace: Path, env, until: float, log: Log, expec
         except OSError as exc:
             log(f"rename into the project folder: {exc}")
             return "not-moved-in"
+        placed = ours  # from here an interrupt takes it back out, and _take_out checks it is still ours
         if place.git_ident() != ours:
+            placed = None
             return "replaced"  # nothing removed: it is not provably this call's
-        placed = ours
         if not place.still_named():
             gone = _take_out(place, placed, log)
             placed = None
