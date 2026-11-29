@@ -114,7 +114,11 @@ names a test that shows nothing hostile happened without exercising a guard.
     the shim is known by its path and real path, so a PATH entry that spells
     /usr/bin in another case on a case-folding volume, or holds a copy of the
     shim, is not recognised as it (conceded; whoever sets PATH can name any
-    program as git).
+    program as git). Likewise conceded: the rule that the Git found lies
+    outside the workspace compares resolved paths as strings, so on a
+    case-folding volume a PATH entry spelling a folder inside the workspace in
+    another case is not recognised as inside, and an entry in a folder the
+    expected writer can write (a temporary folder) is accepted like any other.
  3. Configuration. GIT_CONFIG_GLOBAL=/dev/null: HostileCliTest.test_global_
     shared_repository and the other hostile-HOME tests. --template=: InitTest and
     every HostileCliTest (hooks/ stays empty). --initial-branch=main: every test

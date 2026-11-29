@@ -45,7 +45,11 @@ Conceded, in the skill's words:
 - PATH itself is trusted: the shim is known by its path and real path, so a
   PATH entry that spells /usr/bin in another case on a case-folding volume,
   or holds a copy of the shim, is not recognised as it (whoever sets PATH can
-  name any program as git).
+  name any program as git). Likewise the rule that the Git found lies outside
+  the turn's folder and the workspace compares resolved paths as strings, so
+  on a case-folding volume a PATH entry spelling a folder inside them in
+  another case is not recognised as inside, and an entry in a folder the
+  expected writer can write (a temporary folder) is accepted like any other.
 - The group kill after the leader has been reaped can, if the group is empty
   by then and its id reused within the grace, signal an unrelated group of
   the same user; a wait that does not reap (os.waitid with WNOWAIT) is not in
