@@ -92,8 +92,9 @@ Human Owner's, offered on Accept by `project-dispatch`.
   workspace kept directly in a folder such an agent can write (a temporary
   folder) is not covered; there it can make Git write an empty repository
   into another folder and change the new `.git` after the check. Such an
-  agent can still read the private folder; what a descriptor it opened
-  there gives it after the rename is not established. A program with the
+  agent can still read the private folder; under a macOS sandbox a
+  descriptor it opened there gave it nothing its path rights did not (not
+  run on Linux). It can make an init fail, not pass. A program with the
   user's full file access needs no race and is out of scope.
 - A root agent that cannot write the workspace's parent (a sandboxed one)
   gets the `note:` line instead of a repository: `new` still creates and

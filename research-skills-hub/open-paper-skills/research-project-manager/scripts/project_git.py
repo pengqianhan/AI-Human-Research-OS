@@ -169,9 +169,16 @@ names a test that shows nothing hostile happened without exercising a guard.
       temporary folder) is not covered. There it can make Git write an empty
       repository into another folder (299 of 300 races with the racer watching
       that folder, round 3) and change the new .git after the check.
-    - Such a writer can still read the private folder. What a descriptor it
-      opened there gives it after the rename is not established; it is being
-      tested separately, under a real sandbox.
+    - Such a writer can still read the private folder. A descriptor it opened
+      there gave it, after the rename, only what its path rights already gave,
+      and no earlier: run on macOS under a sandbox-exec profile that denies
+      writes outside a workspace and a temporary folder (every write into the
+      private folder refused; 300 timed runs, each write after the rename
+      caught by the check where the .git lands; another workspace's agent
+      refused throughout). Not run under Codex's own sandbox or on Linux,
+      where Codex confines with Landlock.
+    - A writer in the workspace can make an init fail (a .git put there first,
+      or a write into the new one before the check); it cannot make one pass.
     - A process with the user's full file access (a `full`-mode agent, any
       unconfined program) needs no race and is out of scope.
     Conceded: whoever can rewrite the workspace's .git/index can
