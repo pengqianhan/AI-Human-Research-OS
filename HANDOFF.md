@@ -307,13 +307,13 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       step 3 is built here first and imported after; the app is renamed
       "SuperResearch OS". That reverses the design's order (§7) and its
       classes R and Dv (§4). The kit's manifest is rewritten to that rule, and
-      the export has two modes: the real import (421 files, no workspace at
-      the root) and a rehearsal that adds a placeholder workspace (445 files).
+      the export has two modes: the real import (424 files, no workspace at
+      the root) and a rehearsal that adds a placeholder workspace (448 files).
       **The import's condition** is the command sequence in
       [os-build/import/README.md](os-build/import/README.md), run on the real
       import. On 2026-11-27 it stops at the product's `verify.sh`: its
       paper-wiki validation, project contract, and generator each need a
-      workspace at the root (the generator: "portfolio has 0 rows"), and the
+      workspace at the root (the generator: "memory/MEMORY.md not found"), and the
       end-to-end suite cannot start without one. The unit tests and the
       frontend's and client's builds and tests already pass there; with the
       placeholder workspace everything passes (end-to-end 83 of 83). Also to
@@ -339,9 +339,19 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       test runs (CI's Windows rows drive one turn and assert nothing about the
       field), and whether an empty hooks path stops hooks there. On 2026-11-27
       the Human Owner gave their word (「可以」) for the generator's
-      empty-workspace rule and its CI line (design §7, PR 1). Next, in this
-      repository: step 3's remaining pull requests, each page after its
-      mockup. Every step 3 pull request that adds or removes a product file
+      empty-workspace rule and its CI line (design §7, PR 1), and the rule is
+      in: a portfolio table with no rows is a warning, so a workspace made
+      without the example opens on a snapshot; a missing `memory/MEMORY.md`
+      or a missing table still fails, now with a message of its own (the
+      directing agent's reading of "a workspace with no projects"; the
+      design's §5.8 a says only "zero rows becomes a warning"). The
+      generator's tests run in CI. Read in the frontend's code, not rendered:
+      nothing rejects an empty portfolio. Left for the New workspace pull
+      request: with an empty table and a project folder on disk, Home and
+      Projects list that project twice, as registered and as unregistered;
+      and the policy panel shows "agent-led" with no value when the policy
+      is absent. Next, in this repository: step 3's remaining pull requests,
+      each page after its mockup. Every step 3 pull request that adds or removes a product file
       updates [`os-build/import/manifest.json`](os-build/import/manifest.json)
       in the same pull request. The import, making the repository public,
       and removing the product's files from here each wait for the Human
