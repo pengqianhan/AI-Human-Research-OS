@@ -1354,9 +1354,10 @@ class PrivatePlaceTest(unittest.TestCase):
         upper = inner.parent / inner.name.upper()
         if os.path.exists(upper) and os.path.samefile(upper, inner):
             spelled["case variant"] = str(upper)
-        nfc = inner / "café"
+        nfc = inner / "café"                          # é as one code point
         nfc.mkdir()
-        nfd = inner / "café"
+        nfd = inner / "café"                         # e and a combining acute accent: another string
+        assert str(nfd) != str(nfc)
         if os.path.exists(nfd) and os.path.samefile(nfd, nfc):
             spelled["Unicode NFD"] = str(nfd)
         firm = Path("/System/Volumes/Data" + str(inner))
@@ -1376,7 +1377,7 @@ class PrivatePlaceTest(unittest.TestCase):
                     with recording_private() as made:
                         self.assertEqual(self.init(), "")
                 self.assertEqual([p.parent for p in made], [self.parent])
-                self.assertEqual(sorted(p.name for p in inner.rglob("*")), ["café"], "something was made in it")
+                self.assertEqual([p.name for p in inner.rglob("*")], ["café"], "something was made in it")
                 assert_empty_repository(self, self.project)
                 shutil.rmtree(self.project / ".git")
 
