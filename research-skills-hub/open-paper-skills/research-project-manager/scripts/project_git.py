@@ -14,10 +14,12 @@ The twin of os-harness/git_state.py (which Git, the environment, the guard
 arguments, the deadline, fixed reasons). The skill is installed by link or
 copy into other folders, so it cannot import the harness: the two are
 reimplementations of one design, and a change to either is made to both.
-Round 2's runner changes (the program-choosing variables dropped, the stub
-probe run with Git's environment, the deadline held against a held pipe) are
-not yet in git_state.py: that is a follow-up there, as is item 8's group-kill
-concession, which holds for both.
+Not yet in git_state.py, a follow-up there: first, it runs the macOS
+/usr/bin/git shim today and needs the same rule (item 2: the developer
+folder's Git, never the shim, and xcrun_* dropped); then round 2's runner
+changes (the program-choosing variables dropped, the stub probe run with
+Git's environment, the deadline held against a held pipe); and item 8's
+group-kill concession holds for both.
 
 The security review of os-build/step3-split-and-git.md §5.6, one line per item.
 Every claim was made by removing that guard alone on a scratch copy of this
@@ -94,7 +96,11 @@ names a test that shows nothing hostile happened without exercising a guard.
     planted_git), not the macOS stub (test_the_macos_stub_is_not_git), the
     floor (FakeGitTest.test_git_older_than_the_floor), the stub probe run with
     Git's environment (RunnerTest.test_the_stub_probe_runs_with_gits_
-    environment). PATH itself is trusted.
+    environment). On macOS the shim /usr/bin/git, which runs what an xcrun cache
+    in the temporary folder names, is never run: the Git run is the real path of
+    <xcode-select -p>/usr/bin/git, taken only as developer_git says (WhichGitTest.
+    test_the_shim_is_never_run_the_developer_folders_git_is; RunnerTest.test_a_
+    poisoned_xcrun_cache_does_not_choose_the_git). PATH itself is trusted.
  3. Configuration. GIT_CONFIG_GLOBAL=/dev/null: HostileCliTest.test_global_
     shared_repository and the other hostile-HOME tests. --template=: InitTest and
     every HostileCliTest (hooks/ stays empty). --initial-branch=main: every test
@@ -117,9 +123,9 @@ names a test that shows nothing hostile happened without exercising a guard.
  7. Environment. The GIT_* drop: HostileCliTest.test_env_git_trace alone (the
     GIT_DIR, GIT_WORK_TREE, and GIT_TEMPLATE_DIR tests pin it only together with
     the flags that override the same variables). DEVELOPER_DIR, SDKROOT,
-    TOOLCHAINS, DYLD_*, LD_*: RunnerTest.test_variables_that_choose_the_
-    program_are_dropped, and on macOS with /usr/bin/git, test_developer_dir_
-    does_not_choose_the_git. GIT_GRAFT_FILE and GIT_ALLOC_LIMIT: second layer
+    TOOLCHAINS, xcrun_* in any case, DYLD_*, LD_*: RunnerTest.test_variables_
+    that_choose_the_program_are_dropped, and on macOS, test_developer_dir_does_
+    not_choose_the_git. GIT_GRAFT_FILE and GIT_ALLOC_LIMIT: second layer
     (init and ls-files --cached read no grafts and allocate little; kept as the
     twin has them). -c core.autocrlf=false and -c core.longpaths=true: pinned
     by the argv test only; line endings and Windows long paths do not apply to
@@ -159,7 +165,9 @@ names a test that shows nothing hostile happened without exercising a guard.
     temporary folders (os-harness's workspace mode starts Codex with its sandbox
     set to "workspace-write", adapter_codex.py; Codex's configuration reference
     lists $TMPDIR and /tmp as writable roots of that mode unless excluded, and
-    the adapter excludes neither). The claim:
+    the adapter excludes neither). That writer can write the xcrun cache in the
+    temporary folder, which picks the program the macOS /usr/bin/git shim runs,
+    so the shim is never run (item 2). The claim:
     - closed by construction against that writer, because Git is given paths
       only in a folder that writer cannot write: the private folder, made
       beside the workspace in the folder that holds it, and nowhere else. The
@@ -240,7 +248,8 @@ REASONS = {
 LEAVES_GIT = frozenset({"moved-git-left", "replaced", "not-clean-git-left"})  # after these, a .git is still there
 
 Log = Callable[[str], None]
-Probe = Callable[[List[str], float], int]
+Probe = Callable[[List[str], float], Optional[str]]  # what xcode-select -p printed, or None when it failed
+SHIM = "/usr/bin/git"  # macOS: a shim that runs the program its xcrun cache names; never executed here
 
 
 def _quiet(line: str) -> None:
@@ -248,12 +257,14 @@ def _quiet(line: str) -> None:
 
 
 def chooses_the_program(key: str) -> bool:
-    """A variable that decides which program runs as `git` behind a path find_git accepted: the macOS
-    /usr/bin/git shim follows DEVELOPER_DIR, SDKROOT, and TOOLCHAINS to an xcrun, and the dynamic loader
-    takes DYLD_* (macOS) and LD_* (Linux) to load code into it. PATH itself is trusted: find_git takes the
-    first absolute entry outside the workspace, as review item 2 allows."""
+    """A variable that decides which program runs as `git` behind a path find_git accepted, or one that
+    xcrun reads: DEVELOPER_DIR, SDKROOT, and TOOLCHAINS (which xcode-select and xcrun follow), xcrun_* in
+    any case (xcrun_db names the cache that maps a tool to a program; no xcrun the Git run here might start
+    is steered), and DYLD_* (macOS) and LD_* (Linux), which make the dynamic loader load code into it.
+    PATH itself is trusted: find_git takes the first absolute entry outside the workspace, as review item 2
+    allows."""
     key = key.upper()
-    return key in ("DEVELOPER_DIR", "SDKROOT", "TOOLCHAINS") or key.startswith(("DYLD_", "LD_"))
+    return key in ("DEVELOPER_DIR", "SDKROOT", "TOOLCHAINS") or key.startswith(("XCRUN_", "DYLD_", "LD_"))
 
 
 def git_env(inherited: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
@@ -330,15 +341,36 @@ def real_path(path: str) -> Optional[str]:
         return None
 
 
-def xcode_select(command: List[str], timeout: float) -> int:
-    """The probe for the macOS stub; tests replace it, since the stub cannot be staged."""
+def xcode_select(command: List[str], timeout: float) -> Optional[str]:
+    """What `xcode-select -p` prints (the developer folder), or None when it fails or prints more than a
+    path could be; tests replace it. It reads a link owned by root, and runs with Git's environment, so
+    DEVELOPER_DIR, which it would print instead, is dropped."""
     try:
-        return subprocess.run(  # with Git's environment: DEVELOPER_DIR would make the stub look installed
-            command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout,
-            env=git_env(),
-        ).returncode
+        done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              timeout=timeout, env=git_env())
     except (OSError, subprocess.TimeoutExpired):
-        return -1
+        return None
+    if done.returncode != 0 or len(done.stdout) > SMALL_CAP:
+        return None
+    return done.stdout.decode("utf-8", "replace")
+
+
+def developer_git(answer: Optional[str], exists: Callable[[str], bool], real: Callable[[str], Optional[str]],
+                  within: Callable[[str], bool]) -> Optional[str]:
+    """The Git to run in place of the shim: `<developer folder>/usr/bin/git`, for the folder `xcode-select -p`
+    printed, as its real path. Accepted only when the answer is one line holding an absolute path, and the
+    Git under it is a regular executable file whose real path is outside the workspace and is not the shim
+    itself; None (git-not-found) for anything else."""
+    if answer is None:
+        return None
+    lines = answer[:-1].split("\n") if answer.endswith("\n") else answer.split("\n")
+    if len(lines) != 1 or not lines[0].startswith("/") or "\0" in lines[0] or "\r" in lines[0]:
+        return None
+    candidate = lines[0].rstrip("/") + "/usr/bin/git"
+    resolved = real(candidate)
+    if resolved is None or resolved == SHIM or not exists(resolved) or within(candidate):
+        return None
+    return resolved
 
 
 def find_git(
@@ -352,7 +384,9 @@ def find_git(
 ) -> Optional[str]:
     """The git to run (the twin's find_git): absolute PATH entries only; on Windows
     only git.com or git.exe; never one whose real path lies in a folder of
-    `outside`; never the macOS stub /usr/bin/git without the Command Line Tools."""
+    `outside`. On macOS the shim /usr/bin/git (by real path) is never run: the
+    Git run in its place is the developer folder's (developer_git), and without
+    one (the Command Line Tools stub) there is none."""
     source = os.environ if env is None else env
     windows = platform == "win32"
     key = next((k for k in source if (k.upper() == "PATH" if windows else k == "PATH")), None)
@@ -389,9 +423,8 @@ def find_git(
             break
     if found is None:
         return None
-    if platform == "darwin" and found.startswith("/usr/bin/"):
-        if probe(["/usr/bin/xcode-select", "-p"], timeout) != 0:  # the stub opens an install dialog when run
-            return None
+    if platform == "darwin" and (found == SHIM or real(found) == SHIM):  # it runs what a writable cache names
+        return developer_git(probe(["/usr/bin/xcode-select", "-p"], timeout), exists, real, within)
     return found
 
 

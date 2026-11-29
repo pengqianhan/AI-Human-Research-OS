@@ -73,7 +73,10 @@ python $S archive my_project --status "results in paper/main.pdf"
 `new` and `adopt` give a project its own Git repository: `git init` with
 branch `main` and no commit, run through the guarded runner in
 `scripts/project_git.py` (Git 2.45 or later from an absolute `PATH` entry;
-no global config, template, or hook). When the workspace root has a `.git`,
+on macOS never the `/usr/bin/git` shim, which runs whatever its xcrun cache
+in the temporary folder names, but the developer folder's own Git that
+`xcode-select -p` names; no global config, template, or hook). When the
+workspace root has a `.git`,
 the line `/projects-folder/<Name>/` is written to its `.gitignore` first
 (the file is created when missing), so the workspace never sees the
 project's files; a failed init takes the line back. The first commit is the
