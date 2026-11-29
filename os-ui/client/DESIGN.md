@@ -597,10 +597,17 @@ Known limits of the channel, not yet handled:
   Without uv, the first system Python that runs and reports ≥ 3.11 (Windows:
   `py -3`, then `python`, skipping Microsoft Store aliases; macOS: never
   `/usr/bin/python3`, the shim below, and nothing in its place, since the
-  developer folder's `python3` is 3.9). uv is not held to that rule: when its
-  search for the pinned interpreter reaches `/usr/bin` before a match, uv runs
-  `/usr/bin/python3` (observed with uv 0.12.13); it does not when the pin is
-  one uv installed or a matching Python comes earlier on PATH.
+  developer folder's `python3` is 3.9). uv is not held to that rule (observed
+  with uv 0.12.13): when its search for the pinned interpreter reaches
+  `/usr/bin` before a match, uv runs `/usr/bin/python3`. With uv's default
+  settings that does not happen when the pin is one uv installed or a
+  matching Python comes earlier on PATH; it does with a `python-preference`
+  of `system` or `only-system` (in a `uv.toml`, the working folder's
+  included, or `UV_PYTHON_PREFERENCE`) or `UV_NO_MANAGED_PYTHON`. The pin is
+  the `.python-version` text as written, so one naming `/usr/bin/python3`
+  makes uv run it, as does `UV_PYTHON` naming it when there is no pin; and uv
+  runs a `.venv` Python in its working folder, or the one `VIRTUAL_ENV` or
+  `CONDA_PREFIX` names, to query it.
 - **The macOS shim.** On macOS 78 files in `/usr/bin` (`git`, `python3`,
   `make`, `clang`, …) are one file, a shim that runs the program an xcrun
   cache names: a file in the per-user temporary folder, which a project agent
