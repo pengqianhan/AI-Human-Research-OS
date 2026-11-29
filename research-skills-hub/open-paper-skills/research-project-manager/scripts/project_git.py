@@ -14,12 +14,12 @@ The twin of os-harness/git_state.py (which Git, the environment, the guard
 arguments, the deadline, fixed reasons). The skill is installed by link or
 copy into other folders, so it cannot import the harness: the two are
 reimplementations of one design, and a change to either is made to both.
-Not yet in git_state.py, a follow-up there: first, it runs the macOS
-/usr/bin/git shim today and needs the same rule (item 2: the developer
-folder's Git, never the shim, and xcrun_* dropped); then round 2's runner
-changes (the program-choosing variables dropped, the stub probe run with
-Git's environment, the deadline held against a held pipe); and item 8's
-group-kill concession holds for both.
+git_state.py has the same rules for which Git (item 2: on macOS the
+developer folder's Git, never the /usr/bin/git shim, and the probe run with
+Git's environment), the environment (item 7: the program-choosing variables
+and xcrun_* dropped), and the runner (item 8: the deadline held against a
+held pipe, the group killed after its leader exits); item 2's PATH
+concession and item 8's group-kill concession hold for both.
 
 The security review of os-build/step3-split-and-git.md §5.6, one line per item.
 Every claim was made by removing that guard alone on a scratch copy of this
@@ -103,7 +103,10 @@ names a test that shows nothing hostile happened without exercising a guard.
     planted_git), not the macOS stub (test_the_macos_stub_is_not_git), the
     floor (FakeGitTest.test_git_older_than_the_floor), the stub probe run with
     Git's environment (RunnerTest.test_the_stub_probe_runs_with_gits_
-    environment). On macOS the shim /usr/bin/git, which runs what an xcrun cache
+    environment) and within the lookup's deadline (RunnerTest.test_the_probe_
+    is_bounded_by_the_deadline); second layer, the probe's output cap (an
+    answer longer than SMALL_CAP is not one path, and the one-line rule, or the
+    resolve of a path that long, refuses it anyway). On macOS the shim /usr/bin/git, which runs what an xcrun cache
     in the temporary folder names, is never run: the Git run is the real path of
     <xcode-select -p>/usr/bin/git, taken only as developer_git says (WhichGitTest.
     test_the_shim_is_never_run_the_developer_folders_git_is; RunnerTest.test_a_
@@ -111,7 +114,11 @@ names a test that shows nothing hostile happened without exercising a guard.
     the shim is known by its path and real path, so a PATH entry that spells
     /usr/bin in another case on a case-folding volume, or holds a copy of the
     shim, is not recognised as it (conceded; whoever sets PATH can name any
-    program as git).
+    program as git). Likewise conceded: the rule that the Git found lies
+    outside the workspace compares resolved paths as strings, so on a
+    case-folding volume a PATH entry spelling a folder inside the workspace in
+    another case is not recognised as inside, and an entry in a folder the
+    expected writer can write (a temporary folder) is accepted like any other.
  3. Configuration. GIT_CONFIG_GLOBAL=/dev/null: HostileCliTest.test_global_
     shared_repository and the other hostile-HOME tests. --template=: InitTest and
     every HostileCliTest (hooks/ stays empty). --initial-branch=main: every test
@@ -151,6 +158,10 @@ names a test that shows nothing hostile happened without exercising a guard.
     leader has been reaped can, if the group is empty by then and its id reused
     within the grace, signal an unrelated group of the same user; a wait that
     does not reap (os.waitid with WNOWAIT) is not in Python 3.12 on macOS.
+    Conceded too: a process that Git's child started in a session of its own
+    is not in the group and outlives the operation (which still ends within
+    the deadline and the grace); under the guards Git starts no program, so
+    only a Git named by the trusted PATH could start one.
     SMALL_CAP, STDERR_CAP, TOKEN_CAP:
     FakeGitTest.test_the_version_output_is_capped, test_stderr_is_capped,
     test_entry_cap; an ls-files entry cut without its NUL is refused

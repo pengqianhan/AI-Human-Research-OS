@@ -13,12 +13,59 @@ tests/test_git_state.py pin each, a hostile fixture's with a positive control.
 
 What a hostile .git can still do here is stated in README.md ("Repository
 state"): make the read fail or time out, and shape what it lists.
+
+The twin of research-skills-hub/open-paper-skills/research-project-manager/
+scripts/project_git.py for which Git, the environment, and the runner; a
+change to either is made to both. Each of those guards was removed alone on a
+scratch copy and the harness's tests run; a test named is one that failed
+then, and "second layer" means none did, with the reason it stays:
+- On macOS the shim /usr/bin/git, by path and by real path, is never run: the
+  Git run is the real path of <xcode-select -p>/usr/bin/git, taken only as
+  developer_git says, one line holding an absolute path, a regular executable
+  outside the turn's folder and the workspace, not the shim again
+  (WhichGitTest.test_the_shim_is_never_run_the_developer_folders_git_is,
+  test_a_poisoned_xcrun_cache_does_not_choose_the_git), and none without the
+  Command Line Tools (test_the_macos_stub_is_not_git). The probe runs with
+  Git's environment (test_the_stub_probe_runs_with_gits_environment) and within
+  what is left of the read's deadline (test_the_probe_is_bounded_by_the_deadline).
+  Second layer: the probe's output cap (an answer longer than SMALL_CAP is not
+  one path, and the one-line rule, or the resolve of a path that long, refuses
+  it anyway).
+- git_env drops DEVELOPER_DIR, SDKROOT, TOOLCHAINS, xcrun_* in any case,
+  DYLD_*, and LD_* (test_variables_that_choose_the_program_are_dropped).
+- The runner: each Git in a process group of its own (RunnerTest.test_a_git_
+  past_the_deadline_is_killed_with_its_group), killed even after its leader
+  exits (test_a_child_left_holding_the_pipe_is_killed_with_the_group); the
+  joins end by the deadline and the grace, and the main thread never closes a
+  stream a reader still holds (test_a_grandchild_holding_the_pipe_does_not_
+  hold_the_call). Second layer: each reader closing its own stream when it
+  ends (one left open is closed when its process object is collected, and no
+  call waits on it).
+Conceded, in the skill's words:
+- PATH itself is trusted: the shim is known by its path and real path, so a
+  PATH entry that spells /usr/bin in another case on a case-folding volume,
+  or holds a copy of the shim, is not recognised as it (whoever sets PATH can
+  name any program as git). Likewise the rule that the Git found lies outside
+  the turn's folder and the workspace compares resolved paths as strings, so
+  on a case-folding volume a PATH entry spelling a folder inside them in
+  another case is not recognised as inside, and an entry in a folder the
+  expected writer can write (a temporary folder) is accepted like any other.
+- The group kill after the leader has been reaped can, if the group is empty
+  by then and its id reused within the grace, signal an unrelated group of
+  the same user; a wait that does not reap (os.waitid with WNOWAIT) is not in
+  Python 3.12 on macOS.
+- A process that Git's child started in a session of its own is not in the
+  group and outlives the read: the read still ends within the deadline and the
+  grace (test_a_grandchild_holding_the_pipe_does_not_hold_the_call), and that
+  process keeps running. Under the guards Git starts no program, so only a Git
+  named by the trusted PATH could start one.
 """
 
 from __future__ import annotations
 
 import os
 import re
+import signal
 import stat
 import subprocess
 import sys
@@ -39,7 +86,7 @@ MIN_GIT = (2, 45)  # --no-lazy-fetch is 2.45 (the Code view's floor); --attr-sou
 
 # The fixed reasons a record holds instead of the state.
 REASONS = (
-    "git-not-found",  # no git in an absolute PATH entry outside the folder, or only the macOS stub
+    "git-not-found",  # no git in an absolute PATH entry outside the folder; on macOS none behind the shim
     "git-too-old",  # older than MIN_GIT
     "no-repository",  # <cwd>/.git does not exist: never the enclosing workspace's repository
     "git-file-or-link",  # <cwd>/.git is a file (a linked worktree, a submodule), a link, or not a folder
@@ -63,7 +110,8 @@ VERSION = re.compile(r"^git version (\d+)\.(\d+)")
 WORKSPACE = Path(__file__).resolve().parent.parent
 
 Log = Callable[[str], None]
-Probe = Callable[[List[str], float], int]
+Probe = Callable[[List[str], float], Optional[str]]  # what xcode-select -p printed, or None when it failed
+SHIM = "/usr/bin/git"  # macOS: a shim that runs the program its xcrun cache names; never executed here
 
 
 def _log_stderr(line: str) -> None:
@@ -71,10 +119,23 @@ def _log_stderr(line: str) -> None:
     print(f"harness: {line}", file=sys.stderr, flush=True)
 
 
+def chooses_the_program(key: str) -> bool:
+    """A variable that decides which program runs as `git` behind a path find_git accepted, or one that
+    xcrun reads (project_git.chooses_the_program, the twin): DEVELOPER_DIR, SDKROOT, and TOOLCHAINS (which
+    xcode-select and xcrun follow), xcrun_* in any case (xcrun_db names the cache that maps a tool to a
+    program), and DYLD_* (macOS) and LD_* (Linux), which make the dynamic loader load code into it. PATH
+    itself is trusted."""
+    key = key.upper()
+    return key in ("DEVELOPER_DIR", "SDKROOT", "TOOLCHAINS") or key.startswith(("XCRUN_", "DYLD_", "LD_"))
+
+
 def git_env(inherited: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
-    """The environment every git command here gets (codeGit.ts's gitEnv, plus GIT_ATTR_NOSYSTEM)."""
+    """The environment every git command here gets (codeGit.ts's gitEnv, plus GIT_ATTR_NOSYSTEM, and without
+    the variables that choose the program)."""
     source = os.environ if inherited is None else inherited
-    env = {key: value for key, value in source.items() if not key.upper().startswith("GIT_")}  # every GIT_* dropped
+    env = {key: value for key, value in source.items()
+           if not key.upper().startswith("GIT_")  # every GIT_* dropped
+           and not chooses_the_program(key)}  # nor what picks the program behind an accepted git path
     env["GIT_CONFIG_NOSYSTEM"] = "1"  # no system config
     env["GIT_CONFIG_GLOBAL"] = DEV_NULL  # no global config (the user's, or one a HOME planted)
     env["GIT_ATTR_NOSYSTEM"] = "1"  # no system attributes, which could pick a filter the repository's config defines
@@ -146,14 +207,36 @@ def real_path(path: str) -> Optional[str]:
         return None
 
 
-def xcode_select(command: List[str], timeout: float) -> int:
-    """The probe find_git runs for the macOS stub; tests replace it, since the stub cannot be staged."""
+def xcode_select(command: List[str], timeout: float) -> Optional[str]:
+    """What `xcode-select -p` prints (the developer folder), or None when it fails or prints more than a
+    path could be; tests replace it. It reads a link owned by root, and runs with Git's environment, so
+    DEVELOPER_DIR, which it would print instead, is dropped (project_git.xcode_select, the twin)."""
     try:
-        return subprocess.run(
-            command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout
-        ).returncode
+        done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              timeout=timeout, env=git_env())
     except (OSError, subprocess.TimeoutExpired):
-        return -1
+        return None
+    if done.returncode != 0 or len(done.stdout) > SMALL_CAP:
+        return None
+    return done.stdout.decode("utf-8", "replace")
+
+
+def developer_git(answer: Optional[str], exists: Callable[[str], bool], real: Callable[[str], Optional[str]],
+                  within: Callable[[str], bool]) -> Optional[str]:
+    """The Git to run in place of the shim: `<developer folder>/usr/bin/git`, for the folder `xcode-select -p`
+    printed, as its real path. Accepted only when the answer is one line holding an absolute path, and the
+    Git under it is a regular executable file whose real path is outside the turn's folder and the
+    workspace and is not the shim itself; None (git-not-found) for anything else (project_git.developer_git)."""
+    if answer is None:
+        return None
+    lines = answer[:-1].split("\n") if answer.endswith("\n") else answer.split("\n")
+    if len(lines) != 1 or not lines[0].startswith("/") or "\0" in lines[0] or "\r" in lines[0]:
+        return None
+    candidate = lines[0].rstrip("/") + "/usr/bin/git"
+    resolved = real(candidate)
+    if resolved is None or resolved == SHIM or not exists(resolved) or within(candidate):
+        return None
+    return resolved
 
 
 def find_git(
@@ -165,14 +248,17 @@ def find_git(
     probe: Probe = xcode_select,
     timeout: float = DEADLINE,
 ) -> Optional[str]:
-    """The git to run, as the desktop client finds it (codeView.ts findGit, process.ts findProgram).
+    """The git to run: the lookup of the desktop client (codeView.ts findGit, process.ts findProgram), but
+    on macOS never its /usr/bin/git, which the client still runs.
 
     Only absolute PATH entries, so neither the working folder nor a relative
     entry can supply one; on Windows only git.com or git.exe, never a .bat or
     .cmd; never one whose real path lies in a folder of `outside` (the turn's
-    folder, the workspace); and never the Command Line Tools stub at
-    /usr/bin/git on a Mac without them, which opens an install dialog when run.
-    None when there is no such git.
+    folder, the workspace). On macOS the shim /usr/bin/git (by path or real
+    path), which runs the program an xcrun cache in the temporary folder names,
+    is never run: the Git run in its place is the developer folder's
+    (developer_git), and without one (the Command Line Tools stub, which opens
+    an install dialog when run) there is none. None when there is no such git.
     """
     source = os.environ if env is None else env
     windows = platform == "win32"
@@ -211,14 +297,19 @@ def find_git(
             break
     if found is None:
         return None
-    if platform == "darwin" and found.startswith("/usr/bin/"):
-        # The stub: /usr/bin/git without the Command Line Tools (codeView.ts, python.ts isXcodeStub).
-        if probe(["/usr/bin/xcode-select", "-p"], timeout) != 0:
-            return None
+    if platform == "darwin" and (found == SHIM or real(found) == SHIM):  # it runs what a writable cache names
+        return developer_git(probe(["/usr/bin/xcode-select", "-p"], timeout), exists, real, within)
     return found
 
 
 # --- Running a command within the deadline ------------------------------------
+
+
+def _close(stream) -> None:
+    try:
+        stream.close()
+    except (OSError, ValueError):
+        pass
 
 
 class _Run:
@@ -254,19 +345,22 @@ class _Run:
         except BaseException:  # `stop` interrupts the worker mid-read: no Git is left running
             self._kill()
             raise
+        grace_end = max(until, time.monotonic()) + KILL_GRACE / 2  # the joins, too, end by the deadline and grace
         for thread in (out, err):
-            thread.join(timeout=KILL_GRACE / 2)
-            if thread.is_alive():  # a pipe still held open: what was read is not the whole answer
-                self.timed_out = True
-        for stream in (self.proc.stdout, self.proc.stderr):
-            try:
-                stream.close()
-            except OSError:
-                pass
+            thread.join(timeout=max(0.0, grace_end - time.monotonic()))
+        if out.is_alive() or err.is_alive():  # a pipe still held open, by a child of Git: the answer is not whole
+            self.timed_out = True
+            self._kill(group=True)  # the leader may be gone while its group lives on
+            for thread in (out, err):
+                thread.join(timeout=KILL_GRACE / 4)
+        # A stream is closed by its own reader when it ends: closing one its reader still blocks on would
+        # block here until the child holding the pipe exits (project_git's runner, review finding F9).
 
-    def _kill(self) -> None:
+    def _kill(self, group: bool = False) -> None:
         try:
-            if self.proc.poll() is None:
+            if os.name != "nt" and group:
+                os.killpg(self.proc.pid, signal.SIGKILL)  # the group outlives its leader while a member lives
+            elif self.proc.poll() is None:
                 kill_tree(self.proc.pid)
         except OSError:
             pass
@@ -283,6 +377,8 @@ class _Run:
                     return
         except (OSError, ValueError):
             return
+        finally:
+            _close(self.proc.stdout)  # a reader outliving the call closes its own stream
 
     def _read_err(self) -> None:
         try:
@@ -295,6 +391,8 @@ class _Run:
                     self.stderr += chunk[:room]
         except (OSError, ValueError):
             return
+        finally:
+            _close(self.proc.stderr)
 
     def stderr_text(self) -> str:
         return " ".join(self.stderr.decode("utf-8", "replace").split())[:2000]

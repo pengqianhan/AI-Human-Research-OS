@@ -10,6 +10,7 @@ program writes its marker; then the guarded read, and no marker.
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -60,7 +61,8 @@ def tearDownModule():
     shutil.rmtree(TEMP, ignore_errors=True)
 
 
-GIT = shutil.which("git")
+FOUND = find_git()  # the git the read itself will run
+GIT = FOUND  # the fixtures' Git is the same program: on macOS never the /usr/bin/git shim
 
 
 def _version():
@@ -72,7 +74,6 @@ def _version():
 
 
 VERSION = _version()
-FOUND = find_git()  # the git the read itself will run
 GIT_OK = VERSION is not None and VERSION >= git_state.MIN_GIT and FOUND is not None
 needs_git = unittest.skipUnless(
     GIT_OK,
@@ -122,6 +123,43 @@ def planted(name: str):
     script.write_text(f'#!/bin/sh\ntouch "{marker.as_posix()}"\nexit 1\n', encoding="utf-8")
     script.chmod(0o755)
     return script, marker
+
+
+def poison_xcrun_cache(path: Path, program: Path) -> bool:
+    """Rewrite every `git|...` entry of a scratch xcrun cache to name `program` (the skill's test of the same
+    name, from the review's poison.py). The format as read there: b"XR1L", a 4-byte version and an 8-byte
+    string-table size (little-endian), 16-byte (key offset, value offset) pairs, then the NUL-ended strings.
+    False when the file does not parse so, or names no git entry."""
+    assert path.resolve().is_relative_to(TEMP), path
+    data = path.read_bytes()
+    if len(data) < 16 or data[:4] != b"XR1L":
+        return False
+    version, size = struct.unpack_from("<IQ", data, 4)
+    if size > len(data) - 16 or (len(data) - 16 - size) % 16:
+        return False
+    strings = data[len(data) - size:]
+    pairs = [struct.unpack_from("<QQ", data, 16 + 16 * i) for i in range((len(data) - 16 - size) // 16)]
+
+    def at(offset: int) -> bytes:
+        end = strings.find(b"\0", offset)
+        if offset >= len(strings) or end < 0:
+            raise ValueError(offset)
+        return strings[offset:end]
+
+    try:
+        entries = [(at(key), at(value)) for key, value in pairs]
+    except ValueError:
+        return False
+    if not any(key.startswith(b"git|") for key, _ in entries):
+        return False
+    entries = [(key, os.fsencode(program) if key.startswith(b"git|") else value) for key, value in entries]
+    blob, offsets = b"", []
+    for key, value in entries:
+        offsets.append((len(blob), len(blob) + len(key) + 1))
+        blob += key + b"\0" + value + b"\0"
+    path.write_bytes(b"XR1L" + struct.pack("<IQ", version, len(blob))
+                     + b"".join(struct.pack("<QQ", a, b) for a, b in offsets) + blob)
+    return True
 
 
 def without(command, *guards):
@@ -274,6 +312,87 @@ class FakeGitTest(unittest.TestCase):
         self.assertEqual(read_git(str(self.dir), git=self.fake, env=env, log=lambda line: None), {"reason": "failed"})
 
 
+def _kill_quietly(pid: int) -> None:
+    try:
+        os.kill(pid, 9)
+    except OSError:
+        pass
+
+
+class RunnerTest(unittest.TestCase):
+    """The runner (the skill's RunnerTest, ported): the deadline holds whoever keeps Git's pipes open."""
+
+    def setUp(self):
+        self.dir = folder()
+        (self.dir / ".git").mkdir()
+
+    def read_with(self, script: str) -> dict:
+        fake = self.dir.parent / f"{self.dir.name}-{os.urandom(4).hex()}.py"
+        fake.write_text(script, encoding="utf-8")
+        start = time.monotonic()
+        state = read_git(str(self.dir), git=[sys.executable, str(fake)], deadline=1.0, log=lambda line: None)
+        self.assertLess(time.monotonic() - start, 1.0 + 2 * git_state.KILL_GRACE + 0.5, "the read outlived its deadline")
+        return state
+
+    def alive_after(self, pidfile: Path) -> bool:
+        """Whether the process whose pid is in `pidfile` still runs, a moment after the call (its new
+        parent, init, reaps it once killed)."""
+        pid = int(pidfile.read_text())
+        self.addCleanup(_kill_quietly, pid)
+        time.sleep(0.5)
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        return True
+
+    @unittest.skipIf(os.name == "nt", "process groups are POSIX")
+    def test_a_git_past_the_deadline_is_killed_with_its_group(self):
+        pidfile = TEMP / f"slow-{os.urandom(4).hex()}.pid"
+        state = self.read_with(  # the leader starts a child in its own group, then both sleep past the deadline
+            "import os, subprocess, sys, time\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(8)'])\n"
+            f"open({str(pidfile)!r}, 'w').write(str(child.pid))\n"
+            "time.sleep(8)\n")
+        self.assertEqual(state, {"reason": "timed-out"})
+        self.assertFalse(self.alive_after(pidfile), "a process of the timed-out git's group still runs")
+
+    @unittest.skipIf(not hasattr(os, "fork"), "no fork on this OS")
+    def test_a_child_left_holding_the_pipe_is_killed_with_the_group(self):
+        pidfile = TEMP / f"held-{os.urandom(4).hex()}.pid"
+        state = self.read_with(  # the leader exits at once; its child, in the same group, keeps stdout open
+            "import os, time\n"
+            "if os.fork() == 0:\n"
+            f"    open({str(pidfile)!r}, 'w').write(str(os.getpid()))\n"
+            "    time.sleep(8)\n"
+            "    os._exit(0)\n"
+            "time.sleep(0.2)\n"
+            "print('git version 2.50.0', flush=True)\n")
+        self.assertEqual(state, {"reason": "timed-out"})
+        self.assertFalse(self.alive_after(pidfile), "the child holding the pipe outlived the call")
+
+    @unittest.skipIf(not hasattr(os, "fork"), "no fork on this OS")
+    def test_a_grandchild_holding_the_pipe_does_not_hold_the_call(self):
+        pidfile = TEMP / f"grandchild-{os.urandom(4).hex()}.pid"
+
+        def reap():
+            try:
+                os.kill(int(pidfile.read_text()), 9)
+            except (OSError, ValueError):
+                pass
+
+        self.addCleanup(reap)
+        state = self.read_with(
+            "import os, sys, time\n"
+            "if os.fork() == 0:\n"
+            "    os.setsid()\n"                         # its own session: no group kill reaches it
+            f"    open({str(pidfile)!r}, 'w').write(str(os.getpid()))\n"
+            "    time.sleep(8)\n"
+            "    os._exit(0)\n"
+            "print('git version 2.50.0', flush=True)\n")
+        self.assertEqual(state, {"reason": "timed-out"})
+
+
 class WhichGitTest(unittest.TestCase):
     def test_no_git_on_path(self):
         d = repo() if GIT else folder()
@@ -318,13 +437,133 @@ class WhichGitTest(unittest.TestCase):
 
         def probe(command, timeout):
             calls.append(command)
-            return 2  # xcode-select -p without the Command Line Tools
+            return None  # xcode-select -p without the Command Line Tools fails
 
         self.assertIsNone(find_git({"PATH": "/usr/bin"}, (), "darwin", exists, lambda p: p, probe))
         self.assertEqual(calls, [["/usr/bin/xcode-select", "-p"]])
-        tools = find_git({"PATH": "/usr/bin"}, (), "darwin", exists, lambda p: p, lambda c, t: 0)
-        self.assertEqual(tools, "/usr/bin/git")
         self.assertEqual(find_git({"PATH": "/usr/bin"}, (), "linux", exists, lambda p: p, probe), "/usr/bin/git")
+
+    def test_the_shim_is_never_run_the_developer_folders_git_is(self):
+        # On macOS the PATH entry /usr/bin/git is never the Git run; <xcode-select -p>/usr/bin/git is, as its
+        # real path, and only as the rule says (the skill's test of the same name). Nothing here runs.
+        exists = {"/usr/bin/git", "/opt/link/git", "/Dev/usr/bin/git", "/work/P/Dev/usr/bin/git",
+                  "/work/W/Dev/usr/bin/git"}.__contains__
+        links = {"/opt/link/git": "/usr/bin/git"}                   # a link elsewhere on PATH to the shim
+
+        def real(path):
+            return links.get(path, path) if path != "/Missing/usr/bin/git" else None
+
+        def pick(answer, path="/usr/bin", outside=("/work/P", "/work/W")):
+            return find_git({"PATH": path}, outside, "darwin", exists, real, lambda c, t: answer)
+
+        self.assertEqual(pick("/Dev\n"), "/Dev/usr/bin/git")
+        self.assertEqual(pick("/Dev/\n"), "/Dev/usr/bin/git")
+        self.assertEqual(pick("/Dev\n", path="/opt/link"), "/Dev/usr/bin/git")
+        refused = {
+            "xcode-select failed": None,
+            "an empty answer": "",
+            "a relative path": "Dev\n",
+            "two lines": "/Dev\n/Other\n",
+            "a carriage return": "/Dev\r\n",
+            "a folder with no Git": "/NoGit\n",
+            "a Git that does not resolve": "/Missing\n",
+            "a Git inside the turn's folder": "/work/P/Dev\n",
+            "a Git inside the workspace": "/work/W/Dev\n",
+            "the shim again": "/\n",
+        }
+        for name, answer in refused.items():
+            with self.subTest(name):
+                self.assertIsNone(pick(answer))
+        links["/Dev/usr/bin/git"] = "/Dev/libexec/git-real"           # its real path is what runs
+        exists_real = {"/usr/bin/git", "/Dev/libexec/git-real"}.__contains__
+        self.assertEqual(find_git({"PATH": "/usr/bin"}, (), "darwin", exists_real, real, lambda c, t: "/Dev\n"),
+                         "/Dev/libexec/git-real")
+
+    def test_the_stub_probe_runs_with_gits_environment(self):
+        seen = {}
+
+        def record(command, **kwargs):
+            seen.update(kwargs.get("env") or {"<inherited>": "1"})
+            return subprocess.CompletedProcess(command, 0, stdout=b"/Dev\n")
+
+        with mock.patch.dict(os.environ, {"DEVELOPER_DIR": "/elsewhere", "xcrun_db": "/elsewhere/db"}), \
+                mock.patch.object(git_state.subprocess, "run", record):
+            answer = git_state.xcode_select(["/usr/bin/xcode-select", "-p"], 1.0)
+        self.assertEqual(answer, "/Dev\n")
+        self.assertNotIn("<inherited>", seen)
+        self.assertNotIn("DEVELOPER_DIR", seen)   # xcode-select -p would print it instead of the selected folder
+        self.assertNotIn("xcrun_db", seen)
+
+    def test_the_probe_is_bounded_by_the_deadline(self):
+        # The xcode-select lookup is part of the read and counts against its deadline: read_git hands find_git
+        # what is left of it, and find_git hands that to the probe. Both links, with nothing run.
+        seen = []
+
+        def record(command, **kwargs):
+            seen.append(kwargs.get("timeout"))
+            return subprocess.CompletedProcess(command, 0, stdout=b"/Dev\n")
+
+        exists = {"/usr/bin/git", "/Dev/usr/bin/git"}.__contains__
+        with mock.patch.object(git_state.subprocess, "run", record):
+            self.assertEqual(find_git({"PATH": "/usr/bin"}, (), "darwin", exists, lambda p: p, timeout=0.75),
+                             "/Dev/usr/bin/git")
+        self.assertEqual(seen, [0.75])
+        given = []
+        d = folder()
+        (d / ".git").mkdir()
+        with mock.patch.object(git_state, "find_git", lambda *args, **kwargs: given.append(kwargs.get("timeout"))):
+            self.assertEqual(read_git(str(d), deadline=1.0), {"reason": "git-not-found"})
+        self.assertEqual(len(given), 1)
+        self.assertTrue(given[0] is not None and 0 < given[0] <= 1.0, given)
+
+    def test_variables_that_choose_the_program_are_dropped(self):
+        env = git_env({"PATH": "/bin", "DEVELOPER_DIR": "/x", "SDKROOT": "/x", "TOOLCHAINS": "x",
+                       "DYLD_INSERT_LIBRARIES": "/x.dylib", "DYLD_LIBRARY_PATH": "/x", "LD_PRELOAD": "/x.so",
+                       "LD_LIBRARY_PATH": "/x", "LDFLAGS": "-L/x", "xcrun_db": "/x", "XCRUN_VERBOSE": "1",
+                       "Xcrun_Nocache": "1", "XCRUNX": "kept: not the prefix xcrun_"})
+        self.assertEqual(sorted(k for k in env if not k.startswith("GIT_")), ["LDFLAGS", "PATH", "XCRUNX"])
+
+    def shim_and_developer_git(self) -> str:
+        """The developer folder's Git that replaces the shim here, or a skip where there is none to test. Also
+        the fail-safe of the test below: it reads with /usr/bin first on PATH only after this, in this process,
+        shows the code under test will not pick the shim."""
+        if sys.platform != "darwin" or not os.path.isfile(git_state.SHIM):
+            self.skipTest("only macOS has the /usr/bin/git shim")
+        chosen = find_git({"PATH": "/usr/bin:/bin"})
+        if chosen is None:
+            self.skipTest("no developer folder with a Git (the Command Line Tools stub)")
+        self.assertNotEqual(os.path.realpath(chosen), git_state.SHIM, "the code under test picks the shim")
+        return chosen
+
+    def shim(self, xcrun_db: Path) -> subprocess.CompletedProcess:
+        """The shim itself, for a control only, and only with xcrun_db naming a scratch file."""
+        assert xcrun_db.parent.resolve().is_relative_to(TEMP), xcrun_db
+        env = {"PATH": "/usr/bin:/bin", "HOME": str(HOME), "xcrun_db": str(xcrun_db)}
+        return subprocess.run([git_state.SHIM, "--version"], env=env, capture_output=True, text=True, timeout=30)
+
+    @needs_git
+    def test_a_poisoned_xcrun_cache_does_not_choose_the_git(self):
+        # The shim runs what its xcrun cache names, and a writer of the temporary folders can write the cache.
+        # A scratch cache, built by running the shim once with xcrun_db naming it, has every git entry
+        # rewritten to a marker script; the read runs with xcrun_db naming it and /usr/bin first on PATH.
+        self.shim_and_developer_git()
+        cache = TEMP / f"xcrun_db-{os.urandom(4).hex()}"
+        script, marker = planted("poisoned-git")
+        self.shim(cache)
+        if not cache.exists():
+            self.skipTest("the shim made no cache at xcrun_db")
+        if not poison_xcrun_cache(cache, script):
+            self.skipTest("the xcrun cache is not in the format this test rewrites")
+        self.shim(cache)                                           # the control: the shim runs the planted script
+        if not marker.exists():
+            self.skipTest(f"the control did not run the program a poisoned xcrun cache names on {sys.platform}")
+        marker.unlink()
+        d = repo()
+        (d / "a.txt").write_text("changed\n", encoding="utf-8")
+        state = read_git(str(d), env={**os.environ, "PATH": "/usr/bin:/bin", "xcrun_db": str(cache)})
+        self.assertFalse(marker.exists(), "the program the poisoned cache names ran as Git")
+        self.assertEqual(state["head"], head(d))
+        self.assertEqual(state["changed"], ["a.txt"])
 
 
 @needs_git

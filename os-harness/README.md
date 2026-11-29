@@ -163,7 +163,7 @@ The reasons, a fixed set:
 
 | `reason` | When |
 |---|---|
-| `git-not-found` | No `git` in an absolute `PATH` entry outside the turn's folder and this workspace (on Windows only `git.exe` or `git.com`), or only the macOS stub `/usr/bin/git` of a Mac without the Command Line Tools, which opens an install dialog when run |
+| `git-not-found` | No `git` in an absolute `PATH` entry outside the turn's folder and this workspace (on Windows only `git.exe` or `git.com`). On macOS `/usr/bin/git` is never run, since it is a shim that runs whatever program its xcrun cache in the temporary folder names: the read runs `<xcode-select -p>/usr/bin/git` in its place (one absolute path, a regular executable outside the turn's folder and this workspace), and there is none on a Mac without the Command Line Tools, whose `/usr/bin/git` is a stub that opens an install dialog when run |
 | `git-too-old` | Git older than 2.45, the Code view's floor |
 | `no-repository` | `<cwd>/.git` does not exist. Only `<cwd>/.git` counts: a project without its own `.git` never records the enclosing workspace's commit |
 | `git-file-or-link` | `<cwd>/.git` is a file (a linked worktree or a submodule checkout points elsewhere with `gitdir:`), a link or junction, or not a folder |
@@ -171,11 +171,16 @@ The reasons, a fixed set:
 | `timed-out` | the read passed its deadline |
 | `failed` | Git failed or printed what the reader does not expect, or the read itself broke. Git's stderr goes to the harness's log (a detached turn's `sessions/<id>.log`), never into the record |
 
-**Time.** One deadline of 5 s bounds the whole read: the stub check, `git
---version` (once per process), `rev-parse --show-object-format`, `status`, and
-`symbolic-ref` when status prints `(detached)`, since a branch may be named
-that. A Git still running at the deadline is killed with its process group
-and reaped within 2 s more. So a read adds at most 7 s before the prompt
+**Time.** One deadline of 5 s bounds the whole read: on macOS the
+`xcode-select -p` lookup, `git --version` (once per process), `rev-parse
+--show-object-format`, `status`, and `symbolic-ref` when status prints
+`(detached)`, since a branch may be named that. A Git still running at the
+deadline is killed with its process group and reaped within 2 s more; a pipe
+a child of Git still holds open does not hold the read, since the group is
+killed even after its leader exits and the read ends by the deadline and that
+grace. A process that Git's child started in a session of its own is not in
+the group and keeps running after the read; under the guards Git starts no
+program, so only a Git named by the trusted `PATH` could start one. So a read adds at most 7 s before the prompt
 record, and as much again before the `done` record: 14 s a turn at worst,
 outside the turn's own `--timeout`. An ordinary project's read takes tens of
 milliseconds. A failed read never fails the turn.
@@ -186,6 +191,11 @@ ported to `status`, and named beside each line in `git_state.py`:
 - Explicit `--git-dir` and `--work-tree`, never discovery.
 - No global or system config and no `GIT_*` variable from the environment;
   `--no-lazy-fetch` and `protocol.allow=never`, so no transport starts.
+- Beyond the Code view's, which the desktop client does not share yet: on
+  macOS the `/usr/bin/git` shim is never run (the `git-not-found` row above),
+  and no variable that picks the program behind the Git found reaches it or
+  the `xcode-select` probe (`DEVELOPER_DIR`, `SDKROOT`, `TOOLCHAINS`, `xcrun_*`,
+  `DYLD_*`, `LD_*`).
 - Nothing the repository holds runs a program: no hook (no index write, and
   `core.hooksPath` pointed nowhere), no `core.fsmonitor`, no `.gitattributes`
   from the working tree, index, or `HEAD` (`--attr-source` with the empty
@@ -193,7 +203,7 @@ ported to `status`, and named beside each line in `git_state.py`:
   Git started in a nested repository (`--ignore-submodules=all`).
 - Line-ending conversion off, long paths on for Git for Windows.
 
-**The twin.** [research-project-manager's project_git.py](../research-skills-hub/open-paper-skills/research-project-manager/scripts/project_git.py) reimplements these guards for a project's `git init` and one read of the workspace's index, since a skill cannot import the harness; a change to the guards here is made there too.
+**The twin.** [research-project-manager's project_git.py](../research-skills-hub/open-paper-skills/research-project-manager/scripts/project_git.py) reimplements these guards for a project's `git init` and one read of the workspace's index, since a skill cannot import the harness; a change to the guards here is made there too. Both find Git by the same rule, the macOS shim included, drop the same variables, and run Git with the same deadline rules.
 
 **What a hostile `.git/config` can still do.** It cannot run a program or
 write through this read: every key that names one is overridden on the
