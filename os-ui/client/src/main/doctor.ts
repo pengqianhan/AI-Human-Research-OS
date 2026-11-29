@@ -1,4 +1,5 @@
 import type { CheckState, DoctorCheck, DoctorReport } from "../../../frontend/src/lib/desktop.ts";
+import { gitEnv } from "../../../frontend/server/codeGit.ts";
 import type { RunOptions, RunResult } from "../../../frontend/server/types.ts";
 import type { PythonChoice } from "./python.ts";
 
@@ -100,7 +101,8 @@ export async function runDoctor(deps: {
 
   const gitCheck = (async () => {
     if (deps.gitPath === null) return check("git", "Git", false, "warn", null, "Not found; history and activity stay empty.", HELP.git);
-    const result = await exec([deps.gitPath, "--version"], { cwd, timeoutMs: 30_000 });
+    // The Code view's Git environment (gitEnv): no GIT_* and none of the variables that choose the program.
+    const result = await exec([deps.gitPath, "--version"], { cwd, timeoutMs: 30_000, env: gitEnv });
     return check("git", "Git", false, result.code === 0 ? "ok" : "error", parseVersion(result.stdout), deps.gitPath, HELP.git);
   })();
 

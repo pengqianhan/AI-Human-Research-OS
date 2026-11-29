@@ -68,6 +68,23 @@ describe("runDoctor", () => {
     assert.ok(byId.codex!.help!.startsWith("https://"));
   });
 
+  test("git --version runs with the Code view's Git environment, the other probes with the children's", async () => {
+    const seen: Record<string, NodeJS.ProcessEnv | undefined> = {};
+    const inherited = { PATH: "/bin", HOME: "/h", DYLD_INSERT_LIBRARIES: "/x.dylib", DEVELOPER_DIR: "/x", xcrun_db: "/x", GIT_DIR: "/g" };
+    const answers = exec(HEALTHY);
+    const recording: Exec = (command, options) => {
+      seen[command.join(" ")] = options.env ? options.env(inherited) : undefined;
+      return answers(command, options);
+    };
+    await runDoctor({ ...base, exec: recording });
+    const git = seen["/usr/bin/git --version"];
+    assert.ok(git !== undefined, "git --version ran with the inherited environment");
+    assert.deepEqual(Object.keys(git).filter((k) => !k.startsWith("GIT_")).sort(), ["HOME", "PATH"]);
+    assert.equal(git.GIT_DIR, undefined);
+    assert.equal(seen["/bin/uv --version"], undefined, "uv's probe is unchanged");
+    assert.equal(seen["/bin/uv run -- python --version"], undefined, "the Python probe is unchanged");
+  });
+
   test("the harness check runs in the workspace with the chosen Python", async () => {
     const e = exec(HEALTHY);
     await runDoctor({ ...base, exec: e });
