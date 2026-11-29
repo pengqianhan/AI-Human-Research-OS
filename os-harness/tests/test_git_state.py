@@ -312,6 +312,87 @@ class FakeGitTest(unittest.TestCase):
         self.assertEqual(read_git(str(self.dir), git=self.fake, env=env, log=lambda line: None), {"reason": "failed"})
 
 
+def _kill_quietly(pid: int) -> None:
+    try:
+        os.kill(pid, 9)
+    except OSError:
+        pass
+
+
+class RunnerTest(unittest.TestCase):
+    """The runner (the skill's RunnerTest, ported): the deadline holds whoever keeps Git's pipes open."""
+
+    def setUp(self):
+        self.dir = folder()
+        (self.dir / ".git").mkdir()
+
+    def read_with(self, script: str) -> dict:
+        fake = self.dir.parent / f"{self.dir.name}-{os.urandom(4).hex()}.py"
+        fake.write_text(script, encoding="utf-8")
+        start = time.monotonic()
+        state = read_git(str(self.dir), git=[sys.executable, str(fake)], deadline=1.0, log=lambda line: None)
+        self.assertLess(time.monotonic() - start, 1.0 + 2 * git_state.KILL_GRACE + 0.5, "the read outlived its deadline")
+        return state
+
+    def alive_after(self, pidfile: Path) -> bool:
+        """Whether the process whose pid is in `pidfile` still runs, a moment after the call (its new
+        parent, init, reaps it once killed)."""
+        pid = int(pidfile.read_text())
+        self.addCleanup(_kill_quietly, pid)
+        time.sleep(0.5)
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        return True
+
+    @unittest.skipIf(os.name == "nt", "process groups are POSIX")
+    def test_a_git_past_the_deadline_is_killed_with_its_group(self):
+        pidfile = TEMP / f"slow-{os.urandom(4).hex()}.pid"
+        state = self.read_with(  # the leader starts a child in its own group, then both sleep past the deadline
+            "import os, subprocess, sys, time\n"
+            "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(8)'])\n"
+            f"open({str(pidfile)!r}, 'w').write(str(child.pid))\n"
+            "time.sleep(8)\n")
+        self.assertEqual(state, {"reason": "timed-out"})
+        self.assertFalse(self.alive_after(pidfile), "a process of the timed-out git's group still runs")
+
+    @unittest.skipIf(not hasattr(os, "fork"), "no fork on this OS")
+    def test_a_child_left_holding_the_pipe_is_killed_with_the_group(self):
+        pidfile = TEMP / f"held-{os.urandom(4).hex()}.pid"
+        state = self.read_with(  # the leader exits at once; its child, in the same group, keeps stdout open
+            "import os, time\n"
+            "if os.fork() == 0:\n"
+            f"    open({str(pidfile)!r}, 'w').write(str(os.getpid()))\n"
+            "    time.sleep(8)\n"
+            "    os._exit(0)\n"
+            "time.sleep(0.2)\n"
+            "print('git version 2.50.0', flush=True)\n")
+        self.assertEqual(state, {"reason": "timed-out"})
+        self.assertFalse(self.alive_after(pidfile), "the child holding the pipe outlived the call")
+
+    @unittest.skipIf(not hasattr(os, "fork"), "no fork on this OS")
+    def test_a_grandchild_holding_the_pipe_does_not_hold_the_call(self):
+        pidfile = TEMP / f"grandchild-{os.urandom(4).hex()}.pid"
+
+        def reap():
+            try:
+                os.kill(int(pidfile.read_text()), 9)
+            except (OSError, ValueError):
+                pass
+
+        self.addCleanup(reap)
+        state = self.read_with(
+            "import os, sys, time\n"
+            "if os.fork() == 0:\n"
+            "    os.setsid()\n"                         # its own session: no group kill reaches it
+            f"    open({str(pidfile)!r}, 'w').write(str(os.getpid()))\n"
+            "    time.sleep(8)\n"
+            "    os._exit(0)\n"
+            "print('git version 2.50.0', flush=True)\n")
+        self.assertEqual(state, {"reason": "timed-out"})
+
+
 class WhichGitTest(unittest.TestCase):
     def test_no_git_on_path(self):
         d = repo() if GIT else folder()

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import os
 import re
+import signal
 import stat
 import subprocess
 import sys
@@ -258,6 +259,13 @@ def find_git(
 # --- Running a command within the deadline ------------------------------------
 
 
+def _close(stream) -> None:
+    try:
+        stream.close()
+    except (OSError, ValueError):
+        pass
+
+
 class _Run:
     """One git process: stdout to `sink` as it arrives, stderr capped, killed at `until`."""
 
@@ -291,19 +299,22 @@ class _Run:
         except BaseException:  # `stop` interrupts the worker mid-read: no Git is left running
             self._kill()
             raise
+        grace_end = max(until, time.monotonic()) + KILL_GRACE / 2  # the joins, too, end by the deadline and grace
         for thread in (out, err):
-            thread.join(timeout=KILL_GRACE / 2)
-            if thread.is_alive():  # a pipe still held open: what was read is not the whole answer
-                self.timed_out = True
-        for stream in (self.proc.stdout, self.proc.stderr):
-            try:
-                stream.close()
-            except OSError:
-                pass
+            thread.join(timeout=max(0.0, grace_end - time.monotonic()))
+        if out.is_alive() or err.is_alive():  # a pipe still held open, by a child of Git: the answer is not whole
+            self.timed_out = True
+            self._kill(group=True)  # the leader may be gone while its group lives on
+            for thread in (out, err):
+                thread.join(timeout=KILL_GRACE / 4)
+        # A stream is closed by its own reader when it ends: closing one its reader still blocks on would
+        # block here until the child holding the pipe exits (project_git's runner, review finding F9).
 
-    def _kill(self) -> None:
+    def _kill(self, group: bool = False) -> None:
         try:
-            if self.proc.poll() is None:
+            if os.name != "nt" and group:
+                os.killpg(self.proc.pid, signal.SIGKILL)  # the group outlives its leader while a member lives
+            elif self.proc.poll() is None:
                 kill_tree(self.proc.pid)
         except OSError:
             pass
@@ -320,6 +331,8 @@ class _Run:
                     return
         except (OSError, ValueError):
             return
+        finally:
+            _close(self.proc.stdout)  # a reader outliving the call closes its own stream
 
     def _read_err(self) -> None:
         try:
@@ -332,6 +345,8 @@ class _Run:
                     self.stderr += chunk[:room]
         except (OSError, ValueError):
             return
+        finally:
+            _close(self.proc.stderr)
 
     def stderr_text(self) -> str:
         return " ".join(self.stderr.decode("utf-8", "replace").split())[:2000]
