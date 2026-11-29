@@ -1102,6 +1102,9 @@ class GitShapeTests(FixtureCase):
             os.symlink(self.tmp, self.tmp / "probe-link")
             cases["ObjectsLink"] = lambda g: (shaped(g), (g / "objects").rmdir(), os.symlink(self.tmp, g / "objects"))
             cases["HeadLink"] = lambda g: (shaped(g), (g / "HEAD").unlink(), os.symlink(self.tmp / "x", g / "HEAD"))
+            valid_ref = self.tmp / "valid-ref"
+            valid_ref.write_text("ref: refs/heads/main\n", encoding="utf-8")   # a link to a HEAD Git would take
+            cases["HeadLinkToRef"] = lambda g: (shaped(g), (g / "HEAD").unlink(), os.symlink(valid_ref, g / "HEAD"))
         except (OSError, NotImplementedError):
             pass
         for name, make in cases.items():
