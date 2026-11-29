@@ -46,11 +46,15 @@ names a test that shows nothing hostile happened without exercising a guard.
     only when it is not the root nor below it by identity, and the path Git is
     given names it (test_the_parent_is_taken_only_as_the_rule_says), and when it
     is on the project's file system (test_no_private_folder_on_the_projects_
-    file_system); `w` is opened relative to it, following no link
-    (test_w_swapped_after_git_is_refused); a rename refused with EXDEV is the
-    no-private-folder outcome (test_a_rename_across_mounts_is_the_no_private_
-    folder_outcome). Second layer there: the identity check before the private
-    folder is removed (it keeps cleanup from deleting a folder put in its place).
+    file_system); the dry run's answer, private_base, takes the same rule and
+    "writable from here" (test_the_dry_run_answer_follows_the_same_rule). A
+    private folder whose `w` cannot be made is removed and its descriptor
+    closed (test_a_private_folder_whose_w_cannot_be_made_is_removed); `w` is
+    opened relative to it, following no link (test_w_swapped_after_git_is_
+    refused); a rename refused with EXDEV is the no-private-folder outcome
+    (test_a_rename_across_mounts_is_the_no_private_folder_outcome). Second layer
+    there: the identity check before the private folder is removed (it keeps
+    cleanup from deleting a folder put in its place).
     The .git counts as this call's from before the rename (test_an_interrupt_
     as_the_rename_completes_takes_the_git_back_out); the .git placed must be the
     one made (test_a_git_that_is_not_the_one_moved_in_is_left_alone), the name
@@ -78,7 +82,9 @@ names a test that shows nothing hostile happened without exercising a guard.
     argv test only (with --git-dir given and GIT_WORK_TREE dropped, Git takes
     its working folder, the same folder; test_a_work_tree_elsewhere_... also
     fails, but only because its own patch edits that argument). The path form's
-    real-path rule (test_the_path_form_refuses_a_linked_spelling) and
+    real-path rule (test_the_path_form_refuses_a_linked_spelling); its device
+    check on the private folder's place is a second layer (another device makes
+    the rename fail with EXDEV, the same no-private-folder outcome); and
     remove_folder's identity check (test_remove_folder_removes_only_the_folder_
     it_was_told). Windows has no directory descriptors, so there the same
     steps run by path with the checks before and after: the swap is not closed
@@ -617,7 +623,14 @@ def existing_repository_problem(git_dir: Path) -> str:
     which names another repository, is refused (design §5.6 item 1). HEAD is
     opened without blocking or following a link, confirmed by fstat to be the
     regular file lstat saw (so a FIFO swapped in cannot hold adopt), and read
-    once, bounded.
+    once, bounded. Tests, each rule alone (round 3b's mutation table): HEAD's
+    content, the pointers, and the cap, GitShapeTests.test_adopt_checks_head_
+    as_git_does_and_refuses_pointers; objects/ and refs/, test_adopt_takes_a_
+    git_folder_only_with_the_shape_of_a_repository; the open without blocking
+    and the fstat, test_a_fifo_swapped_in_for_head_does_not_block. Second
+    layers: lstat's regular-file look and O_NOFOLLOW (the open following no
+    link fails on a link, and the fstat refuses anything but the regular file
+    that was looked at).
     """
     if entry_kind(git_dir) != "folder":
         return "not a folder"
