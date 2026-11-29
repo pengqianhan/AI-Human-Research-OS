@@ -1068,6 +1068,14 @@ def _open_base(root_fd: int, path: Path, device: int, root: Tuple[int, int], log
     return None
 
 
+def _rmdir_quietly(name, dir_fd: Optional[int]) -> None:
+    """Remove an empty folder this call just made; an error here never hides the one being raised."""
+    try:
+        os.rmdir(name, dir_fd=dir_fd)
+    except OSError:
+        pass
+
+
 class _Private:
     """The private folder, pinned at creation: Git is given its path; everything else goes through its descriptor."""
 
@@ -1077,12 +1085,17 @@ class _Private:
         os.mkdir(self.name, 0o700, dir_fd=base_fd)
         try:
             self.fd = os.open(self.name, O_DIR, dir_fd=base_fd)
-        except OSError:
-            os.rmdir(self.name, dir_fd=base_fd)
+        except BaseException:
+            _rmdir_quietly(self.name, base_fd)
             raise
-        self.ident = identity(os.fstat(self.fd))
+        try:
+            self.ident = identity(os.fstat(self.fd))
+            os.mkdir("w", 0o700, dir_fd=self.fd)
+        except BaseException:  # the folder made and `w` not: neither the folder nor its descriptor is left
+            os.close(self.fd)
+            _rmdir_quietly(self.name, base_fd)
+            raise
         self.path = base_path / self.name
-        os.mkdir("w", 0o700, dir_fd=self.fd)
 
     def open_work(self) -> int:
         """`w`, opened relative to the pinned folder without following a link."""
@@ -1107,7 +1120,11 @@ class _PrivateByPath:
     def __init__(self, base_path: Path):
         self.path = base_path / (PRIVATE_PREFIX + secrets.token_hex(8))
         self.path.mkdir(mode=0o700)
-        (self.path / "w").mkdir(mode=0o700)
+        try:
+            (self.path / "w").mkdir(mode=0o700)
+        except BaseException:  # as above: the folder made and `w` not, so the folder goes
+            _rmdir_quietly(self.path, None)
+            raise
 
     def open_work(self) -> Path:
         if entry_kind(self.path / "w") != "folder":

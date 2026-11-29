@@ -1409,6 +1409,28 @@ class PrivatePlaceTest(unittest.TestCase):
             place.close()
         self.assertEqual(self.prefixed(self.parent), [])
 
+    def test_a_private_folder_whose_w_cannot_be_made_is_removed(self):
+        # Item 5 of round 3b: the folder made and `w` refused leaves neither the folder nor a descriptor.
+        real_mkdir = os.mkdir
+
+        def mkdir(path, *args, **kwargs):
+            if os.path.basename(os.fspath(path)) == "w":
+                raise PermissionError(errno.EACCES, "refused by the test")
+            return real_mkdir(path, *args, **kwargs)
+
+        def open_fds() -> int:
+            return len(os.listdir("/dev/fd"))
+
+        for form in ("descriptors", "paths"):
+            with self.subTest(form):
+                before = open_fds()
+                with mock.patch.object(project_git, "FD_SAFE", form == "descriptors"), \
+                        mock.patch.object(os, "mkdir", mkdir), mock.patch.object(project_git, "_run") as run:
+                    self.assertEqual(self.init(), "no-private-folder")
+                self.assertFalse(run.called, "Git ran with no private folder")
+                self.assertEqual(self.prefixed(self.parent), [], "the private folder was left")
+                self.assertEqual(open_fds(), before, "a descriptor was left open")
+
     def test_the_dry_run_answer_follows_the_same_rule(self):
         # private_base, which the dry run and the plan use: make_private's rule, plus writable from here, and
         # nothing written. By descriptors, then by path (where there are none).
