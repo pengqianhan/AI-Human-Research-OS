@@ -1315,6 +1315,19 @@ class PrivatePlaceTest(unittest.TestCase):
     def prefixed(self, folder_: Path) -> list:
         return [n for n in os.listdir(folder_) if n.startswith(".research-os-init-")]
 
+    def test_the_system_temporary_folder_reads_no_environment(self):
+        self.temp_patch.stop()
+        try:
+            named = folder()
+            with mock.patch.dict(os.environ, {"TMPDIR": str(named), "TEMP": str(named), "TMP": str(named)}):
+                found = project_git.system_temp()
+            if found is not None:
+                self.assertNotEqual(os.path.realpath(found), os.path.realpath(named))
+            if sys.platform == "darwin":
+                self.assertTrue(found and os.path.isdir(found), found)   # the per-user folder from confstr
+        finally:
+            self.temp_patch.start()
+
     def test_beside_the_workspace_first(self):
         with recording_private() as made:
             self.assertEqual(self.init(), "")
