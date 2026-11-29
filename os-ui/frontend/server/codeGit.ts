@@ -3,7 +3,7 @@ import type { Dirent, Stats } from "node:fs";
 import { isAbsolute, join, sep } from "node:path";
 import { resolveCwd } from "./chat.ts";
 import { safeDecodedRelative } from "./manifest.ts";
-import { errorText, failureText } from "./process.ts";
+import { choosesTheProgram, errorText, failureText } from "./process.ts";
 import type { HandlerFactory } from "./registry.ts";
 import { json } from "./types.ts";
 import type { ApiContext, ApiHandler, ApiResponse, RunOptions, RunResult } from "./types.ts";
@@ -283,12 +283,15 @@ const HISTORY = [
  * GIT_CONFIG_PARAMETERS); every other key there the repository's own config
  * could set as well, so the guards above cover it. GIT_GRAFT_FILE replaces
  * info/grafts, which Git reads line by line and echoes back in its errors.
- * GIT_ALLOC_LIMIT caps each single heap allocation (ALLOC_LIMIT).
+ * GIT_ALLOC_LIMIT caps each single heap allocation (ALLOC_LIMIT). Nor does
+ * it get the variables that choose the program behind the git path
+ * (choosesTheProgram: DEVELOPER_DIR, SDKROOT, TOOLCHAINS, xcrun_*, DYLD_*,
+ * LD_*), as os-harness/git_state.py's git_env.
  */
 export function gitEnv(inherited: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(inherited)) {
-    if (!/^git_/i.test(key)) env[key] = value;
+    if (!/^git_/i.test(key) && !choosesTheProgram(key)) env[key] = value;
   }
   env.GIT_CONFIG_NOSYSTEM = "1";
   env.GIT_CONFIG_GLOBAL = DEV_NULL;

@@ -1,8 +1,35 @@
 /** Shared helpers for the server tests (node --test); not loaded by the app. */
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
+import { developerGit, isExecutableFile, isMacShim, lookupProgram, realPath, shimFor, withoutProgramChoosers } from "./process.ts";
 import type { ApiContext, ApiRequest, RunResult } from "./types.ts";
+
+/**
+ * What a test runs for `name` (a Python, by name or path): on macOS each match in an absolute PATH entry that is
+ * not the /usr/bin shim (isMacShim: /usr/bin/python3 is the same file as /usr/bin/git), in order, so no test runs
+ * the shim; elsewhere the name itself, as before.
+ */
+export function programsPastTheShim(name: string, env: NodeJS.ProcessEnv = process.env): string[] {
+  if (process.platform !== "darwin") return [name];
+  if (isAbsolute(name)) return isMacShim(name) ? [] : [name];
+  const dirs = (env.PATH ?? "").split(":").filter((dir) => dir.startsWith("/"));
+  return dirs.map((dir) => join(dir, name)).filter((file) => isExecutableFile(file) && !isMacShim(file));
+}
+
+/**
+ * The Git the tests run, by the desktop client's rule (findGit): the first in an absolute PATH entry, and on
+ * macOS, where that is the /usr/bin/git shim, the developer folder's Git that xcode-select names, so no test
+ * runs the shim. "git" by name where there is none, so a test that needs Git fails as it did.
+ */
+export const TEST_GIT: string = (() => {
+  const found = lookupProgram("git", process.env);
+  if (!found.shim) return found.file ?? "git";
+  const select = spawnSync("/usr/bin/xcode-select", ["-p"], { env: withoutProgramChoosers(process.env), encoding: "utf8" });
+  const answer = { code: select.status ?? -1, stdout: select.stdout ?? "" };
+  return developerGit(answer, { platform: process.platform, exists: isExecutableFile, real: realPath, isShim: shimFor(process.platform) }) ?? "git-not-found-the-macos-shim-is-never-run";
+})();
 
 export interface Call {
   command: string[];

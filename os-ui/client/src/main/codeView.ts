@@ -1,35 +1,39 @@
 import { codeGitHandler } from "../../../frontend/server/codeGit.ts";
-import { findProgram, isExecutableFile, realPath } from "../../../frontend/server/process.ts";
-import type { RealPath } from "../../../frontend/server/process.ts";
+import { developerGit, isExecutableFile, lookupProgram, realPath, shimFor, withoutProgramChoosers } from "../../../frontend/server/process.ts";
+import type { Exists, IsShim, RealPath } from "../../../frontend/server/process.ts";
 import type { HandlerFactory } from "../../../frontend/server/registry.ts";
 import type { ApiHandler } from "../../../frontend/server/types.ts";
-import { isXcodeStub } from "./python.ts";
 import type { Probe } from "./python.ts";
 
 /** How long a "git not found" answer is kept before the next request looks again (after installing Git). */
 export const GIT_RETRY_MS = 5000;
 
 /**
- * The git the Code view runs for the workspace `dir`, as the client finds
- * other programs: in the children's environment (`env`, the login shell's
- * PATH laid over the inherited one, client/DESIGN.md §5), by the handler's
- * own rules (absolute PATH entries only, nothing inside the workspace:
- * findProgram), and never the Command Line Tools stub at /usr/bin/git on a
- * Mac without them, which opens an install dialog when run (as choosePython
- * and the Settings check skip it). null when there is none.
+ * The git the Code view and the Settings check run for the workspace `dir`,
+ * as the client finds other programs: in the children's environment (`env`,
+ * the login shell's PATH laid over the inherited one, client/DESIGN.md §5),
+ * by the handler's own rules (absolute PATH entries only, nothing inside the
+ * workspace: findProgram). On macOS the /usr/bin/git shim, which runs the
+ * program an xcrun cache names, is never run: where it is the git found, the
+ * developer folder's own Git runs in its place (developerGit), and on a Mac
+ * without the Command Line Tools, whose /usr/bin/git is a stub that opens an
+ * install dialog, there is none. null when there is none.
  */
 export async function findGit(options: {
   env: NodeJS.ProcessEnv;
-  dir: string;
+  dir?: string;
   probe: Probe;
   platform?: NodeJS.Platform;
-  exists?: (file: string) => boolean;
+  exists?: Exists;
   real?: RealPath;
+  isShim?: IsShim;
 }): Promise<string | null> {
   const platform = options.platform ?? process.platform;
-  const git = findProgram("git", options.env, platform, options.exists ?? isExecutableFile, options.dir, options.real ?? realPath);
-  if (git === null) return null;
-  return (await isXcodeStub(git, platform, options.probe)) ? null : git;
+  const rule = { dir: options.dir, platform, exists: options.exists ?? isExecutableFile, real: options.real ?? realPath, isShim: options.isShim ?? shimFor(platform) };
+  const found = lookupProgram("git", options.env, platform, rule.exists, options.dir, rule.real, rule.isShim);
+  if (!found.shim) return found.file;
+  // xcode-select reads a link owned by root; DEVELOPER_DIR, which it would print instead, is dropped.
+  return developerGit(await options.probe(["/usr/bin/xcode-select", "-p"], { env: withoutProgramChoosers }), rule);
 }
 
 /**

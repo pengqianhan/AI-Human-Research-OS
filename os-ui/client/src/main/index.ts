@@ -30,7 +30,7 @@ import { menuTemplate } from "./menu.ts";
 import { describeTurn, TurnWatcher } from "./notifier.ts";
 import type { TurnEnd } from "./notifier.ts";
 import { allowedNavigation, createHandler, HOME_URL, ORIGIN, pluginSites, SCHEME, workspaceRegistry } from "./protocol.ts";
-import { choosePython, isXcodeStub, which } from "./python.ts";
+import { choosePython, runnerProbe, which } from "./python.ts";
 import type { Probe, PythonChoice } from "./python.ts";
 import { loadSettings, rememberWorkspace, saveSettings } from "./settings.ts";
 import type { Settings } from "./settings.ts";
@@ -118,12 +118,7 @@ function closeWorkspace(): void {
 
 /** A short command for probing tools; never rejects. */
 function probe(cwd: string): Probe {
-  const run = processRunner(childEnv);
-  return (command) =>
-    run(command, { cwd, timeoutMs: 15_000 }).then(
-      (r) => ({ code: r.code, output: r.stdout + r.stderr }),
-      (error: unknown) => ({ code: -1, output: String((error as Error).message ?? error) }),
-    );
+  return runnerProbe(processRunner(childEnv), cwd);
 }
 
 /** Opens `dir`; false when a newer open superseded this one while it probed for Python. */
@@ -421,13 +416,13 @@ function registerIpc(): void {
   handle(CHANNELS.doctor, async () => {
     const cwd = current?.dir ?? app.getPath("home");
     const path = childEnv.PATH ?? "";
-    const git = which("git", path);
     return runDoctor({
       workspace: current?.dir ?? null,
       workspaceProblem,
       python: current?.python ?? (await choosePython({ repoRoot: cwd, path, probe: probe(cwd), version: null })),
       uvPath: which("uv", path),
-      gitPath: git !== null && (await isXcodeStub(git, process.platform, probe(cwd))) ? null : git,
+      // The Code view's rule: absolute PATH entries, outside the workspace, never the macOS shim.
+      gitPath: await findGit({ env: childEnv, dir: current?.dir, probe: probe(cwd) }),
       exec: processRunner(childEnv),
     });
   });

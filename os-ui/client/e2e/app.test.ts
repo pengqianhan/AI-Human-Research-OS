@@ -32,6 +32,8 @@ import { fileURLToPath } from "node:url";
 import { _electron as electron } from "playwright-core";
 import type { ElectronApplication, Frame, Locator, Page } from "playwright-core";
 import { sizeWords } from "../../frontend/plugins/assets-view/site/logic.ts";
+import { developerGit, isExecutableFile, lookupProgram, realPath, shimFor, withoutProgramChoosers } from "../../frontend/server/process.ts";
+import { programsPastTheShim } from "../../frontend/server/testkit.ts";
 import { PLUGIN_CSP } from "../src/main/protocol.ts";
 import { choosePython } from "../src/main/python.ts";
 import { HIDDEN_RUNS, hiddenPdf, HOSTILE_TITLE, HOSTILE_URI, hostilePdf, IMAGE_PAGE, imagePdf, manyPagesPdf, nestedFormsPdf, noPagesPdf, notAPdf, oddSizesPdf, passwordPdf, REMAP, transparencyGroupsPdf } from "./pdfFixtures.ts";
@@ -85,10 +87,37 @@ function copyWorkspace(): string {
 function findPython(): string {
   for (const candidate of [process.env.PYTHON, "python3", "python"]) {
     if (!candidate) continue;
-    const probe = spawnSync(candidate, ["-c", "import sys; print(sys.executable)"], { encoding: "utf8" });
-    if (probe.status === 0) return probe.stdout.trim();
+    // On macOS each match on PATH past the /usr/bin shim, so the suite never runs the shim; elsewhere the name.
+    for (const program of programsPastTheShim(candidate)) {
+      const probe = spawnSync(program, ["-c", "import sys; print(sys.executable)"], { encoding: "utf8" });
+      if (probe.status === 0) return probe.stdout.trim();
+    }
   }
   throw new Error("the E2E suite needs Python 3 for the fake agent CLI");
+}
+
+/** The Git the suite's own commands run, once looked up. */
+let suiteGitPath: string | null = null;
+
+/**
+ * The client's own rule (findProgram, developerGit), so on macOS the suite never runs the /usr/bin git shim: where
+ * the shim is the git found, the developer folder's Git that xcode-select names. "git" by name where there is no
+ * git at all, as before, so the suite's own "needs Git" errors stay what they were.
+ */
+function suiteGit(): string {
+  if (suiteGitPath === null) {
+    const found = lookupProgram("git", process.env);
+    if (!found.shim) {
+      suiteGitPath = found.file ?? "git";
+    } else {
+      const select = spawnSync("/usr/bin/xcode-select", ["-p"], { env: withoutProgramChoosers(process.env), encoding: "utf8" });
+      const answer = { code: select.status ?? -1, output: `${select.stdout ?? ""}${select.stderr ?? ""}`, stdout: select.stdout ?? "" };
+      const developer = developerGit(answer, { platform: process.platform, exists: isExecutableFile, real: realPath, isShim: shimFor(process.platform) });
+      if (developer === null) throw new Error("the suite needs Git: /usr/bin/git is the macOS shim, and xcode-select names no developer folder with one");
+      suiteGitPath = developer;
+    }
+  }
+  return suiteGitPath;
 }
 
 /**
@@ -479,9 +508,9 @@ async function wikiFixtures(workspace: string): Promise<void> {
   const python = await choosePython({
     repoRoot: workspace,
     path: process.env.PATH ?? "",
-    probe: async ([bin, ...args]) => {
-      const run = spawnSync(bin!, args, { encoding: "utf8" });
-      return { code: run.status ?? -1, output: `${run.stdout ?? ""}${run.stderr ?? ""}` };
+    probe: async ([bin, ...args], options) => {
+      const run = spawnSync(bin!, args, { env: options?.env ? options.env(process.env) : process.env, encoding: "utf8" });
+      return { code: run.status ?? -1, output: `${run.stdout ?? ""}${run.stderr ?? ""}`, stdout: run.stdout ?? "" };
     },
   });
   if (python.prefix === null) throw new Error(`the Paper Wiki fixture needs the Python the app runs the wiki's scripts with: ${python.detail}`);
@@ -519,14 +548,14 @@ function git(cwd: string, args: string[]): string {
     GIT_AUTHOR_DATE: "2026-11-20T12:00:00Z",
     GIT_COMMITTER_DATE: "2026-11-20T12:00:00Z",
   });
-  const run = spawnSync("git", ["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...args], { cwd, env, encoding: "utf8" });
+  const run = spawnSync(suiteGit(), ["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...args], { cwd, env, encoding: "utf8" });
   if (run.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${run.stderr}`);
   return run.stdout;
 }
 
 /** The suite needs the Git the Code view's handler accepts; without it, it fails rather than pass with nothing checked. */
 function requireGit(): void {
-  const probe = spawnSync("git", ["--version"], { encoding: "utf8" });
+  const probe = spawnSync(suiteGit(), ["--version"], { encoding: "utf8" });
   const m = /^git version (\d+)\.(\d+)/.exec(probe.stdout ?? "");
   if (m === null || Number(m[1]) < 2 || (Number(m[1]) === 2 && Number(m[2]) < 45)) {
     throw new Error(`the Code view's end-to-end checks need Git 2.45 or later on PATH (the handler's floor); found: ${probe.stdout?.trim() || probe.error?.message || "no git"}`);
@@ -679,6 +708,8 @@ describe("desktop client on a Research OS folder", () => {
     await page.getByTestId("workspace").filter({ hasText: workspace }).waitFor();
     await page.locator('[data-check="workspace"][data-state="ok"]').waitFor();
     await page.locator('[data-check="python"][data-state="ok"]').waitFor({ timeout: 150_000 });
+    // Git, found by the Code view's rule (on macOS never the /usr/bin shim): ok, and its path is the one shown.
+    await page.locator('[data-check="git"][data-state="ok"]').waitFor({ timeout: 150_000 });
   });
 
   test("Help → System and Prerequisites opens Settings", async () => {
@@ -789,7 +820,7 @@ describe("desktop client on a Research OS folder", () => {
       for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^git_/i.test(k)) env[k] = v;
       Object.assign(env, { HOME: gitHome!, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: join(gitHome!, "empty.gitconfig") });
       const commit = spawnSync(
-        "git",
+        suiteGit(),
         ["-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", "commit", "-q", "-m", "e2e: the project as made"],
         { cwd: dir, env, encoding: "utf8" },
       );
