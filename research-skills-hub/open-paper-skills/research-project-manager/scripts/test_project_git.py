@@ -1409,6 +1409,31 @@ class PrivatePlaceTest(unittest.TestCase):
             place.close()
         self.assertEqual(self.prefixed(self.parent), [])
 
+    def test_the_dry_run_answer_follows_the_same_rule(self):
+        # private_base, which the dry run and the plan use: make_private's rule, plus writable from here, and
+        # nothing written. By descriptors, then by path (where there are none).
+        device = os.stat(self.ws).st_dev
+        inner = self.ws / "tmp"
+        inner.mkdir()
+        other = folder()
+        for form in ("descriptors", "paths"):
+            with self.subTest(form), mock.patch.object(project_git, "FD_SAFE", form == "descriptors"):
+                self.assertEqual(project_git.private_base(device, self.ws), self.parent)
+                self.assertIsNone(project_git.private_base(-1, self.ws), "another file system")
+                with mock.patch.dict(os.environ, {"TMPDIR": str(inner), "TEMP": str(inner), "TMP": str(inner)}):
+                    self.assertEqual(project_git.private_base(device, self.ws), self.parent)
+                if form == "descriptors":
+                    with mock.patch.object(project_git, "_beside", lambda root_fd: os.open(other, project_git.O_DIR)):
+                        self.assertIsNone(project_git.private_base(device, self.ws), "`..` is not the path's folder")
+                os.chmod(self.parent, 0o555)
+                try:
+                    if os.access(self.parent, os.W_OK):
+                        self.skipTest("this account writes a folder made read-only (root?)")
+                    self.assertIsNone(project_git.private_base(device, self.ws), "not writable from here")
+                finally:
+                    os.chmod(self.parent, 0o755)
+        self.assertEqual(self.prefixed(self.parent) + os.listdir(inner) + os.listdir(other), [])
+
     def test_a_rename_across_mounts_is_the_no_private_folder_outcome(self):
         cls = project_git._Pinned
 
