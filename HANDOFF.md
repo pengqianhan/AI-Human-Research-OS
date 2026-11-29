@@ -396,8 +396,9 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       rules for which Git, the environment, and the runner (pull request
       #71, reviewed the same way). Still open, waiting for the Human Owner's
       word: the desktop client runs the macOS shim for the Code view's Git
-      and the Settings check
-      ([`codeView.ts`](os-ui/client/src/main/codeView.ts)), and, when uv is
+      ([`codeView.ts`](os-ui/client/src/main/codeView.ts)), for the Settings
+      check's `git --version` ([`index.ts`](os-ui/client/src/main/index.ts),
+      [`doctor.ts`](os-ui/client/src/main/doctor.ts)), and, when uv is
       not on `PATH`, for Python
       ([`python.ts`](os-ui/client/src/main/python.ts)): `/usr/bin/python3`
       is the same shim, and that program runs the generator, the harness,
