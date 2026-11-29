@@ -597,17 +597,36 @@ Known limits of the channel, not yet handled:
   Without uv, the first system Python that runs and reports ≥ 3.11 (Windows:
   `py -3`, then `python`, skipping Microsoft Store aliases; macOS: never
   `/usr/bin/python3`, the shim below, and nothing in its place, since the
-  developer folder's `python3` is 3.9). uv is not held to that rule (observed
-  with uv 0.12.13): when its search for the pinned interpreter reaches
-  `/usr/bin` before a match, uv runs `/usr/bin/python3`. With uv's default
-  settings that does not happen when the pin is one uv installed or a
-  matching Python comes earlier on PATH; it does with a `python-preference`
-  of `system` or `only-system` (in a `uv.toml`, the working folder's
-  included, or `UV_PYTHON_PREFERENCE`) or `UV_NO_MANAGED_PYTHON`. The pin is
-  the `.python-version` text as written, so one naming `/usr/bin/python3`
-  makes uv run it, as does `UV_PYTHON` naming it when there is no pin; and uv
-  runs a `.venv` Python in its working folder, or the one `VIRTUAL_ENV` or
-  `CONDA_PREFIX` names, to query it.
+  developer folder's `python3` is 3.9).
+- **uv kept to the Pythons it installed (macOS).** uv itself runs
+  `/usr/bin/python3` when its search for the interpreter reaches `/usr/bin`
+  before a match: with no uv-installed match and no matching Python earlier on
+  PATH, or with a `python-preference` of `system` or `only-system` (in a
+  `uv.toml`, the working folder's included, or `UV_PYTHON_PREFERENCE`) or
+  `UV_NO_MANAGED_PYTHON`. So on macOS the prefix, pinned or not, carries
+  `--managed-python`, or `--python-preference only-managed` where the name
+  `UV_PYTHON_PREFERENCE` is in the children's environment (any value, even
+  empty), since uv refuses `--managed-python` beside that variable and
+  `--python-preference` beside `UV_MANAGED_PYTHON` or `UV_NO_MANAGED_PYTHON`
+  set to a true value (`managedPythonSwitch`, read from `childEnv`, the
+  environment every uv child gets). Where the user's own variables already
+  make uv refuse its arguments, it refuses them with either spelling. No
+  `UV_*` variable is removed (the harness and the agents it starts inherit
+  that environment), and there is no fallback to a system Python: with no
+  uv-installed match, uv downloads one where downloads are allowed (not run
+  here), and otherwise fails with its own text, which Settings shows. All of this is observed with uv
+  0.12.13, not closed by construction: it rests on another program's options.
+  In that version `--python-preference` is hidden from `uv help run`; which uv
+  first accepts either spelling is not stated here (the changelog reading
+  behind it was not byte-verified); an older uv rejects an unknown option with
+  its own text ("unexpected argument"). Linux and Windows run the prefix as
+  before. Still reaching `/usr/bin/python3`, stated, not fixed: the pin is the
+  `.python-version` text as written, so one naming `/usr/bin/python3` makes uv
+  run it, as does `UV_PYTHON` naming it (the user's own environment) when there
+  is no pin; and uv runs a `.venv` Python in its working folder (the workspace
+  root), or the one `VIRTUAL_ENV` or `CONDA_PREFIX` names, to query it. Still
+  open: no run with a real download, and the first launch on a Mac without a
+  uv-installed match for the pin has no evidence.
 - **The macOS shim.** On macOS 78 files in `/usr/bin` (`git`, `python3`,
   `make`, `clang`, …) are one file, a shim that runs the program an xcrun
   cache names: a file in the per-user temporary folder, which a project agent

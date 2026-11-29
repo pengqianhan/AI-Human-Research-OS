@@ -26,15 +26,19 @@ Run from the repository root with any Python 3.9+. There are no dependencies.
 
 On macOS, `/usr/bin/python3` is a shim, the same file as `/usr/bin/git`, that
 runs whatever program its xcrun cache in the temporary folder names, and a
-project agent can write that folder. There, run the harness through uv, as
-`project-dispatch` does: `uv run --no-project --python 3.12 -- python
-os-harness/harness.py check`, and so on. uv is not shim-free either (observed
-with uv 0.12.13): when its search for a Python 3.12 reaches `/usr/bin` before a
-match, uv runs `/usr/bin/python3`. With uv's default settings that does not
-happen when 3.12 is one uv installed (`uv python install 3.12`) or a matching
-Python comes earlier on `PATH`; it does with a `python-preference` of `system`
-or `only-system` (in a `uv.toml`, the working folder's included, or
-`UV_PYTHON_PREFERENCE`) or `UV_NO_MANAGED_PYTHON`.
+project agent can write that folder. There, run the harness through uv, kept
+to the Pythons it installed: `uv run --no-project --managed-python --python
+3.12 -- python os-harness/harness.py check`, and so on (with
+`UV_PYTHON_PREFERENCE` set, which uv refuses beside `--managed-python`, use
+`--python-preference only-managed` in its place). Plain `uv run` is not
+shim-free (observed with uv 0.12.13): when its search for a Python 3.12 reaches
+`/usr/bin` before a match, uv runs `/usr/bin/python3`. With uv's default
+settings that does not happen when 3.12 is one uv installed (`uv python install
+3.12`) or a matching Python comes earlier on `PATH`; it does with a
+`python-preference` of `system` or `only-system` (in a `uv.toml`, the working
+folder's included, or `UV_PYTHON_PREFERENCE`) or `UV_NO_MANAGED_PYTHON`. The
+switch does not cover a `--python` or `UV_PYTHON` naming a path, nor a `.venv`
+in the working folder. `project-dispatch` documents the plain form.
 
 ```bash
 python os-harness/harness.py check
