@@ -13,6 +13,18 @@ tests/test_git_state.py pin each, a hostile fixture's with a positive control.
 
 What a hostile .git can still do here is stated in README.md ("Repository
 state"): make the read fail or time out, and shape what it lists.
+
+The twin of research-skills-hub/open-paper-skills/research-project-manager/
+scripts/project_git.py for which Git, the environment, and the runner; a
+change to either is made to both. Conceded, in the skill's words:
+- PATH itself is trusted: the shim is known by its path and real path, so a
+  PATH entry that spells /usr/bin in another case on a case-folding volume,
+  or holds a copy of the shim, is not recognised as it (whoever sets PATH can
+  name any program as git).
+- The group kill after the leader has been reaped can, if the group is empty
+  by then and its id reused within the grace, signal an unrelated group of
+  the same user; a wait that does not reap (os.waitid with WNOWAIT) is not in
+  Python 3.12 on macOS.
 """
 
 from __future__ import annotations
