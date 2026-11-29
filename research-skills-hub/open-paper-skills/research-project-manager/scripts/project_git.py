@@ -21,34 +21,64 @@ concession, which holds for both.
 
 The security review of os-build/step3-split-and-git.md §5.6, one line per item.
 Every claim was made by removing that guard alone on a scratch copy of this
-skill and running both test files (round 2 of the review); a test named is
-one that failed then. "Pinned by the argv test only" means only a test that
+skill and running both test files (rounds 2 and 3 of the review); a test named
+is one that failed then. "Pinned by the argv test only" means only a test that
 compares the command line or the environment to a list failed. "Second
 layer" means no test failed; the reason it stays is given. "Outcome check"
 names a test that shows nothing hostile happened without exercising a guard.
  1. Which repository. Git never runs on a path inside the workspace: it runs in
-    a private folder (see "The init" below), and the .git is moved into the
-    project folder, pinned by a no-follow descriptor chain
-    (InitTest.test_a_linked_folder_is_refused) and checked to be the folder the
-    caller checked (PinnedInitTest.test_the_folder_checked_is_the_folder_inited).
-    A .git in any case is refused just before the rename (RaceTest.test_a_git_
-    link_file_or_folder_placed_during_the_init); the check before the init is a
-    second layer (the later one refuses the same; this one spares a Git run).
-    The .git placed must be the one made (test_a_git_that_is_not_the_one_moved_
-    in_is_left_alone), the name must still be the pinned folder (RaceTest.test_
-    the_project_folder_swapped_for_a_link), and cleanup removes only the .git it
-    moved in (test_cleanup_removes_only_the_git_it_moved_in), also on an
-    interrupt from the moment of the rename on (test_an_interrupt_after_the_
-    move_takes_the_git_back_out, test_an_interrupt_right_after_the_rename_
-    takes_the_git_back_out). The
-    private folder lies outside the workspace (test_no_private_folder_on_the_
-    projects_file_system). --git-dir: every init test. --work-tree: pinned by
-    the argv test only (with --git-dir given and GIT_WORK_TREE dropped, Git
-    takes its working folder, the same folder; test_a_work_tree_elsewhere_... also
-    fails, but only because its own patch edits that argument). The check after
-    the init (no core.worktree, no user, no absolute path, bare = false, Git's
-    shape): FakeGitTest.test_the_check_after_the_init_refuses_each_thing_alone,
-    each rule alone. Windows has no directory descriptors, so there the same
+    a private folder, and the .git is moved into the project folder.
+    The project folder is pinned by a no-follow descriptor chain
+    (InitTest.test_a_linked_folder_is_refused) and must be the folder the caller
+    checked (PinnedInitTest.test_the_folder_checked_is_the_folder_inited; adopt
+    passes it: test_a_folder_replaced_after_adopts_checks_is_not_inited). A .git
+    in any case, listed once (test_a_listing_that_changes_between_reads_is_read_
+    once), is refused just before the rename (RaceTest.test_a_git_link_file_or_
+    folder_placed_during_the_init); the same check before the init is a second
+    layer (the later one refuses the same; this one spares a Git run).
+    The private folder goes beside the workspace first (PrivatePlaceTest.test_
+    beside_the_workspace_first), in the system temporary folder second
+    (test_the_temp_folder_only_when_beside_cannot_hold_it), which is never taken
+    from the environment (test_the_system_temporary_folder_reads_no_environment);
+    it must be outside the workspace by identity, however the workspace is
+    spelled (test_a_temp_folder_inside_the_workspace_is_refused_however_spelled),
+    and on the project's file system (test_no_private_folder_on_the_projects_
+    file_system); `w` is opened relative to it, following no link
+    (test_w_swapped_after_git_is_refused); a rename refused with EXDEV is the
+    no-private-folder outcome (test_a_rename_across_mounts_is_the_no_private_
+    folder_outcome). Second layers there: the check that the path Git is given
+    names the folder held (the workspace's path is resolved, so its parent is
+    the folder `..` reaches unless one above it was replaced since), and the
+    identity check before the private folder is removed (it keeps cleanup from
+    deleting a folder put in its place).
+    The .git counts as this call's from before the rename (test_an_interrupt_
+    as_the_rename_completes_takes_the_git_back_out); the .git placed must be the
+    one made (test_a_git_that_is_not_the_one_moved_in_is_left_alone), the name
+    must still be the pinned folder (RaceTest.test_the_project_folder_swapped_
+    for_a_link), and cleanup removes only the .git it moved in (test_cleanup_
+    removes_only_the_git_it_moved_in), also on an interrupt (test_an_interrupt_
+    after_the_move_takes_the_git_back_out, test_an_interrupt_right_after_the_
+    rename_takes_the_git_back_out).
+    The clean-init check where the .git lands decides (test_what_lands_is_
+    checked_again_where_it_landed); the same check in the private folder is a
+    second layer, an early exit. Its rules, each alone (CleanInitTest.test_
+    anything_else_is_refused; RaceTest.test_a_config_or_a_repository_planted_
+    after_git_is_refused): entries by name and by kind, none missing; HEAD
+    exactly the ref to main; files of one name and bounded; config of one
+    [core] section, Git's line shape, allowed keys and values, no key twice,
+    and the required keys. Second layers there: the final-newline and ASCII
+    rules (a value cut short, or a byte outside ASCII, fails the value rule
+    anyway), the fstat check of each file read (it catches a file swapped in
+    between the look and the read, a race no test stages), and the check that
+    what lands is the .git moved in (the identity check right after the rename
+    refuses it first). --object-format=sha1 and --ref-format=files: pinned by
+    the argv test only. --git-dir: every init test. --work-tree: pinned by the
+    argv test only (with --git-dir given and GIT_WORK_TREE dropped, Git takes
+    its working folder, the same folder; test_a_work_tree_elsewhere_... also
+    fails, but only because its own patch edits that argument). The path form's
+    real-path rule (test_the_path_form_refuses_a_linked_spelling) and
+    remove_folder's identity check (test_remove_folder_removes_only_the_folder_
+    it_was_told). Windows has no directory descriptors, so there the same
     steps run by path with the checks before and after: the swap is not closed
     on Windows, and nothing here has run on Windows.
  2. Which Git: absolute PATH entries (WhichGitTest.test_only_absolute_entries_
@@ -72,7 +102,7 @@ names a test that shows nothing hostile happened without exercising a guard.
     file, link, size, or .env is staged. Every HostileCliTest asserts no commit.
  5. Identity: init writes none, whatever the config names: an outcome check,
     HostileCliTest.test_outcome_no_identity_is_written. The check after the
-    init refuses a user section (FakeGitTest, as in 1).
+    init refuses any section but [core] (CleanInitTest, as in 1).
  6. Concurrency: by instruction only. SKILL.md tells the root agent to check
     the Write Lease (`H sessions --json`) before adopt; this file reads no
     harness session.
@@ -98,7 +128,8 @@ names a test that shows nothing hostile happened without exercising a guard.
     does not reap (os.waitid with WNOWAIT) is not in Python 3.12 on macOS.
     SMALL_CAP, STDERR_CAP, TOKEN_CAP:
     FakeGitTest.test_the_version_output_is_capped, test_stderr_is_capped,
-    test_entry_cap. --no-lazy-fetch, --no-replace-objects, --no-optional-locks,
+    test_entry_cap; an ls-files entry cut without its NUL is refused
+    (test_entry_cap). --no-lazy-fetch, --no-replace-objects, --no-optional-locks,
     --literal-pathspecs, -c protocol.allow=never, and init's --quiet: pinned by
     the argv test only (nothing init or ls-files --cached does fetches, reads a
     replaced object, writes an index, or reads a pattern; a project name cannot
