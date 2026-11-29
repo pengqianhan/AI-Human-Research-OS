@@ -104,7 +104,9 @@ names a test that shows nothing hostile happened without exercising a guard.
     floor (FakeGitTest.test_git_older_than_the_floor), the stub probe run with
     Git's environment (RunnerTest.test_the_stub_probe_runs_with_gits_
     environment) and within the lookup's deadline (RunnerTest.test_the_probe_
-    is_bounded_by_the_deadline). On macOS the shim /usr/bin/git, which runs what an xcrun cache
+    is_bounded_by_the_deadline); second layer, the probe's output cap (an
+    answer longer than SMALL_CAP is not one path, and the one-line rule, or the
+    resolve of a path that long, refuses it anyway). On macOS the shim /usr/bin/git, which runs what an xcrun cache
     in the temporary folder names, is never run: the Git run is the real path of
     <xcode-select -p>/usr/bin/git, taken only as developer_git says (WhichGitTest.
     test_the_shim_is_never_run_the_developer_folders_git_is; RunnerTest.test_a_

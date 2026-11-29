@@ -28,6 +28,9 @@ then, and "second layer" means none did, with the reason it stays:
   Command Line Tools (test_the_macos_stub_is_not_git). The probe runs with
   Git's environment (test_the_stub_probe_runs_with_gits_environment) and within
   what is left of the read's deadline (test_the_probe_is_bounded_by_the_deadline).
+  Second layer: the probe's output cap (an answer longer than SMALL_CAP is not
+  one path, and the one-line rule, or the resolve of a path that long, refuses
+  it anyway).
 - git_env drops DEVELOPER_DIR, SDKROOT, TOOLCHAINS, xcrun_* in any case,
   DYLD_*, and LD_* (test_variables_that_choose_the_program_are_dropped).
 - The runner: each Git in a process group of its own (RunnerTest.test_a_git_
