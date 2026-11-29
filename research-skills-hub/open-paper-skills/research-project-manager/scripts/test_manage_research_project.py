@@ -776,6 +776,29 @@ class InitOutcomeTests(FixtureCase):
         self.assertEqual(code, 0, err)
         self.assertIn(f"{project_git.REASONS['no-private-folder']}. {mrp.LINE_STAYS}Run", out)
 
+    @unittest.skipIf(os.name == "nt", "the folder is made unwritable with POSIX modes")
+    def test_the_note_says_what_the_user_can_fix(self) -> None:
+        # The workspace's parent made read-only, as a sandboxed root agent sees it: the plan and the note say
+        # that folder is the cause and where to run adopt from, as fixed texts with no path in them.
+        git_found = self.git_found()                    # its fake is written before the folder is made read-only
+        os.chmod(self.tmp, 0o555)
+        self.addCleanup(os.chmod, self.tmp, 0o755)
+        if os.access(self.tmp, os.W_OK):
+            self.skipTest("this account writes a folder made read-only (root?)")
+        why = "the folder that holds the workspace is not writable from here, or is on another file system"
+        with git_found:
+            code, out, err = run(self.root, "new", "Demo", "--dry-run")
+            self.assertEqual(code, 0, err)
+            self.assertIn(f"  - no git init: {why}\n", out)
+            code, out, err = run(self.root, "new", "Demo")
+        self.assertEqual(code, 0, err)
+        self.assertEqual([line for line in out.splitlines() if line.startswith("note:")],
+                         [f"note: projects-folder/Demo/ has no Git repository of its own: {why}. "
+                          'Run "adopt Demo" from a shell that can write that folder.'])
+        self.assertNotIn(str(self.tmp), out + err)
+        self.assertEqual(self.gitignore.read_bytes(), b"*.log\n")
+        self.assertFalse(os.path.lexists(self.root / "projects-folder" / "Demo" / ".git"))
+
 
 class ValidateTests(FixtureCase):
     def setUp(self) -> None:

@@ -216,7 +216,7 @@ REASONS = {
     "git-exists": "the folder already has a .git",
     "git-file-or-link": ".git is a file or a link, which points at a repository elsewhere",
     "refused": ".git holds a commondir file, which names another repository's config",
-    "no-private-folder": "no folder outside the workspace on the project's file system could be made for the init",
+    "no-private-folder": "the folder that holds the workspace is not writable from here, or is on another file system",
     "moved": "the project folder was moved or replaced while Git ran",
     "moved-git-left": "the project folder was moved while Git ran, and the .git this run moved into it could not be removed",
     "not-moved-in": "the new .git could not be moved into the project folder (a .git appeared there, or the folder refused it)",

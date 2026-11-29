@@ -77,7 +77,7 @@ FLOOR = f"{project_git.MIN_GIT[0]}.{project_git.MIN_GIT[1]}"
 NO_REPOSITORY = ("note: {rel} has no Git repository of its own: {why}. "
                  'Run "adopt {name}" with Git ' + FLOOR + " or later on PATH to give it one.")
 NO_REPOSITORY_HERE = ("note: {rel} has no Git repository of its own: {why}. {undo}"
-                      'Run "adopt {name}" once such a folder can be made to give it one.')
+                      'Run "adopt {name}" from a shell that can write that folder.')
 INIT_FAILED = ("git init in {rel} failed: {why}. {undo}The project has no Git repository of its own; "
                'run "adopt {name}" to try again.')
 INIT_FAILED_GIT_LEFT = ("git init in {rel} failed: {why}. {undo}A .git is still in the project folder, or where "
