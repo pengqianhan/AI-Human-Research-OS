@@ -768,17 +768,18 @@ def read_gitignore(root: Path) -> bytes:
 
 
 def has_ignore_line(data: bytes, entry: str) -> bool:
-    """Whether `entry` is a line that no later line negates (`!` and that exact path, with or without its
-    final slash): in .gitignore the last match wins. Other negating patterns (a wider `!` glob, a negation
-    in a nested .gitignore) go undetected, and no Git command is run to find them."""
+    """Whether `entry` is a line and no line after its last occurrence starts with `!`. In .gitignore the
+    last match wins, so any negation after the line might re-include the project, however it is spelled
+    (without the leading slash, with trailing spaces, a wider glob): the line then counts as absent and is
+    appended again, which makes it last, so a second run changes nothing. Conceded: a .gitignore in a
+    folder below the root can still re-include the project, and no Git command is run to find that."""
     target = entry.encode("utf-8")
-    negations = (b"!" + target, b"!" + target.rstrip(b"/"))
     present = False
     for line in data.split(b"\n"):
         line = line.rstrip(b"\r")
         if line == target:
             present = True
-        elif line in negations:
+        elif line.startswith(b"!"):
             present = False
     return present
 

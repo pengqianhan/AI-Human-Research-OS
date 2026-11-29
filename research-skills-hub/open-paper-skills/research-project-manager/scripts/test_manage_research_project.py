@@ -1018,17 +1018,28 @@ class GitignoreTests(FixtureCase):
             self.assertEqual(data is None, bounded)
 
     def test_a_negated_line_is_not_the_line(self) -> None:
-        # R6: .gitignore's last match wins, so a later "!" of the same path undoes the line.
+        # R6: .gitignore's last match wins, so any "!" line after the line may undo it, however it is spelled:
+        # the line is appended again, and a second run then changes nothing.
         line = "/projects-folder/Rho/"
-        for negation in (b"!/projects-folder/Rho/", b"!/projects-folder/Rho"):
-            with self.subTest(negation=negation):
+        negations = {
+            "the exact path": b"!/projects-folder/Rho/",
+            "without the final slash": b"!/projects-folder/Rho",
+            "without the leading slash": b"!projects-folder/Rho/",
+            "with trailing spaces": b"!/projects-folder/Rho/  ",
+            "a wider glob": b"!/projects-folder/R*o/",
+        }
+        for name, negation in negations.items():
+            with self.subTest(name):
                 start = b"/projects-folder/Rho/\n" + negation + b"\n"
                 self.gitignore().write_bytes(start)
                 self.assertFalse(mrp.has_ignore_line(start, line))
                 self.assertIsNotNone(mrp.add_ignore_line(self.root, line))   # appended again, after the negation
                 self.assertEqual(self.gitignore().read_bytes(), start + b"/projects-folder/Rho/\n")
                 self.assertTrue(mrp.has_ignore_line(self.gitignore().read_bytes(), line))
+                self.assertIsNone(mrp.add_ignore_line(self.root, line))      # a second run changes nothing
+                self.assertEqual(self.gitignore().read_bytes(), start + b"/projects-folder/Rho/\n")
         self.assertTrue(mrp.has_ignore_line(b"!/projects-folder/Rho/\n/projects-folder/Rho/\n", line))
+        self.assertTrue(mrp.has_ignore_line(b"/projects-folder/Rho/\n \\!x\n#!y\n", line))  # not lines starting with !
 
     def test_take_back_leaves_a_file_replaced_by_an_identical_one(self) -> None:
         # The same bytes in another file under the name: not this run's file, so left as it is.
