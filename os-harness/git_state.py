@@ -248,8 +248,9 @@ def find_git(
     probe: Probe = xcode_select,
     timeout: float = DEADLINE,
 ) -> Optional[str]:
-    """The git to run: the lookup of the desktop client (codeView.ts findGit, process.ts findProgram), but
-    on macOS never its /usr/bin/git, which the client still runs.
+    """The git to run: the lookup of the desktop client (codeView.ts findGit, process.ts lookupProgram and
+    developerGit), which on macOS never runs the shim either (the client knows it by device and inode,
+    this lookup by its path and real path).
 
     Only absolute PATH entries, so neither the working folder nor a relative
     entry can supply one; on Windows only git.com or git.exe, never a .bat or
