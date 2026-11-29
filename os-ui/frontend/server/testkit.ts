@@ -19,17 +19,27 @@ export function programsPastTheShim(name: string, env: NodeJS.ProcessEnv = proce
 }
 
 /**
+ * A name no program has: on macOS, where the rule finds no Git, the tests run this, so each that needs Git fails
+ * (the minimum-version test first: "the git these tests run is at least the minimum") and none runs `git` by
+ * name, which with PATH unset is /usr/bin/git, the shim.
+ */
+export const NO_GIT_ON_MACOS = "git-not-found-the-macos-shim-is-never-run";
+
+/**
  * The Git the tests run, by the desktop client's rule (findGit): the first in an absolute PATH entry, and on
  * macOS, where that is the /usr/bin/git shim, the developer folder's Git that xcode-select names, so no test
- * runs the shim. "git" by name where there is none, so a test that needs Git fails as it did.
+ * runs the shim. Where there is none: on macOS NO_GIT_ON_MACOS; elsewhere "git" by name, so a test that needs
+ * Git fails as it did.
  */
-export const TEST_GIT: string = (() => {
-  const found = lookupProgram("git", process.env);
-  if (!found.shim) return found.file ?? "git";
-  const select = spawnSync("/usr/bin/xcode-select", ["-p"], { env: withoutProgramChoosers(process.env), encoding: "utf8" });
+export function testGit(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
+  const found = lookupProgram("git", env, platform);
+  if (!found.shim) return found.file ?? (platform === "darwin" ? NO_GIT_ON_MACOS : "git");
+  const select = spawnSync("/usr/bin/xcode-select", ["-p"], { env: withoutProgramChoosers(env), encoding: "utf8" });
   const answer = { code: select.status ?? -1, stdout: select.stdout ?? "" };
-  return developerGit(answer, { platform: process.platform, exists: isExecutableFile, real: realPath, isShim: shimFor(process.platform) }) ?? "git-not-found-the-macos-shim-is-never-run";
-})();
+  return developerGit(answer, { platform, exists: isExecutableFile, real: realPath, isShim: shimFor(platform) }) ?? NO_GIT_ON_MACOS;
+}
+
+export const TEST_GIT: string = testGit();
 
 export interface Call {
   command: string[];

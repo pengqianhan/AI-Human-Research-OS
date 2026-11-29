@@ -8,7 +8,7 @@ import { before, describe, test } from "node:test";
 import { codeGitHandler, gitEnv, guardArgs, MIN_GIT, openable, parseGitVersion, refusal } from "./codeGit.ts";
 import type { Commit, Diff, Log, Summary } from "./codeGit.ts";
 import { processRunner } from "./process.ts";
-import { context, fakeRunner, ok, request, tempTree, TEST_GIT } from "./testkit.ts";
+import { context, fakeRunner, NO_GIT_ON_MACOS, ok, request, tempTree, TEST_GIT, testGit } from "./testkit.ts";
 import type { ApiHandler, ApiResponse, RunOptions, Runner } from "./types.ts";
 
 /*
@@ -874,6 +874,16 @@ describe("git itself", () => {
   test("the git these tests run is at least the minimum (they fail rather than skip below it)", () => {
     const version = parseGitVersion(spawnSync(TEST_GIT, ["--version"], { encoding: "utf8" }).stdout);
     assert.ok(version !== null && (version[0] > 2 || (version[0] === 2 && version[1] >= MIN_GIT[1])), String(version));
+  });
+
+  test("with no Git by the rule, the tests' Git on macOS is a name no program has, never `git` by name", () => {
+    const empty = mkdtempSync(join(tmpdir(), "os-ui-no-git-"));
+    for (const env of [{ PATH: empty }, {}]) {
+      assert.equal(testGit(env, "darwin"), NO_GIT_ON_MACOS, JSON.stringify(env));
+      assert.equal(testGit(env, "linux"), "git", "elsewhere `git` by name, as before");
+    }
+    const run = spawnSync(NO_GIT_ON_MACOS, ["--version"], { env: {}, encoding: "utf8" });
+    assert.equal((run.error as NodeJS.ErrnoException | undefined)?.code, "ENOENT", "the name runs nothing, even with PATH unset");
   });
 
   test("openable", () => {

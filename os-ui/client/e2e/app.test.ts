@@ -99,21 +99,28 @@ function findPython(): string {
 /** The Git the suite's own commands run, once looked up. */
 let suiteGitPath: string | null = null;
 
+/** The suite's "needs Git" error (requireGit's), with what was found. */
+function needsGit(found: string): Error {
+  return new Error(`the Code view's end-to-end checks need Git 2.45 or later on PATH (the handler's floor); found: ${found}`);
+}
+
 /**
  * The client's own rule (findProgram, developerGit), so on macOS the suite never runs the /usr/bin git shim: where
- * the shim is the git found, the developer folder's Git that xcode-select names. "git" by name where there is no
- * git at all, as before, so the suite's own "needs Git" errors stay what they were.
+ * the shim is the git found, the developer folder's Git that xcode-select names. Where there is no git at all: on
+ * macOS the "needs Git" error (`git` by name would be /usr/bin/git, the shim, with PATH unset); elsewhere "git" by
+ * name, as before, so the suite's own "needs Git" errors stay what they were.
  */
 function suiteGit(): string {
   if (suiteGitPath === null) {
     const found = lookupProgram("git", process.env);
     if (!found.shim) {
+      if (found.file === null && process.platform === "darwin") throw needsGit("no git in an absolute PATH entry");
       suiteGitPath = found.file ?? "git";
     } else {
       const select = spawnSync("/usr/bin/xcode-select", ["-p"], { env: withoutProgramChoosers(process.env), encoding: "utf8" });
       const answer = { code: select.status ?? -1, output: `${select.stdout ?? ""}${select.stderr ?? ""}`, stdout: select.stdout ?? "" };
       const developer = developerGit(answer, { platform: process.platform, exists: isExecutableFile, real: realPath, isShim: shimFor(process.platform) });
-      if (developer === null) throw new Error("the suite needs Git: /usr/bin/git is the macOS shim, and xcode-select names no developer folder with one");
+      if (developer === null) throw needsGit("only /usr/bin/git, the macOS shim, and xcode-select names no developer folder with a Git");
       suiteGitPath = developer;
     }
   }
@@ -558,7 +565,7 @@ function requireGit(): void {
   const probe = spawnSync(suiteGit(), ["--version"], { encoding: "utf8" });
   const m = /^git version (\d+)\.(\d+)/.exec(probe.stdout ?? "");
   if (m === null || Number(m[1]) < 2 || (Number(m[1]) === 2 && Number(m[2]) < 45)) {
-    throw new Error(`the Code view's end-to-end checks need Git 2.45 or later on PATH (the handler's floor); found: ${probe.stdout?.trim() || probe.error?.message || "no git"}`);
+    throw needsGit(probe.stdout?.trim() || probe.error?.message || "no git");
   }
 }
 
