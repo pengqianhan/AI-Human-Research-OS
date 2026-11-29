@@ -16,7 +16,10 @@ state"): make the read fail or time out, and shape what it lists.
 
 The twin of research-skills-hub/open-paper-skills/research-project-manager/
 scripts/project_git.py for which Git, the environment, and the runner; a
-change to either is made to both. Each of those guards was removed alone on a
+change to either is made to both. The lookup alone (find_git, developer_git,
+chooses_the_program) is also reimplemented in os-ui/generator/generate.py and
+research-skills-hub/open-paper-skills/paper-search/scripts/paper_search.py,
+which the desktop client starts. Each of those guards was removed alone on a
 scratch copy and the harness's tests run; a test named is one that failed
 then, and "second layer" means none did, with the reason it stays:
 - On macOS the shim /usr/bin/git, by path and by real path, is never run: the

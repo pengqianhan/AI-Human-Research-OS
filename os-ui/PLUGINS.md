@@ -1614,7 +1614,10 @@ Status on 2026-11-25:
     never the `/usr/bin` shim, the same file as `/usr/bin/git` by device and inode,
     which runs the program an xcrun cache names: where it is what the lookup would
     find, the dev server finds nothing, and the desktop client runs the developer
-    folder's own Git in its place ([client/DESIGN.md](client/DESIGN.md) §5). Anything
+    folder's own Git in its place ([client/DESIGN.md](client/DESIGN.md) §5), as the
+    rule's twins do: the harness (`os-harness/git_state.py`), the generator
+    (`os-ui/generator/generate.py`), paper-search's `paper_search.py`, and
+    research-project-manager's `project_git.py`. Anything
     else is "git was not found". The probe accepts only output starting
     `git version `, so no other program passes the floor.
   - More guards than `--no-ext-diff` and `--no-textconv`: no `GIT_*` from the

@@ -217,7 +217,7 @@ ported to `status`, and named beside each line in `git_state.py`:
   Git started in a nested repository (`--ignore-submodules=all`).
 - Line-ending conversion off, long paths on for Git for Windows.
 
-**The twin.** [research-project-manager's project_git.py](../research-skills-hub/open-paper-skills/research-project-manager/scripts/project_git.py) reimplements these guards for a project's `git init` and one read of the workspace's index, since a skill cannot import the harness; a change to the guards here is made there too. Both find Git by the same rule, the macOS shim included, drop the same variables, and run Git with the same deadline rules.
+**The twin.** [research-project-manager's project_git.py](../research-skills-hub/open-paper-skills/research-project-manager/scripts/project_git.py) reimplements these guards for a project's `git init` and one read of the workspace's index, since a skill cannot import the harness; a change to the guards here is made there too. Both find Git by the same rule, the macOS shim included, drop the same variables, and run Git with the same deadline rules. The lookup alone (`find_git`, `developer_git`, and the dropped variables, not the read's other guards) is reimplemented in [the generator](../os-ui/generator/generate.py) and [paper-search's paper_search.py](../research-skills-hub/open-paper-skills/paper-search/scripts/paper_search.py), the scripts the desktop client starts that run Git; a change to the rule is made in each.
 
 **What a hostile `.git/config` can still do.** It cannot run a program or
 write through this read: every key that names one is overridden on the

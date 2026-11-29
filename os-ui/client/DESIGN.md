@@ -620,12 +620,22 @@ Known limits of the channel, not yet handled:
   taken only from one absolute line of `xcode-select`'s stdout, a regular
   executable outside the workspace that is not the shim; there is none on a
   Mac without the Command Line Tools, whose `/usr/bin/git` is a stub that opens
-  an install dialog. Git and the `xcode-select` probe get no `DEVELOPER_DIR`,
-  `SDKROOT`, `TOOLCHAINS`, `xcrun_*`, `DYLD_*`, or `LD_*`. The Python children
-  and the agent CLIs keep them, since a user's own `DYLD_*` or
-  `LD_LIBRARY_PATH` may be what their Python needs. Not held to the rule:
-  what runs beneath the client, such as uv (above), the agents, and the
-  programs a project's scripts start.
+  an install dialog. Git (the Code view's and the Settings check's
+  `git --version`, both with `gitEnv`) and the `xcode-select` probe get no
+  `DEVELOPER_DIR`, `SDKROOT`, `TOOLCHAINS`, `xcrun_*`, `DYLD_*`, or `LD_*`. The
+  Python children and the agent CLIs keep them, since a user's own `DYLD_*` or
+  `LD_LIBRARY_PATH` may be what their Python needs. The scripts the client
+  starts that run Git find it by the same rule, each reimplementing it: the
+  harness (`os-harness/git_state.py`), the generator
+  (`os-ui/generator/generate.py`), and paper-search's `paper_search.py`, with
+  research-project-manager's `project_git.py` the skill twin; they know the
+  shim by its path and real path rather than by device and inode. Not held
+  to the rule: what runs beneath the client otherwise, such as uv (above),
+  the agents, and the programs a project's scripts start; the login shell the
+  client starts once (`$SHELL -ilc`), which runs the user's own startup files,
+  whose programs are the user's configuration; and a copy of the shim under
+  the developer folder, which would be accepted, that folder being chosen by
+  root (`xcode-select`).
 - Children get `PYTHONIOENCODING=utf-8` and `windowsHide: true` (os-ui's fix
   for 0xC0000142 on Windows). os-harness finds the agent CLIs itself,
   including Windows `.cmd` shims and the `OS_HARNESS_CLAUDE` /
