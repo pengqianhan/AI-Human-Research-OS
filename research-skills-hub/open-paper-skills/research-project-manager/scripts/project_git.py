@@ -37,7 +37,9 @@ names a test that shows nothing hostile happened without exercising a guard.
     in_is_left_alone), the name must still be the pinned folder (RaceTest.test_
     the_project_folder_swapped_for_a_link), and cleanup removes only the .git it
     moved in (test_cleanup_removes_only_the_git_it_moved_in), also on an
-    interrupt (test_an_interrupt_after_the_move_takes_the_git_back_out). The
+    interrupt from the moment of the rename on (test_an_interrupt_after_the_
+    move_takes_the_git_back_out, test_an_interrupt_right_after_the_rename_
+    takes_the_git_back_out). The
     private folder lies outside the workspace (test_no_private_folder_on_the_
     projects_file_system). --git-dir: every init test. --work-tree: pinned by
     the argv test only (with --git-dir given and GIT_WORK_TREE dropped, Git
