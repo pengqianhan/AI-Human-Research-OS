@@ -74,6 +74,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -103,7 +104,13 @@ REASONS = {
     "git-exists": "the folder already has a .git",
     "git-file-or-link": ".git is a file or a link, which points at a repository elsewhere",
     "refused": ".git holds a commondir file, which names another repository's config",
+    "no-private-folder": "no folder outside the workspace on the project's file system could be made for the init",
+    "moved": "the project folder was moved or replaced while Git ran",
+    "moved-git-left": "the project folder was moved while Git ran, and the .git this run moved into it could not be removed",
+    "not-moved-in": "the new .git could not be moved into the project folder (a .git appeared there, or the folder refused it)",
+    "replaced": "the .git now in the project folder is not the one this run made",
 }
+LEAVES_GIT = frozenset({"moved-git-left", "replaced"})  # after these, a .git is still in the folder
 
 Log = Callable[[str], None]
 Probe = Callable[[List[str], float], int]
@@ -440,21 +447,187 @@ def project_folder_ok(folder: Path, projects: Path) -> bool:
     return entry_kind(folder) == "folder" and folder.parent == projects and Path(os.path.realpath(folder)) == folder
 
 
+def identity(info: os.stat_result) -> Tuple[int, int]:
+    return info.st_dev, info.st_ino
+
+
+def is_git_name(name: str) -> bool:
+    """`.git` in any case: what a case-insensitive file system, and Git on it, take for `.git`."""
+    return name.casefold() == ".git"
+
+
+def repository_shape(git_dir: Path) -> bool:
+    """What Git requires of a .git folder (is_git_directory): a regular HEAD file, and objects/ and refs/ folders, none a link."""
+    try:
+        return (entry_kind(git_dir) == "folder" and stat.S_ISREG(os.lstat(git_dir / "HEAD").st_mode)
+                and entry_kind(git_dir / "objects") == "folder" and entry_kind(git_dir / "refs") == "folder")
+    except OSError:
+        return False
+
+
 def _config_is_plain(git_dir: Path) -> bool:
-    """What init wrote holds no core.worktree, no user, and no absolute path."""
+    """What init wrote: bare = false, and no core.worktree, no user, and no absolute path."""
     try:
         text = (git_dir / "config").read_text(encoding="utf-8", errors="replace")
     except OSError:
         return False
+    bare_false = False
     for line in text.splitlines():
         stripped = line.strip().lower()
         if stripped.startswith("worktree") or stripped.startswith("[user"):
             return False
+        if re.fullmatch(r"bare\s*=\s*false", stripped):
+            bare_false = True
         _, sep, value = line.partition("=")
         value = value.strip().strip('"')
         if sep and (value.startswith("/") or value.startswith("\\") or re.match(r"^[A-Za-z]:[\\/]", value)):
             return False
-    return True
+    return bare_false
+
+
+# --- The init: Git never runs on a path inside the workspace -------------------
+#
+# On POSIX, the project folder is pinned by a chain of descriptors opened without
+# following a link (the workspace root, then projects-folder, then <Name>). Git
+# runs only in a private 0700 folder outside the workspace on the project's file
+# system; the finished .git is checked there and moved into the pinned folder by
+# one rename through its descriptor, which never follows a link at the
+# destination (a .git link or file there makes it fail). Cleanup goes through
+# the same descriptors and removes only the .git this call moved in. Windows has
+# no directory descriptors: there the same steps run by path, with the checks
+# before and after, so a swap during the init is not closed there, and nothing
+# here has run on Windows.
+
+O_DIR = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+FD_SAFE = (os.name != "nt" and hasattr(os, "O_DIRECTORY") and hasattr(os, "O_NOFOLLOW")
+           and os.rename in os.supports_dir_fd and os.stat in os.supports_dir_fd
+           and os.listdir in os.supports_fd and shutil.rmtree.avoids_symlink_attacks)
+PRIVATE_PREFIX = ".research-os-init-"  # the private folder's name starts so
+
+
+class _Pinned:
+    """The project folder held by descriptors, each opened relative to the last without following a link."""
+
+    def __init__(self, folder: Path, projects: Path):
+        self._fds: List[int] = []
+        try:
+            root = self._open(str(projects.parent), None)
+            self.parent = self._open(projects.name, root)
+            self.fd = self._open(folder.name, self.parent)
+        except OSError:
+            self.close()
+            raise
+        self.name = folder.name
+        self.ident = identity(os.fstat(self.fd))
+
+    def _open(self, name: str, dir_fd: Optional[int]) -> int:
+        fd = os.open(name, O_DIR, dir_fd=dir_fd)
+        self._fds.append(fd)
+        return fd
+
+    def names(self) -> List[str]:
+        return os.listdir(self.fd)
+
+    def git_ident(self) -> Optional[Tuple[int, int]]:
+        try:
+            info = os.stat(".git", dir_fd=self.fd, follow_symlinks=False)
+        except FileNotFoundError:
+            return None
+        return identity(info) if stat.S_ISDIR(info.st_mode) else (-1, -1)
+
+    def move_in(self, work: Path) -> None:
+        src = os.open(str(work), O_DIR)
+        try:
+            os.rename(".git", ".git", src_dir_fd=src, dst_dir_fd=self.fd)
+        finally:
+            os.close(src)
+
+    def remove_git(self) -> None:
+        shutil.rmtree(".git", dir_fd=self.fd)
+
+    def still_named(self) -> bool:
+        try:
+            return identity(os.stat(self.name, dir_fd=self.parent, follow_symlinks=False)) == self.ident
+        except OSError:
+            return False
+
+    def remove_self(self) -> None:
+        shutil.rmtree(self.name, dir_fd=self.parent)
+
+    def close(self) -> None:
+        while self._fds:
+            os.close(self._fds.pop())
+
+
+class _ByPath:
+    """The same steps by path, where there are no directory descriptors (Windows): not closed against a swap."""
+
+    def __init__(self, folder: Path, projects: Path):
+        if not project_folder_ok(folder, projects):
+            raise NotADirectoryError(str(folder))
+        self.folder, self.name = folder, folder.name
+        self.ident = identity(os.lstat(folder))
+
+    def names(self) -> List[str]:
+        return os.listdir(self.folder)
+
+    def git_ident(self) -> Optional[Tuple[int, int]]:
+        kind = entry_kind(self.folder / ".git")
+        return None if kind == "absent" else identity(os.lstat(self.folder / ".git")) if kind == "folder" else (-1, -1)
+
+    def move_in(self, work: Path) -> None:
+        os.rename(work / ".git", self.folder / ".git")
+
+    def remove_git(self) -> None:
+        shutil.rmtree(self.folder / ".git")
+
+    def still_named(self) -> bool:
+        try:
+            return project_folder_ok(self.folder, self.folder.parent) and identity(os.lstat(self.folder)) == self.ident
+        except OSError:
+            return False
+
+    def remove_self(self) -> None:
+        shutil.rmtree(self.folder)
+
+    def close(self) -> None:
+        pass
+
+
+def pin(folder: Path, projects: Path):
+    """The project folder, pinned (or by path where there are no directory descriptors); OSError when it is not one."""
+    if folder.parent != projects:
+        raise NotADirectoryError(str(folder))
+    return _Pinned(folder, projects) if FD_SAFE else _ByPath(folder, projects)
+
+
+def private_base(device: int, workspace: Path) -> Optional[Path]:
+    """Where the private folder goes: the system temporary folder, else the workspace's parent,
+    whichever lies outside the workspace on the file system `device`; None when neither does."""
+    workspace = Path(os.path.realpath(workspace))
+    for base in (tempfile.gettempdir(), str(workspace.parent)):
+        try:
+            real = Path(os.path.realpath(base))
+            if real == workspace or real.is_relative_to(workspace) or not real.is_dir():
+                continue
+            if os.stat(real).st_dev == device:
+                return real
+        except OSError:
+            continue
+    return None
+
+
+def _take_out(place, ours: Tuple[int, int], log: Log) -> bool:
+    """Remove the .git this call moved in, through the pinned folder, only while it is still the same folder."""
+    try:
+        if place.git_ident() != ours:
+            log("cleanup: the .git in the project folder is not the one this call moved in; left as it is")
+            return False
+        place.remove_git()
+        return place.git_ident() is None
+    except OSError as exc:
+        log(f"cleanup: could not remove the .git this call moved in: {exc}")
+        return False
 
 
 def init_project(
@@ -464,44 +637,82 @@ def init_project(
     env: Optional[Mapping[str, str]] = None,
     deadline: float = DEADLINE,
     log: Log = _quiet,
+    expect: Optional[Tuple[int, int]] = None,
 ) -> str:
-    """`git init` in `folder` with no commit: "" when done, else a reason, with no .git left behind.
+    """`git init` for `folder`, with no commit: "" when done, else one of REASONS.
 
-    `projects` is the workspace's real projects-folder/. Runs only when the
-    folder has no .git at all; never re-initialises.
+    `projects` is the workspace's real projects-folder/; `expect` is the
+    folder's (device, inode) when the caller checked it. Runs only when the
+    folder has no `.git` in any case; never re-initialises. After a reason in
+    LEAVES_GIT a .git is still in the folder; after any other, none this call made.
     """
-    git_dir = folder / ".git"
-    if not project_folder_ok(folder, projects):
-        return "not-project-folder"
-    kind = entry_kind(git_dir)
-    if kind == "other":
-        return "git-file-or-link"
-    if kind == "folder":
-        return "git-exists"
-    until = time.monotonic() + deadline
     try:
-        _run(init_command(git, folder), folder, git_env(env), until, _Small(), "init", log)
-        # HEAD is not read: with the reftable ref format it holds refs/heads/.invalid.
-        if entry_kind(git_dir) != "folder" or not _config_is_plain(git_dir):
-            log("git init: the new repository is not the one asked for (a link, or its config)")
-            raise _Stop("failed")
+        place = pin(folder, projects)
+    except OSError:
+        return "not-project-folder"
+    try:
+        return _init_pinned(place, git, projects.parent, env, time.monotonic() + deadline, log, expect)
+    finally:
+        place.close()
+
+
+def _git_entry(place) -> str:
+    """"" when the folder holds no `.git` in any case, else the reason that refuses the init."""
+    if not any(is_git_name(n) for n in place.names()):
+        return ""
+    return "git-file-or-link" if place.git_ident() == (-1, -1) else "git-exists"
+
+
+def _init_pinned(place, git, workspace: Path, env, until: float, log: Log, expect) -> str:
+    if expect is not None and place.ident != expect:
+        return "moved"
+    if _git_entry(place):
+        return _git_entry(place)
+    base = private_base(place.ident[0], workspace)
+    if base is None:
+        return "no-private-folder"
+    try:
+        private = Path(tempfile.mkdtemp(prefix=PRIVATE_PREFIX, dir=base))  # mode 0700
+    except OSError as exc:
+        log(f"private folder: {exc}")
+        return "no-private-folder"
+    placed: Optional[Tuple[int, int]] = None  # the moved .git's identity, while this call may still take it out
+    try:
+        work = private / "w"
+        work.mkdir(mode=0o700)
+        _run(init_command(git, work), work, git_env(env), until, _Small(), "init", log)  # cwd and paths: private only
+        made = work / ".git"
+        if not repository_shape(made) or not _config_is_plain(made):
+            log("git init: the new repository is not the one asked for (its shape or its config)")
+            return "failed"
+        ours = identity(os.lstat(made))
+        if _git_entry(place):  # again, just before the rename
+            return _git_entry(place)
+        try:
+            place.move_in(work)  # one rename; a .git link or file at the destination makes it fail
+        except OSError as exc:
+            log(f"rename into the project folder: {exc}")
+            return "not-moved-in"
+        if place.git_ident() != ours:
+            return "replaced"  # nothing removed: it is not provably this call's
+        placed = ours
+        if not place.still_named():
+            gone = _take_out(place, placed, log)
+            placed = None
+            return "moved" if gone else "moved-git-left"
+        placed = None
         return ""
     except _Stop as stop:
-        _remove_new_git(git_dir, log)
         return stop.reason
-    except Exception as exc:
+    except BaseException as exc:
+        if placed is not None:
+            _take_out(place, placed, log)
+        if not isinstance(exc, Exception):
+            raise  # KeyboardInterrupt and the like: cleaned up, then propagated
         log(f"git init: {type(exc).__name__}: {exc}")
-        _remove_new_git(git_dir, log)
         return "failed"
-
-
-def _remove_new_git(git_dir: Path, log: Log) -> None:
-    """Take back a .git this call made (it did not exist before): a plain folder only, never through a link."""
-    if entry_kind(git_dir) == "folder":
-        try:
-            shutil.rmtree(git_dir)
-        except OSError as exc:
-            log(f"could not remove the partial {git_dir}: {exc}")
+    finally:
+        shutil.rmtree(private, ignore_errors=True)
 
 
 def tracked_count(
