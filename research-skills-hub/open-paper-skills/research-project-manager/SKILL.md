@@ -1,6 +1,6 @@
 ---
 name: research-project-manager
-description: Create, inspect, validate, update, sync, or archive Research Projects under `projects-folder/`. Use when asked to start a project from a template or promote an idea into a project, list the project portfolio or check that projects still match the template contract, change a project's stage, status, owner, priority, or next action, archive a project, rewrite the Active Projects table from project memory, or fix a `project contract` failure reported by `./verify.sh`.
+description: Create, adopt, inspect, validate, update, sync, or archive Research Projects under `projects-folder/`. Use when asked to start a project from a template or promote an idea into a project, register a project folder that already exists or give a project its own Git repository, list the project portfolio or check that projects still match the template contract, change a project's stage, status, owner, priority, or next action, archive a project, rewrite the Active Projects table from project memory, or fix a `project contract` failure reported by `./verify.sh`.
 ---
 
 # Research Project Manager
@@ -34,9 +34,11 @@ python $S status                    # every project, its Snapshot, unregistered/
 python $S status --json             # keys match os-ui state.json: portfolio, projects, unregistered_projects
 python $S validate                  # all projects; exit 1 on any error (what ./verify.sh runs)
 python $S validate my_project   # one project
+python $S validate --absent-ok      # a project absent from this checkout but ignored here is a warning
 python $S new my_project --from-idea ideas/my-idea.md \
     --owner human-led --stage probe --priority P1 --goal "One sentence on what the project proves."
 python $S new demo --dry-run        # print the plan, write nothing
+python $S adopt my_project --dry-run   # an existing project folder: row, bullet, ignore line, repository
 python $S set my_project --stage develop --next-action "run round 3"
 python $S sync                      # rewrite every row from its Snapshot
 python $S archive my_project --status "results in paper/main.pdf"
@@ -55,7 +57,8 @@ python $S archive my_project --status "results in paper/main.pdf"
    template name and today, adds the portfolio row, adds a bullet under
    `# Projects` in `projects-folder/index.md`, and sets `status: promoted` plus
    a `project:` back-link in the idea's frontmatter. Names match
-   `^[A-Za-z][A-Za-z0-9_-]*$`.
+   `^[A-Za-z][A-Za-z0-9_-]*$`. Then the project becomes its own Git
+   repository (see "The project's own repository").
 3. Fill by hand what needs research judgement: the "Setup after copying"
    section of the copied `index.md` lists it (remaining Snapshot fields,
    `paper_skeleton.md`, `paper/main.tex`, and project-specific rules in
@@ -64,6 +67,42 @@ python $S archive my_project --status "results in paper/main.pdf"
    an `index.md` still titled as the template (`index_title_is_template`), and
    an `AGENTS.md` without a dated template line (`template_sync_missing`) stay
    warnings until fixed.
+
+### The project's own repository
+
+`new` and `adopt` give a project its own Git repository: `git init` with
+branch `main` and no commit, run through the guarded runner in
+`scripts/project_git.py` (Git 2.45 or later from an absolute `PATH` entry;
+no global config, template, or hook). When the workspace root has a `.git`,
+the line `/projects-folder/<Name>/` is written to its `.gitignore` first
+(the file is created when missing), so the workspace never sees the
+project's files; a failed init takes the line back. The first commit is the
+Human Owner's, offered on Accept by `project-dispatch`.
+
+- Without a usable Git, `new` still creates and registers the project and
+  prints one `note:` line; `adopt <Name>` with Git gives it the repository.
+- Make projects in the main checkout. In a linked worktree the workspace
+  ignores the new project, and its folder lives only in that worktree, so
+  it goes when the worktree is removed.
+
+### Adopt an existing project folder
+
+`adopt <Name>` takes a folder under `projects-folder/` that holds
+`PROJECT_MEMORY.md` (copied in, or made before this command existed) and
+writes, in order: the ignore line, the repository (when the folder's `.git`
+is a folder already, it only registers and runs no Git command in it), the
+portfolio row as `sync` writes it, and the index bullet when missing. A
+second run changes nothing.
+
+1. Check the Write Lease first (`project-dispatch`'s `H sessions --json`): a
+   `running` session in the project holds it; wait for it to end.
+2. Run `adopt <Name> --dry-run`, then `adopt <Name>`.
+
+It refuses, writing nothing, a `.git` file or link in the project, and a
+workspace repository that still tracks files under the folder (they are
+untracked there first, a Human Owner decision) or whose index it cannot read
+(the workspace's `.git` is a file, as in a linked worktree, or no usable Git
+is found).
 
 ### Change project state
 
@@ -90,7 +129,7 @@ Each finding carries a code; the fix follows from it:
 | `unregistered`, `row_drift` | `sync` |
 | `snapshot_missing_label` | add the labelled bullet from the template's Snapshot, then `sync` |
 | `stage_vocabulary`, `owner_vocabulary` | `set --stage` or `set --owner` with a listed value |
-| `phantom_row` | delete the row by hand, or restore the directory it names |
+| `phantom_row` | delete the row by hand, or restore the directory it names; a project that is its own repository and absent from this checkout is `project_not_in_checkout` under `validate --absent-ok` when `.gitignore` has its line |
 | `stray_directory` | move the directory out, or give it a `PROJECT_MEMORY.md` |
 | `idea_*`, `promoted_idea_without_project` | fix the idea's frontmatter: `status: promoted`, `project:` pointing at the project |
 | `template_*` | edit the contract and the template together |
@@ -102,8 +141,8 @@ Warnings never fail `./verify.sh`.
 Agent directories (`.claude/`, `.agents/`) are created by
 `research-skill-installer` on the first project-level install; the Python
 environment by `uv-env` when code starts; evaluator-protection rules in
-`.claude/settings.json` are per-project decisions; commits happen at session
-end. Importing an external repository as a project is out of scope.
+`.claude/settings.json` are per-project decisions; the script never commits.
+Importing an external repository as a project is out of scope.
 
 ## Position in the OS
 
@@ -122,7 +161,8 @@ agent run `sync`.
 - `sync` never deletes a row: phantom rows are reported, and removing one is a
   deliberate manual edit.
 - `new` refuses an existing directory, a name outside the pattern, a file
-  without `type: Idea`, and an idea already promoted to another project.
+  without `type: Idea`, an idea already promoted to another project, and a
+  workspace `.gitignore` that is a link.
 - Run `./verify.sh` after any command that writes.
 
 ---
