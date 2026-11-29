@@ -8,12 +8,17 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import manage_research_project as mrp
+import project_git
 
 TEMPLATE_MEMORY = """# Project Memory
 
@@ -134,6 +139,48 @@ def run(root: Path, *argv: str) -> tuple[int, str, str]:
     return code, out.getvalue(), err.getvalue()
 
 
+USABLE_GIT, GIT_WHY = project_git.locate(Path(tempfile.gettempdir()).resolve())
+needs_git = unittest.skipUnless(
+    USABLE_GIT, f"needs a usable Git on PATH ({project_git.REASONS.get(GIT_WHY, GIT_WHY)})")
+posix = unittest.skipIf(os.name == "nt", "a planted shell-script git is not made here")
+
+
+FIXTURE_HOME = Path(tempfile.mkdtemp(prefix="rpm-fixture-home-")).resolve()
+(FIXTURE_HOME / "empty.gitconfig").write_text("", encoding="utf-8")
+
+
+def tearDownModule():
+    shutil.rmtree(FIXTURE_HOME, ignore_errors=True)
+
+
+def fixture_git(cwd: Path, *args: str) -> subprocess.CompletedProcess:
+    """Git for building a fixture: identity on the command line, a throwaway HOME, no user or system config."""
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+    env.update(HOME=str(FIXTURE_HOME), USERPROFILE=str(FIXTURE_HOME), XDG_CONFIG_HOME=str(FIXTURE_HOME / ".config"))
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(FIXTURE_HOME / "empty.gitconfig"))
+    command = [USABLE_GIT[0], "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+               "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false", *args]
+    done = subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True)
+    if done.returncode != 0:
+        raise AssertionError(f"fixture git {args} failed: {done.stderr}")
+    return done
+
+
+def snapshot(root: Path) -> dict[str, bytes]:
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*"))
+            if p.is_file() and not p.is_symlink() and ".git" not in p.relative_to(root).parts}
+
+
+def fake_git(base: Path, init_exit: int = 1) -> list[str]:
+    """A git that reports 2.50 and whose init fails; on any OS."""
+    script = base / "fake_git.py"
+    script.write_text(
+        "import sys\n"
+        "if '--version' in sys.argv: print('git version 2.50.0')\n"
+        f"elif 'init' in sys.argv: sys.exit({init_exit})\n", encoding="utf-8")
+    return [sys.executable, str(script)]
+
+
 def codes(root: Path, *argv: str) -> set[str]:
     contract = mrp.load_contract()
     return {f.code for f in mrp.validate_repo(root, contract)}
@@ -238,6 +285,201 @@ class NewTests(FixtureCase):
             self.assertEqual(code, 1, argv)
             self.assertIn(expected, err, argv)
             self.assertFalse((self.root / "projects-folder" / "Other").exists(), argv)
+
+
+class NewGitTests(FixtureCase):
+    """`new` makes the project its own repository and writes its ignore line first."""
+
+    LINE = b"/projects-folder/Demo/\n"
+
+    def gitignore(self) -> Path:
+        return self.root / ".gitignore"
+
+    def project(self) -> Path:
+        return self.root / "projects-folder" / "Demo"
+
+    def assert_own_repository(self) -> None:
+        git_dir = self.project() / ".git"
+        self.assertEqual(project_git.entry_kind(git_dir), "folder")
+        self.assertEqual((git_dir / "HEAD").read_text(encoding="utf-8"), "ref: refs/heads/main\n")
+        self.assertEqual(list((git_dir / "refs" / "heads").iterdir()), [], "no commit")
+
+    def without_git(self):
+        empty = self.tmp / "empty-path"
+        empty.mkdir(exist_ok=True)
+        return mock.patch.dict(os.environ, {"PATH": str(empty)})
+
+    @needs_git
+    def test_new_gives_the_project_a_repository_and_the_workspace_its_line(self) -> None:
+        fixture_git(self.root, "init", "-q", "--template=", ".")
+        self.gitignore().write_bytes(b"*.log\n")
+        fixture_git(self.root, "add", "-A")
+        fixture_git(self.root, "commit", "-qm", "workspace")
+        code, out, err = run(self.root, "new", "Demo", "--from-idea", "ideas/demo.md")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.gitignore().read_bytes(), b"*.log\n" + self.LINE)
+        self.assert_own_repository()
+        self.assertIn("  - add the line /projects-folder/Demo/ to .gitignore", out)
+        self.assertIn("  - git init projects-folder/Demo/ (branch main, no commit)", out)
+        # The workspace sees only the files `new` edits, never the project's, and `git add -A` succeeds.
+        status = fixture_git(self.root, "status", "--porcelain", "--untracked-files=all").stdout
+        self.assertNotIn("projects-folder/Demo", status)
+        self.assertEqual(sorted(line[3:] for line in status.splitlines()),
+                         [".gitignore", "ideas/demo.md", "memory/MEMORY.md", "projects-folder/index.md"])
+        fixture_git(self.root, "add", "-A")
+        self.assertEqual(errors(self.root), set())
+
+    @needs_git
+    def test_a_workspace_without_git_gets_no_line(self) -> None:
+        self.new_demo()
+        self.assertFalse(self.gitignore().exists())
+        self.assert_own_repository()
+
+    @needs_git
+    def test_a_workspace_git_file_still_gets_the_line(self) -> None:
+        # A linked worktree's .git is a file; writing the line needs no Git.
+        (self.root / ".git").write_text("gitdir: /nonexistent/worktrees/x\n", encoding="utf-8")
+        self.new_demo()
+        self.assertEqual(self.gitignore().read_bytes(), self.LINE)
+        self.assert_own_repository()
+
+    @needs_git
+    def test_a_missing_gitignore_is_created_with_the_one_line(self) -> None:
+        (self.root / ".git").mkdir()
+        code, out, err = run(self.root, "new", "Demo")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.gitignore().read_bytes(), self.LINE)
+        self.assertIn("create .gitignore at the workspace root with the one line /projects-folder/Demo/", out)
+
+    def test_the_line_is_added_once_and_every_other_byte_stays(self) -> None:
+        line = "/projects-folder/Demo/"
+        cases = [
+            (b"", b"/projects-folder/Demo/\n"),
+            (b"*.log", b"*.log\n/projects-folder/Demo/\n"),                          # no final newline
+            (b"*.log\n\n# end\n", b"*.log\n\n# end\n/projects-folder/Demo/\n"),
+            (b"a\r\nb\r\n", b"a\r\nb\r\n/projects-folder/Demo/\r\n"),                 # CRLF kept
+            (b"a\n/projects-folder/Demo/\nb", b"a\n/projects-folder/Demo/\nb"),       # identical line left
+            (b"a\r\n/projects-folder/Demo/\r\n", b"a\r\n/projects-folder/Demo/\r\n"),
+            (b"/projects-folder/Demo", b"/projects-folder/Demo\n/projects-folder/Demo/\n"),  # not identical
+        ]
+        for before, after in cases:
+            with self.subTest(before=before):
+                self.gitignore().write_bytes(before)
+                edit = mrp.add_ignore_line(self.root, line)
+                self.assertEqual(self.gitignore().read_bytes(), after)
+                self.assertEqual(edit is None, before == after)
+                self.assertIsNone(mrp.add_ignore_line(self.root, line))       # once
+                self.assertEqual(self.gitignore().read_bytes(), after)
+                if edit is not None:
+                    mrp.take_back_ignore_line(self.root, edit)
+                    self.assertEqual(self.gitignore().read_bytes(), before)  # the exact bytes from before
+        self.gitignore().unlink()
+        edit = mrp.add_ignore_line(self.root, line)
+        self.assertTrue(edit.created)
+        mrp.take_back_ignore_line(self.root, edit)
+        self.assertFalse(self.gitignore().exists())
+
+    @needs_git
+    def test_a_linked_gitignore_is_refused_before_anything_is_written(self) -> None:
+        (self.root / ".git").mkdir()
+        target = self.tmp / "elsewhere.gitignore"
+        target.write_bytes(b"*.log\n")
+        try:
+            os.symlink(target, self.gitignore())
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f"this OS or account cannot make a link: {exc}")
+        before = snapshot(self.root)
+        code, _, err = run(self.root, "new", "Demo")
+        self.assertEqual(code, 1)
+        self.assertIn(mrp.GITIGNORE_REFUSED, err)
+        self.assertEqual(target.read_bytes(), b"*.log\n")
+        self.assertEqual(snapshot(self.root), before)
+        self.assertFalse(self.project().exists())
+        with self.assertRaises(SystemExit):        # nor through the helper
+            with contextlib.redirect_stderr(io.StringIO()):
+                mrp.add_ignore_line(self.root, "/projects-folder/Demo/")
+        self.assertEqual(target.read_bytes(), b"*.log\n")
+
+    def test_a_template_git_folder_or_file_is_never_copied(self) -> None:
+        template = self.root / "projects-folder" / "templates" / "ai_research_template"
+        for kind in ("folder", "file"):
+            with self.subTest(kind):
+                name = f"From{kind.title()}"
+                if kind == "folder":
+                    (template / ".git").mkdir()
+                    (template / ".git" / "template-marker").write_text("x", encoding="utf-8")
+                else:
+                    shutil.rmtree(template / ".git")
+                    (template / ".git").write_text("gitdir: /nonexistent\n", encoding="utf-8")
+                code, _, err = run(self.root, "new", name)
+                self.assertEqual(code, 0, err)
+                copied = self.root / "projects-folder" / name / ".git"
+                self.assertNotEqual(project_git.entry_kind(copied), "other", "the template's .git file was copied")
+                self.assertFalse((copied / "template-marker").exists(), "the template's .git folder was copied")
+
+    def test_without_git_new_creates_and_registers_and_says_so(self) -> None:
+        (self.root / ".git").mkdir()
+        with self.without_git():
+            code, out, err = run(self.root, "new", "Demo", "--from-idea", "ideas/demo.md")
+        self.assertEqual(code, 0, err)
+        self.assertTrue((self.project() / "PROJECT_MEMORY.md").is_file())
+        self.assertIn("| Demo | `projects-folder/Demo/` |", self.memory())
+        self.assertFalse(self.gitignore().exists())
+        self.assertFalse(os.path.lexists(self.project() / ".git"))
+        note = mrp.NO_REPOSITORY.format(rel="projects-folder/Demo/", name="Demo",
+                                        why=project_git.REASONS["git-not-found"])
+        self.assertEqual([line for line in out.splitlines() if line.startswith("note:")], [note])
+        self.assertEqual(errors(self.root), set())
+
+    @posix
+    def test_a_git_older_than_the_floor_is_no_git(self) -> None:
+        bin_dir = self.tmp / "old-git"
+        bin_dir.mkdir()
+        (bin_dir / "git").write_text("#!/bin/sh\necho 'git version 2.39.5'\n", encoding="utf-8")
+        (bin_dir / "git").chmod(0o755)
+        with mock.patch.dict(os.environ, {"PATH": str(bin_dir)}):
+            code, out, err = run(self.root, "new", "Demo")
+        self.assertEqual(code, 0, err)
+        self.assertIn(project_git.REASONS["git-too-old"], out)
+        self.assertFalse(os.path.lexists(self.project() / ".git"))
+
+    def test_dry_run_prints_the_two_steps_and_writes_nothing(self) -> None:
+        (self.root / ".git").mkdir()
+        self.gitignore().write_bytes(b"*.log\n")
+        before = snapshot(self.root)
+        code, out, err = run(self.root, "new", "Demo", "--dry-run")
+        self.assertEqual(code, 0, err)
+        if USABLE_GIT:
+            self.assertIn("  - add the line /projects-folder/Demo/ to .gitignore", out)
+            self.assertIn("  - git init projects-folder/Demo/ (branch main, no commit)", out)
+        with self.without_git():
+            code, out, err = run(self.root, "new", "Demo", "--dry-run")
+        self.assertEqual(code, 0, err)
+        self.assertIn("  - no .gitignore line: the project gets no repository of its own", out)
+        self.assertIn(f"  - no git init: {project_git.REASONS['git-not-found']}", out)
+        self.assertEqual(snapshot(self.root), before)
+        self.assertFalse(self.project().exists())
+        self.assertEqual(sorted(p.name for p in (self.root / ".git").iterdir()), [])
+
+    def test_a_failed_init_takes_the_line_back(self) -> None:
+        (self.root / ".git").mkdir()
+        for before in (b"*.log\n", None):
+            with self.subTest(gitignore=before):
+                if before is None:
+                    self.gitignore().unlink()
+                else:
+                    self.gitignore().write_bytes(before)
+                name = "Kept" if before else "Created"
+                with mock.patch.object(project_git, "locate", return_value=(fake_git(self.tmp), "")):
+                    code, out, err = run(self.root, "new", name)
+                self.assertEqual(code, 1)
+                self.assertIn(f"error: git init in projects-folder/{name}/ failed: Git failed. "
+                              f"The .gitignore line was taken back. The project has no Git repository of its own; "
+                              f'run "adopt {name}" to try again.', err)
+                self.assertEqual(self.gitignore().read_bytes() if before else self.gitignore().exists(),
+                                 before if before else False)
+                self.assertFalse(os.path.lexists(self.root / "projects-folder" / name / ".git"))
+                self.assertIn(f"created projects-folder/{name}/", out)   # the project stays, registered
 
 
 class ValidateTests(FixtureCase):
