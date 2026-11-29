@@ -118,12 +118,15 @@ second run changes nothing.
 
 It refuses, writing nothing: a name that is not an entry of
 `projects-folder/` exactly as listed (case included); a `.git` file or link
-in the project, a `.git` folder without Git's shape (a regular `HEAD`, and
-`objects/` and `refs/`), and a `.git` in another case; and a workspace
+in the project, a `.git` folder that fails Git's own repository test (a
+regular `HEAD` holding a ref under `refs/` or a full object id, and
+`objects/` and `refs/`), one holding a `commondir` or `gitdir` file, and a
+`.git` in another case; and a workspace
 repository that still tracks files under the folder (they are untracked
 there first, a Human Owner decision) or whose index it cannot read (the
 workspace's `.git` is a file, as in a linked worktree, or no usable Git is
-found).
+found). `adopt` registers an existing repository as it is and does not
+vouch for its config (a work tree set elsewhere, `bare`, hooks).
 
 ### Change project state
 

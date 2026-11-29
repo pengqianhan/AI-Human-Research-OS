@@ -1062,6 +1062,49 @@ class GitShapeTests(FixtureCase):
                 self.assertIn(mrp.ADOPT_GIT_NOT_REPOSITORY.format(rel=f"projects-folder/{name}/"), err)
                 self.assertEqual(snapshot(self.root), before)
 
+    def test_adopt_checks_head_as_git_does_and_refuses_pointers(self) -> None:
+        # R4 and R5: a HEAD holding garbage, and a commondir or gitdir naming another repository.
+        def shaped(folder: Path, head: bytes) -> None:
+            for sub in ("objects", "refs"):
+                (folder / ".git" / sub).mkdir(parents=True, exist_ok=True)
+            (folder / ".git" / "HEAD").write_bytes(head)
+
+        refused = {
+            "Garbage": (b"garbage", mrp.ADOPT_GIT_NOT_REPOSITORY.format(rel="projects-folder/Garbage/")),
+            "NoRefs": (b"ref: heads/main\n", mrp.ADOPT_GIT_NOT_REPOSITORY.format(rel="projects-folder/NoRefs/")),
+            "ShortId": (b"ab" * 19 + b"a\n", mrp.ADOPT_GIT_NOT_REPOSITORY.format(rel="projects-folder/ShortId/")),
+            "Empty": (b"", mrp.ADOPT_GIT_NOT_REPOSITORY.format(rel="projects-folder/Empty/")),
+            "IdThenMore": (b"ab" * 20 + b" extra\n", mrp.ADOPT_GIT_NOT_REPOSITORY.format(rel="projects-folder/IdThenMore/")),
+        }
+        for name, (head, text) in refused.items():
+            with self.subTest(name):
+                folder = self.hand_made(name)
+                shaped(folder, head)
+                before = snapshot(self.root)
+                with self.no_git():
+                    code, _, err = run(self.root, "adopt", name)
+                self.assertEqual(code, 1, name)
+                self.assertIn(text, err)
+                self.assertEqual(snapshot(self.root), before)
+        for pointer in ("commondir", "gitdir"):
+            with self.subTest(pointer):
+                name = f"With{pointer.title()}"
+                folder = self.hand_made(name)
+                shaped(folder, b"ref: refs/heads/main\n")
+                (folder / ".git" / pointer).write_text(str(self.tmp / "elsewhere" / ".git") + "\n", encoding="utf-8")
+                with self.no_git():
+                    code, _, err = run(self.root, "adopt", name)
+                self.assertEqual(code, 1)
+                self.assertIn(mrp.ADOPT_GIT_POINTS_ELSEWHERE.format(rel=f"projects-folder/{name}/", file=pointer), err)
+        for name, head in (("ARef", b"ref: refs/heads/trunk\n"), ("AnId", b"ab" * 20 + b"\n"), ("AnId256", b"cd" * 32)):
+            with self.subTest(name):
+                folder = self.hand_made(name)
+                shaped(folder, head)
+                with self.no_git():
+                    code, out, err = run(self.root, "adopt", name)
+                self.assertEqual(code, 0, err)
+                self.assertIn("is a folder of its own: register only", out)
+
     def test_adopt_refuses_a_git_in_another_case(self) -> None:
         folder = self.hand_made("Upper")
         for sub in ("objects", "refs"):

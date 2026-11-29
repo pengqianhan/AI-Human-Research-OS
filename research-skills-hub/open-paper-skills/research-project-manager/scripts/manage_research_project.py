@@ -94,9 +94,12 @@ ADOPT_NOT_LISTED = ("{rel} is not an entry of {projects}/ as the file system lis
 NAME_CASE = "{projects}/ already holds {entry}, the name {name} in another case; choose another name"
 ADOPT_GIT_CASE = ("{rel} holds {entry}, which a case-insensitive file system takes for .git; adopt refuses "
                   "it: rename or remove it, then run again")
-ADOPT_GIT_NOT_REPOSITORY = ("{rel}.git is a folder without the shape of a Git repository (a regular HEAD file, "
-                            "and objects/ and refs/ folders, none of them links); adopt refuses it: remove "
-                            "it or make it a repository, then run again")
+ADOPT_GIT_NOT_REPOSITORY = ("{rel}.git is a folder without the shape of a Git repository (a regular HEAD file "
+                            "holding a ref under refs/ or a full object id, and objects/ and refs/ folders, "
+                            "none of them links); adopt refuses it: remove it or make it a repository, then "
+                            "run again")
+ADOPT_GIT_POINTS_ELSEWHERE = ("{rel}.git holds a {file} file, which names another repository's files; adopt "
+                              "refuses it: make the project a repository of its own, then run again")
 NEW_COPIED_GIT = ("the template's copy in {rel} holds {entry}, which a new project never takes from its "
                   "template; the copy {outcome}")
 ADOPT_GIT_FILE_OR_LINK = ("{rel}.git is a file or a link, which points at a repository elsewhere; adopt "
@@ -1396,8 +1399,12 @@ def command_adopt(args: argparse.Namespace) -> None:
     own = project_git.entry_kind(folder / ".git")
     if own == "other":
         fail(ADOPT_GIT_FILE_OR_LINK.format(rel=rel))
-    if own == "folder" and not project_git.repository_shape(folder / ".git"):
-        fail(ADOPT_GIT_NOT_REPOSITORY.format(rel=rel))
+    if own == "folder":
+        problem = project_git.existing_repository_problem(folder / ".git")   # Git's own test, and no pointer
+        if problem in ("commondir", "gitdir"):
+            fail(ADOPT_GIT_POINTS_ELSEWHERE.format(rel=rel, file=problem))
+        if problem:
+            fail(ADOPT_GIT_NOT_REPOSITORY.format(rel=rel))
     workspace = project_git.entry_kind(root / ".git")
     if workspace == "other":
         fail(WORKSPACE_GIT_FILE_OR_LINK.format(rel=rel))

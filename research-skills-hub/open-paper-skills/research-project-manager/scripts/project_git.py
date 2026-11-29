@@ -557,13 +557,46 @@ def is_git_name(name: str) -> bool:
     return name.casefold() == ".git"
 
 
-def repository_shape(git_dir: Path) -> bool:
-    """What Git requires of a .git folder (is_git_directory): a regular HEAD file, and objects/ and refs/ folders, none a link."""
+HEAD_REF = re.compile(rb"ref:\s*refs/\S+\n?")      # a symbolic ref under refs/
+HEAD_OID = re.compile(rb"(?:[0-9a-f]{40}|[0-9a-f]{64})\n?")  # a full object id, SHA-1 or SHA-256
+
+
+def existing_repository_problem(git_dir: Path) -> str:
+    """"" when `git_dir` is a repository folder by Git's own test, else why not.
+
+    Git's test is is_git_directory() and validate_headref() in setup.c (v2.56.1
+    lines 350-400 and 413-449; the same at v2.54.0 353-416 and v2.55.0 352-415):
+    HEAD a symbolic ref under refs/ or a full hex object id, and objects/ and
+    refs/ present. This is stricter where Git is loose: HEAD must be a regular
+    file (Git also takes a link whose target starts with refs/), nothing may
+    follow the ref or the id but one newline (Git reads only their start), and
+    objects/ and refs/ must be folders, not links. A commondir or gitdir file,
+    which names another repository, is refused (design §5.6 item 1).
+    """
+    if entry_kind(git_dir) != "folder":
+        return "not a folder"
+    for pointer in ("commondir", "gitdir"):
+        if os.path.lexists(git_dir / pointer):
+            return pointer
     try:
-        return (entry_kind(git_dir) == "folder" and stat.S_ISREG(os.lstat(git_dir / "HEAD").st_mode)
-                and entry_kind(git_dir / "objects") == "folder" and entry_kind(git_dir / "refs") == "folder")
+        info = os.lstat(git_dir / "HEAD")
+        if not stat.S_ISREG(info.st_mode):
+            return "HEAD is not a regular file"
+        with open(git_dir / "HEAD", "rb") as handle:
+            head = handle.read(256)
     except OSError:
-        return False
+        return "HEAD missing or unreadable"
+    if not (HEAD_REF.fullmatch(head) or HEAD_OID.fullmatch(head)):
+        return "HEAD is neither a ref under refs/ nor a full object id"
+    for sub in ("objects", "refs"):
+        if entry_kind(git_dir / sub) != "folder":
+            return f"{sub}/ is not a folder"
+    return ""
+
+
+def repository_shape(git_dir: Path) -> bool:
+    """Whether `git_dir` is a repository folder by Git's own test (existing_repository_problem)."""
+    return existing_repository_problem(git_dir) == ""
 
 
 # --- What a clean guarded init writes; nothing else is accepted ------------------
