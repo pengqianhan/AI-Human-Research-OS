@@ -16,7 +16,28 @@ state"): make the read fail or time out, and shape what it lists.
 
 The twin of research-skills-hub/open-paper-skills/research-project-manager/
 scripts/project_git.py for which Git, the environment, and the runner; a
-change to either is made to both. Conceded, in the skill's words:
+change to either is made to both. Each of those guards was removed alone on a
+scratch copy and the harness's tests run; a test named is one that failed
+then, and "second layer" means none did, with the reason it stays:
+- On macOS the shim /usr/bin/git, by path and by real path, is never run: the
+  Git run is the real path of <xcode-select -p>/usr/bin/git, taken only as
+  developer_git says, one line holding an absolute path, a regular executable
+  outside the turn's folder and the workspace, not the shim again
+  (WhichGitTest.test_the_shim_is_never_run_the_developer_folders_git_is,
+  test_a_poisoned_xcrun_cache_does_not_choose_the_git), and none without the
+  Command Line Tools (test_the_macos_stub_is_not_git). The probe runs with
+  Git's environment (test_the_stub_probe_runs_with_gits_environment).
+- git_env drops DEVELOPER_DIR, SDKROOT, TOOLCHAINS, xcrun_* in any case,
+  DYLD_*, and LD_* (test_variables_that_choose_the_program_are_dropped).
+- The runner: each Git in a process group of its own (RunnerTest.test_a_git_
+  past_the_deadline_is_killed_with_its_group), killed even after its leader
+  exits (test_a_child_left_holding_the_pipe_is_killed_with_the_group); the
+  joins end by the deadline and the grace, and the main thread never closes a
+  stream a reader still holds (test_a_grandchild_holding_the_pipe_does_not_
+  hold_the_call). Second layer: each reader closing its own stream when it
+  ends (one left open is closed when its process object is collected, and no
+  call waits on it).
+Conceded, in the skill's words:
 - PATH itself is trusted: the shim is known by its path and real path, so a
   PATH entry that spells /usr/bin in another case on a case-folding volume,
   or holds a copy of the shim, is not recognised as it (whoever sets PATH can
