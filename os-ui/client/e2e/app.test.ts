@@ -4437,3 +4437,35 @@ describe("desktop client without a usable folder", () => {
     }
   });
 });
+
+describe("desktop client with UV_PYTHON_PREFERENCE in its children's environment", () => {
+  // uv refuses --managed-python beside UV_PYTHON_PREFERENCE (observed with uv 0.12.13), so on macOS the Python
+  // check is ok only where the prefix was chosen for childEnv, the environment its uv child gets: each test
+  // covers one of the two places index.ts builds the prefix. Elsewhere the prefix has no switch, and these pass
+  // as any launch does.
+  test("on a folder, the Python check is ok", SLOW, async () => {
+    const workspace = copyWorkspace();
+    const userData = tempDir("os-client-data-");
+    const { app, page } = await launch({ OS_CLIENT_WORKSPACE: workspace, OS_CLIENT_USER_DATA: userData, UV_PYTHON_PREFERENCE: "managed" });
+    try {
+      await nav(page, "Settings").click();
+      await page.locator('[data-check="python"][data-state="ok"]').waitFor({ timeout: 150_000 });
+    } finally {
+      await app.close();
+      for (const dir of [workspace, userData]) rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("without a folder, the Python check is ok", SLOW, async () => {
+    const notWorkspace = tempDir("os-client-empty-");
+    const userData = tempDir("os-client-data-");
+    const { app, page } = await launch({ OS_CLIENT_WORKSPACE: notWorkspace, OS_CLIENT_USER_DATA: userData, UV_PYTHON_PREFERENCE: "managed" });
+    try {
+      await page.getByTestId("desktop-welcome").waitFor({ timeout: 60_000 });
+      await page.locator('[data-check="python"][data-state="ok"]').waitFor({ timeout: 150_000 });
+    } finally {
+      await app.close();
+      for (const dir of [notWorkspace, userData]) rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
