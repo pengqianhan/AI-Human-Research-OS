@@ -652,6 +652,21 @@ class AdoptTests(FixtureCase):
                      "portfolio row: unchanged", "index bullet: present in projects-folder/index.md"):
             self.assertIn(f"  - {step}", out)
 
+    def test_a_memory_file_gone_between_check_and_read_is_a_fixed_text(self) -> None:
+        # Found by the reviewer's swap race through the CLI: a traceback, not a refusal.
+        self.hand_made()
+        real = mrp.read_lines
+
+        def vanishing(path):
+            if path.name == "PROJECT_MEMORY.md" and path.parent.name == "Hand":
+                raise FileNotFoundError(path)
+            return real(path)
+
+        with mock.patch.object(mrp, "read_lines", vanishing):
+            code, _, err = run(self.root, "adopt", "Hand")
+        self.assertEqual(code, 1)
+        self.assertIn("error: projects-folder/Hand/ is not a project (no PROJECT_MEMORY.md)", err)
+
     def test_dry_run_writes_nothing(self) -> None:
         folder = self.hand_made()
         before = snapshot(self.root)

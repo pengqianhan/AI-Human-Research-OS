@@ -359,7 +359,10 @@ def load_project(root: Path, contract: Contract, name: str) -> Project:
     memory = directory / contract.memory_file
     if name in contract.exclude or not memory.is_file():
         fail(f"{contract.projects_root}/{name}/ is not a project (no {contract.memory_file})")
-    lines = read_lines(memory)
+    try:
+        lines = read_lines(memory)
+    except OSError:                                    # gone between the check and the read
+        fail(f"{contract.projects_root}/{name}/ is not a project (no {contract.memory_file})")
     return Project(name, directory, f"{contract.projects_root}/{name}/", parse_snapshot(lines, contract))
 
 
