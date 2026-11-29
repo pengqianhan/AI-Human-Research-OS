@@ -80,22 +80,28 @@ project's files; a failed init takes the line back. The first commit is the
 Human Owner's, offered on Accept by `project-dispatch`.
 
 - Git runs only in a short-lived folder named `.research-os-init-…`, made
-  beside the workspace folder (in its parent), or in the system temporary
-  folder when the parent cannot hold it; never in a folder named by
-  `TMPDIR`. The new `.git` is moved in by one rename and taken only as a
-  clean init writes it. One left after a crash or a kill is safe to delete.
-- What that guards against, by where the folder was made: beside the
-  workspace, closed against a project agent that can write the workspace
-  and the temporary folders (unless the workspace itself sits in a
-  temporary folder); in the temporary folder, closed against an agent
-  confined to the workspace, while one that can write the temporary folder
-  can make Git write an empty repository into another folder, and can open
-  the new `.git` while Git runs and change it after it was checked (nothing
-  else is reported clean). A program with the user's full file access needs
-  no race and is out of scope.
-- Without a usable Git, or with no such private folder, `new` still creates
-  and registers the project and prints one `note:` line; `adopt <Name>`
-  gives it the repository once the cause is gone.
+  beside the workspace folder (in the folder that holds it) and nowhere
+  else: never in a temporary folder or one named by `TMPDIR`. The new
+  `.git` is moved in by one rename and taken only as a clean init writes
+  it. A `.research-os-init-…` folder left beside the workspace after a
+  crash or a kill is safe to delete.
+- What that guards against: closed by construction against a project agent
+  that can write the workspace and the temporary folders, because Git is
+  given paths only in a folder that agent cannot write; the premise is that
+  the folder holding the workspace is not one it can write. Conceded: a
+  workspace kept directly in a folder such an agent can write (a temporary
+  folder) is not covered; there it can make Git write an empty repository
+  into another folder and change the new `.git` after the check. Such an
+  agent can still read the private folder; what a descriptor it opened
+  there gives it after the rename is not established. A program with the
+  user's full file access needs no race and is out of scope.
+- A root agent that cannot write the workspace's parent (a sandboxed one)
+  gets the `note:` line instead of a repository: `new` still creates and
+  registers the project, and `adopt <Name>` is run from a shell that can
+  write that folder.
+- Without a usable Git, `new` likewise creates and registers the project
+  and prints one `note:` line; `adopt <Name>` gives it the repository once
+  the cause is gone.
 - Make projects in the main checkout. In a linked worktree the workspace
   ignores the new project, and its folder lives only in that worktree, so
   it goes when the worktree is removed.

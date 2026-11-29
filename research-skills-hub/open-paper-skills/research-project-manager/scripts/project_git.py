@@ -27,7 +27,8 @@ compares the command line or the environment to a list failed. "Second
 layer" means no test failed; the reason it stays is given. "Outcome check"
 names a test that shows nothing hostile happened without exercising a guard.
  1. Which repository. Git never runs on a path inside the workspace: it runs in
-    a private folder, and the .git is moved into the project folder.
+    a private folder beside the workspace, and the .git is moved into the
+    project folder. What that closes and what it does not is item 10's claim.
     The project folder is pinned by a no-follow descriptor chain
     (InitTest.test_a_linked_folder_is_refused) and must be the folder the caller
     checked (PinnedInitTest.test_the_folder_checked_is_the_folder_inited; adopt
@@ -147,27 +148,25 @@ names a test that shows nothing hostile happened without exercising a guard.
     through it. The .git is taken only as a clean guarded init writes it (entries,
     HEAD, config keys and values; see "What a clean guarded init writes"), read
     once where it lands; a writer in the workspace can change it a moment after
-    that check, as it can any file of the project, and so can a process that
-    opened a file or folder of it in the private folder while Git ran: the
-    descriptor outlives the rename and the check.
+    that check, as it can any file of the project.
     The writer to expect: a project agent that can write the workspace and the
     temporary folders (os-harness's workspace mode starts Codex with its sandbox
     set to "workspace-write", adapter_codex.py; Codex's configuration reference
     lists $TMPDIR and /tmp as writable roots of that mode unless excluded, and
-    the adapter excludes neither). The claim, by where the private folder was made:
-    - beside the workspace (in its parent): closed by construction against a
-      writer that can write the workspace and the temporary folders, since Git
-      is given paths only in that folder, which such a writer cannot reach; the
-      premise is that the workspace's parent is not itself one of the folders
-      that writer can write (a workspace kept in a temporary folder gives the
-      next claim);
-    - in the system temporary folder (when the parent cannot hold it): closed
-      against a writer confined to the workspace; a writer to the temporary
-      folder can make Git write an empty repository into another folder, and
-      the clean-init check reports nothing else clean (no config, identity, or
-      commit of its choosing), but it can open the new .git while Git runs and
-      change it through that descriptor after the check;
-    - a process with the user's full file access (a `full`-mode agent, any
+    the adapter excludes neither). The claim:
+    - closed by construction against that writer, because Git is given paths
+      only in a folder that writer cannot write: the private folder, made
+      beside the workspace in the folder that holds it, and nowhere else. The
+      premise is that the folder holding the workspace is not one that writer
+      can write.
+    - Conceded: a workspace kept directly in a folder that writer can write (a
+      temporary folder) is not covered. There it can make Git write an empty
+      repository into another folder (299 of 300 races with the racer watching
+      that folder, round 3) and change the new .git after the check.
+    - Such a writer can still read the private folder. What a descriptor it
+      opened there gives it after the rename is not established; it is being
+      tested separately, under a real sandbox.
+    - A process with the user's full file access (a `full`-mode agent, any
       unconfined program) needs no race and is out of scope.
     Conceded: whoever can rewrite the workspace's .git/index can
     hide tracked files from adopt's read (they own the workspace repository
