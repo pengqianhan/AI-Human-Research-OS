@@ -1,0 +1,21 @@
+# Logs from runs and from LaTeX: each run writes them again, so they are output, not source.
+*.log
+
+# LaTeX build output from compiling paper/main.tex; the PDF stays tracked.
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.out
+*.synctex.gz
+
+# Local secrets: API keys and tokens go in .env and never into Git.
+.env
+
+# Python environments and caches: uv rebuilds .venv/ and Python rewrites __pycache__/.
+.venv/
+__pycache__/
+
+# Operating-system files: macOS Finder writes .DS_Store into folders it opens.
+.DS_Store

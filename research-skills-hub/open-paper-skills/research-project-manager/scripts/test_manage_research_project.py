@@ -202,6 +202,16 @@ class NewTests(FixtureCase):
         plain = (self.root / "projects-folder" / "Plain" / "index.md").read_text(encoding="utf-8")
         self.assertTrue(plain.startswith("# Plain\n\nTemplate summary\nwrapped over two lines.\n"), plain)
 
+    def test_new_copies_the_template_gitignore(self) -> None:
+        # A project that becomes its own repository keeps the template's ignore rules.
+        template = self.root / "projects-folder" / "templates" / "ai_research_template"
+        (template / ".gitignore").write_text("*.log\n.env\n.venv/\n__pycache__/\n.DS_Store\n", encoding="utf-8")
+        self.new_demo()
+        copied = self.root / "projects-folder" / "Demo" / ".gitignore"
+        self.assertTrue(copied.is_file())
+        self.assertEqual(copied.read_bytes(), (template / ".gitignore").read_bytes())
+        self.assertEqual(errors(self.root), set())
+
     def test_new_dry_run_writes_nothing(self) -> None:
         before = {p: p.read_text(encoding="utf-8") for p in self.root.rglob("*.md")}
         code, out, _ = run(self.root, "new", "Demo", "--from-idea", "ideas/demo.md", "--dry-run")

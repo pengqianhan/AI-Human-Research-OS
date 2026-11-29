@@ -797,7 +797,11 @@ describe("desktop client on a Research OS folder", () => {
       assert.equal(git(dir, ["log", "-1", "--format=%an/%ae/%cn/%ce"]).trim(), "test/test@example.invalid/test/test@example.invalid");
       const hash = git(dir, ["rev-parse", "HEAD"]).trim();
       const short = hash.slice(0, 7);
-      assert.equal(git(dir, ["status", "--porcelain", "--ignored", "--untracked-files=all"]), "", "everything in the folder is committed");
+      // Clean in Git's sense, so the start line reads "clean" whatever the checkout holds: every file Git does not ignore is committed.
+      assert.equal(git(dir, ["status", "--porcelain", "--untracked-files=all"]), "", "everything in the folder that Git does not ignore is committed");
+      // The folder as Git sees it, ignored files included: the project's .gitignore ignores a stray file the checkout's
+      // template folder may hold (a .DS_Store on a Mac), so this need not be empty; after the turn it must be the same.
+      const folderBefore = git(dir, ["status", "--porcelain", "--ignored", "--untracked-files=all"]);
 
       // Whatever ran before: the first snapshot, which lists the project, is there.
       await page.getByText("Desktop client", { exact: true }).waitFor({ timeout: 150_000 });
@@ -827,7 +831,11 @@ describe("desktop client on a Research OS folder", () => {
       assert.match((await done.innerText()).split("\n")[0]!, /^done · \d+\.\d s$/, `the turn ended: ${await done.innerText()}`);
       const endLine = done.locator('[data-git-line="end"]');
       assert.equal((await endLine.count()) === 1 ? await endLine.textContent() : null, `ended on ${short} · clean`, `the recorded git: ${recorded()}`);
-      assert.equal(git(dir, ["status", "--porcelain", "--ignored", "--untracked-files=all"]), "", "nothing was written into the folder during the turn");
+      assert.equal(
+        git(dir, ["status", "--porcelain", "--ignored", "--untracked-files=all"]),
+        folderBefore,
+        `nothing was written into the folder during the turn; the recorded git: ${recorded()}`,
+      );
 
       // Each line's short hash is a button that copies the full one: the start's clicked, the end's from the keyboard.
       await app.evaluate(({ clipboard }) => clipboard.writeText("before"));
