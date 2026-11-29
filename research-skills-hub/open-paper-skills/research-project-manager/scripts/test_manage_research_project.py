@@ -6,6 +6,7 @@ Run from this directory:  python -m unittest test_manage_research_project
 
 from __future__ import annotations
 
+import atexit
 import contextlib
 import io
 import os
@@ -145,12 +146,13 @@ needs_git = unittest.skipUnless(
 posix = unittest.skipIf(os.name == "nt", "a planted shell-script git is not made here")
 
 
-FIXTURE_HOME = Path(tempfile.mkdtemp(prefix="rpm-fixture-home-")).resolve()
+# Every fixture of both test files lives under this one folder, removed when the process ends
+# (at exit, so it goes whichever file runs, alone or with the other).
+TEST_ROOT = Path(tempfile.mkdtemp(prefix="rpm-tests-")).resolve()
+atexit.register(shutil.rmtree, TEST_ROOT, True)
+FIXTURE_HOME = TEST_ROOT / "fixture-home"
+FIXTURE_HOME.mkdir()
 (FIXTURE_HOME / "empty.gitconfig").write_text("", encoding="utf-8")
-
-
-def tearDownModule():
-    shutil.rmtree(FIXTURE_HOME, ignore_errors=True)
 
 
 def fixture_git(cwd: Path, *args: str) -> subprocess.CompletedProcess:
@@ -193,7 +195,7 @@ def errors(root: Path) -> set[str]:
 
 class FixtureCase(unittest.TestCase):
     def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="rpm-test-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="rpm-test-", dir=TEST_ROOT))
         self.root = make_repo(self.tmp)
         self.addCleanup(shutil.rmtree, self.tmp, True)
 

@@ -29,18 +29,14 @@ HERE = Path(__file__).resolve().parent
 SCRIPT = HERE / "manage_research_project.py"
 import project_git  # noqa: E402
 from project_git import find_git, git_env, init_command, init_project, locate, ls_files_command, tracked_count  # noqa: E402
-from test_manage_research_project import make_repo  # noqa: E402  (the fixture workspace)
+from test_manage_research_project import TEST_ROOT, make_repo  # noqa: E402  (the fixture workspace, the one root)
 
-TEMP = Path(tempfile.mkdtemp(prefix="rpm-git-")).resolve()  # every fixture lives here
+TEMP = Path(tempfile.mkdtemp(prefix="git-", dir=TEST_ROOT)).resolve()  # every fixture lives here, under the one root
 HOME = TEMP / "home"
 HOME.mkdir()
 (HOME / "empty.gitconfig").write_text("", encoding="utf-8")
 IDENTITY = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"]
 FIXED = ["-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"]
-
-
-def tearDownModule():
-    shutil.rmtree(TEMP, ignore_errors=True)
 
 
 def fixture_env(**extra) -> dict:
@@ -162,6 +158,9 @@ def assert_empty_repository(test: unittest.TestCase, project: Path) -> None:
     test.assertNotIn("[user", config)
     test.assertNotRegex(config, r"(?im)^\s*(name|email|worktree)\s*=")
     test.assertNotRegex(config, r'(?m)=\s*"?(/|[A-Za-z]:[\\/])', "an absolute path in the config")
+    # A global core.sharedRepository would make init write this and open the folders to the group or everyone.
+    test.assertNotRegex(config, r"(?im)^\s*sharedrepository\s*=")
+    test.assertEqual(os.stat(git_dir / "objects").st_mode & 0o022, 0, "objects/ is group- or world-writable")
 
 
 FAKE_GIT = TEMP / "fake_git.py"
@@ -170,10 +169,12 @@ FAKE_GIT.write_text(
     "time.sleep(float(os.environ.get('FAKE_SLEEP', '0')))\n"
     "args = sys.argv[1:]\n"
     "if '--version' in args:\n"
-    "    print(os.environ.get('FAKE_VERSION', 'git version 2.50.0'))\n"
+    "    print(os.environ.get('FAKE_VERSION', 'git version 2.50.0') + 'x' * int(os.environ.get('FAKE_PAD', '0')))\n"
     "elif 'init' in args:\n"
     "    git_dir = next(a.split('=', 1)[1] for a in args if a.startswith('--git-dir='))\n"
     "    os.makedirs(os.path.join(git_dir, 'objects'), exist_ok=True)\n"
+    "    if not os.environ.get('FAKE_NO_REFS'):\n"
+    "        os.makedirs(os.path.join(git_dir, 'refs'), exist_ok=True)\n"
     "    open(os.path.join(git_dir, 'HEAD'), 'w').write('ref: refs/heads/main\\n')\n"
     "    open(os.path.join(git_dir, 'config'), 'w').write(os.environ.get('FAKE_CONFIG', '[core]\\n\\tbare = false\\n'))\n"
     "    sys.exit(int(os.environ.get('FAKE_EXIT', '0')))\n"
@@ -294,13 +295,41 @@ class FakeGitTest(unittest.TestCase):
         self.assertFalse(os.path.lexists(project / ".git"))
         self.assertTrue(any("exit 1" in line for line in lines), lines)  # Git's stderr reaches the log only
 
-    def test_an_init_that_writes_a_worktree_is_refused(self):
+    def fake_init(self, **env):
         ws = workspace()
         project = ws / "projects-folder" / "P"
         project.mkdir()
-        env = fake_env(FAKE_CONFIG="[core]\n\tworktree = /elsewhere\n")
-        self.assertEqual(init_project(FAKE, project, ws / "projects-folder", env=env), "failed")
-        self.assertFalse(os.path.lexists(project / ".git"))
+        return init_project(FAKE, project, ws / "projects-folder", env=fake_env(**env)), project
+
+    def test_the_check_after_the_init_refuses_each_thing_alone(self):
+        # The fake makes a well-shaped .git with the config given; each case breaks one rule only.
+        reason, project = self.fake_init()
+        self.assertEqual(reason, "")                          # the control: a clean one is taken
+        self.assertTrue(project_git.repository_shape(project / ".git"))
+        cases = {
+            "worktree": dict(FAKE_CONFIG="[core]\n\tbare = false\n\tworktree = elsewhere\n"),
+            "user": dict(FAKE_CONFIG="[core]\n\tbare = false\n[user]\n\tname = x\n"),
+            "absolute path": dict(FAKE_CONFIG="[core]\n\tbare = false\n\texcludesFile = /x\n"),
+            "bare": dict(FAKE_CONFIG="[core]\n\tbare = true\n"),
+            "no bare line": dict(FAKE_CONFIG="[core]\n\tfilemode = true\n"),
+            "shape": dict(FAKE_NO_REFS="1"),
+        }
+        for name, env in cases.items():
+            with self.subTest(name):
+                reason, project = self.fake_init(**env)
+                self.assertEqual(reason, "failed")
+                self.assertFalse(os.path.lexists(project / ".git"))
+
+    def test_the_version_output_is_capped(self):
+        env = fake_env(FAKE_PAD=str(project_git.SMALL_CAP + 1))   # still starts "git version 2.50.0"
+        self.assertEqual(locate(workspace(), env=env, git=FAKE), (None, "failed"))
+        env = fake_env(FAKE_PAD=str(project_git.SMALL_CAP - 100))
+        self.assertEqual(locate(workspace(), env=env, git=FAKE), (FAKE, ""))
+
+    def test_stderr_is_capped(self):
+        noisy = [sys.executable, "-c", "import sys; sys.stderr.write('e' * 100000)"]
+        run = project_git._Run(noisy, str(TEMP), git_env(), time.monotonic() + 5, project_git._Small())
+        self.assertEqual(len(run.stderr), project_git.STDERR_CAP)
 
     def test_entry_cap(self):
         ws = workspace()
@@ -553,6 +582,7 @@ class Hostile:
         self.config = (
             f'[init]\n\ttemplateDir = "{self.template.as_posix()}"\n\tdefaultBranch = evil\n'
             f'[core]\n\thooksPath = "{self.hooks.as_posix()}"\n\tfsmonitor = "{self.fsmonitor.as_posix()}"\n'
+            f"\tsharedRepository = world\n"
             f'[filter "evil"]\n\tclean = "sh {self.filter.as_posix()}"\n\tsmudge = "sh {self.filter.as_posix()}"\n'
             f"[user]\n\tname = Hostile Name\n\temail = hostile@example.invalid\n"
         )
@@ -626,21 +656,45 @@ class HostileCliTest(unittest.TestCase):
         self.h.clear()
         self.run_both(self.h.env())
 
-    def test_global_fsmonitor(self):
-        # init reads no index, so it cannot start fsmonitor; the control is a plain status in what new made.
+    def test_global_shared_repository(self):
+        # Pins GIT_CONFIG_GLOBAL=/dev/null on its own: no other guard keeps this key out of init.
+        d = self.fresh()
+        plain(d, "init", "-q", "--template=", env=self.h.env())  # the control: a plain init writes it
+        written = (d / ".git" / "config").read_text(encoding="utf-8").lower()
+        fired(self, "sharedrepository" in written, "take core.sharedRepository from the global config")
+        self.h.clear()
+        self.run_both(self.h.env())                           # assert_empty_repository: none, and 0o022 clear
+
+    def test_env_git_trace(self):
+        # Pins the GIT_* drop on its own: nothing else in the environment Git gets removes GIT_TRACE.
+        d, trace = self.fresh(), self.h.base / "trace-control.txt"
+        plain(d, "init", "-q", "--template=", env=clean_env(GIT_TRACE=str(trace)))
+        fired(self, trace.exists(), "write the GIT_TRACE file")
+        planted = self.h.base / "trace.txt"
+        self.run_both(clean_env(GIT_TRACE=str(planted)))
+        self.assertFalse(planted.exists(), "Git wrote the trace file the environment named")
+
+    def test_outcome_no_fsmonitor_runs(self):
+        """An outcome check, no guard of its own: init reads no index, so fsmonitor cannot start through new
+        or adopt. The plain status afterwards shows the fixture is live, not that a guard works; the guard,
+        core.fsmonitor=false, is pinned by TrackedTest.test_hostile_workspace_config."""
         self.run_both(self.h.env())
         plain(self.root / "projects-folder" / "Demo", "status", "--porcelain", env=self.h.env())
         fired(self, "fsmonitor" in self.h.fired(), "run core.fsmonitor on status")
 
-    def test_clean_filter(self):
-        # A .gitattributes in the folder names the filter; init adds nothing, so the control is a plain add.
+    def test_outcome_no_clean_filter_runs(self):
+        """An outcome check, no guard of its own: a .gitattributes in the folder names the filter, but init adds
+        nothing, so no filter can run through new or adopt. The plain add shows the fixture is live."""
         self.run_both(self.h.env())
         for project in (self.root / "projects-folder" / "Demo", self.hand):
             self.h.clear()
             plain(project, "add", "-A", env=self.h.env())
             fired(self, "filter" in self.h.fired(), f"run the clean filter on add in {project.name}")
 
-    def test_global_identity_is_not_written(self):
+    def test_outcome_no_identity_is_written(self):
+        """An outcome check, no guard of its own: init writes no identity, whatever the config names. The
+        control shows the hostile HOME names one; the config check's user rule is pinned by
+        FakeGitTest.test_the_check_after_the_init_refuses_each_thing_alone."""
         out = plain(self.fresh(), "config", "--get", "user.name", env=self.h.env()).stdout
         fired(self, out.strip() == "Hostile Name", "read the hostile user.name")  # the control: Git would read it
         self.h.clear()
