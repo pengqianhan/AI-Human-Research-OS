@@ -126,7 +126,8 @@ async function openWorkspace(dir: string): Promise<boolean> {
   const ticket = ++openSeq;
   closeWorkspace();
   workspaceProblem = null;
-  const python = await choosePython({ repoRoot: dir, path: childEnv.PATH ?? "", probe: probe(dir) });
+  // childEnv, the environment every uv child below gets (processRunner(childEnv)), picks uv's switch.
+  const python = await choosePython({ repoRoot: dir, path: childEnv.PATH ?? "", env: childEnv, probe: probe(dir) });
   if (ticket !== openSeq) return false;
   closeWorkspace(); // never overwrite a live workspace without stopping it
   log(`workspace ${dir}; python: ${python.detail}`);
@@ -419,7 +420,7 @@ function registerIpc(): void {
     return runDoctor({
       workspace: current?.dir ?? null,
       workspaceProblem,
-      python: current?.python ?? (await choosePython({ repoRoot: cwd, path, probe: probe(cwd), version: null })),
+      python: current?.python ?? (await choosePython({ repoRoot: cwd, path, env: childEnv, probe: probe(cwd), version: null })),
       uvPath: which("uv", path),
       // The Code view's rule: absolute PATH entries, outside the workspace, never the macOS shim.
       gitPath: await findGit({ env: childEnv, dir: current?.dir, probe: probe(cwd) }),

@@ -109,16 +109,35 @@ export async function isXcodeStub(bin: string, platform: NodeJS.Platform, probe:
 }
 
 /**
+ * What keeps uv to the Pythons it installed, so its search never reaches
+ * /usr/bin/python3 (the shim): on macOS only, `--python-preference
+ * only-managed` when the name UV_PYTHON_PREFERENCE is in `env`, the
+ * environment every uv child gets (any value, even empty: uv refuses
+ * `--managed-python` beside that variable), otherwise `--managed-python`
+ * (which, unlike the other, stands beside UV_MANAGED_PYTHON and
+ * UV_NO_MANAGED_PYTHON). Observed with uv 0.12.13, where
+ * `--python-preference` is hidden from `uv help run`. Elsewhere nothing.
+ */
+export function managedPythonSwitch(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string[] {
+  if (platform !== "darwin") return [];
+  return Object.hasOwn(env, "UV_PYTHON_PREFERENCE") && env.UV_PYTHON_PREFERENCE !== undefined
+    ? ["--python-preference", "only-managed"]
+    : ["--managed-python"];
+}
+
+/**
  * uv with the repository's pinned interpreter, as start.sh and verify.sh use
- * it; otherwise the first system Python that runs and is at least 3.11 (every
- * script the client calls is standard-library only). On macOS the
- * /usr/bin/python3 shim is never a candidate, nor probed: which() passes it
- * over, and nothing is put in its place (the developer folder's python3 is
- * 3.9, below the floor).
+ * it, on macOS kept to the Pythons uv installed (managedPythonSwitch, read
+ * from `env`, the environment its children get); otherwise the first system
+ * Python that runs and is at least 3.11 (every script the client calls is
+ * standard-library only). On macOS the /usr/bin/python3 shim is never a
+ * candidate, nor probed: which() passes it over, and nothing is put in its
+ * place (the developer folder's python3 is 3.9, below the floor).
  */
 export async function choosePython(options: {
   repoRoot: string;
   path: string;
+  env: NodeJS.ProcessEnv;
   probe: Probe;
   platform?: NodeJS.Platform;
   exists?: Exists;
@@ -134,7 +153,7 @@ export async function choosePython(options: {
     const pin = version ? ["--python", version] : [];
     return {
       kind: "uv",
-      prefix: [uv, "run", "--no-project", ...pin, "--", "python"],
+      prefix: [uv, "run", "--no-project", ...managedPythonSwitch(platform, options.env), ...pin, "--", "python"],
       detail: version ? `uv with Python ${version} (.python-version)` : "uv with its default Python",
     };
   }

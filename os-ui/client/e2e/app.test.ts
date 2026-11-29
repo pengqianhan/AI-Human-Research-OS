@@ -512,20 +512,23 @@ async function wikiFixtures(workspace: string): Promise<void> {
     join(wiki, `${WIKI_NOTE}.md`),
     "---\ntype: Paper\ntitle: An end-to-end fixture paper\ndescription: A paper note the end-to-end suite sets the reading status of.\nsubmitted: 2026-11-20\nstatus: unread\ntimestamp: 2026-11-20T12:00:00Z\n---\n\n# An end-to-end fixture paper\n\nAn end-to-end fixture.\n",
   );
-  const python = await choosePython({
-    repoRoot: workspace,
-    path: process.env.PATH ?? "",
-    probe: async ([bin, ...args], options) => {
-      const run = spawnSync(bin!, args, { env: options?.env ? options.env(process.env) : process.env, encoding: "utf8" });
-      return { code: run.status ?? -1, output: `${run.stdout ?? ""}${run.stderr ?? ""}`, stdout: run.stdout ?? "" };
-    },
-  });
-  if (python.prefix === null) throw new Error(`the Paper Wiki fixture needs the Python the app runs the wiki's scripts with: ${python.detail}`);
   const home = isolatedHome();
+  // The environment the prefix runs with below is the one it is chosen for (the client's rule).
+  const runEnv = { ...(process.env as Record<string, string>), ...home };
   try {
+    const python = await choosePython({
+      repoRoot: workspace,
+      path: process.env.PATH ?? "",
+      env: runEnv,
+      probe: async ([bin, ...args], options) => {
+        const run = spawnSync(bin!, args, { env: options?.env ? options.env(process.env) : process.env, encoding: "utf8" });
+        return { code: run.status ?? -1, output: `${run.stdout ?? ""}${run.stderr ?? ""}`, stdout: run.stdout ?? "" };
+      },
+    });
+    if (python.prefix === null) throw new Error(`the Paper Wiki fixture needs the Python the app runs the wiki's scripts with: ${python.detail}`);
     const [bin, ...args] = python.prefix;
     const script = join(workspace, "research-skills-hub", "open-paper-skills", "paper-wiki-manager", "scripts", "generate_viz.py");
-    const run = spawnSync(bin, [...args, script, wiki], { cwd: workspace, env: { ...(process.env as Record<string, string>), ...home }, encoding: "utf8" });
+    const run = spawnSync(bin, [...args, script, wiki], { cwd: workspace, env: runEnv, encoding: "utf8" });
     if (run.status !== 0) throw new Error(`generate_viz.py failed in the copy: ${run.stderr || run.stdout || run.error?.message}`);
   } finally {
     rmSync(home.HOME!, { recursive: true, force: true });
