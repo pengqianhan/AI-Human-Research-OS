@@ -398,6 +398,28 @@ class WhichGitTest(unittest.TestCase):
         self.assertEqual(find_git({"PATH": "/usr/bin"}, (), "darwin", exists_real, real, lambda c, t: "/Dev\n"),
                          "/Dev/libexec/git-real")
 
+    def test_the_stub_probe_runs_with_gits_environment(self):
+        seen = {}
+
+        def record(command, **kwargs):
+            seen.update(kwargs.get("env") or {"<inherited>": "1"})
+            return subprocess.CompletedProcess(command, 0, stdout=b"/Dev\n")
+
+        with mock.patch.dict(os.environ, {"DEVELOPER_DIR": "/elsewhere", "xcrun_db": "/elsewhere/db"}), \
+                mock.patch.object(git_state.subprocess, "run", record):
+            answer = git_state.xcode_select(["/usr/bin/xcode-select", "-p"], 1.0)
+        self.assertEqual(answer, "/Dev\n")
+        self.assertNotIn("<inherited>", seen)
+        self.assertNotIn("DEVELOPER_DIR", seen)   # xcode-select -p would print it instead of the selected folder
+        self.assertNotIn("xcrun_db", seen)
+
+    def test_variables_that_choose_the_program_are_dropped(self):
+        env = git_env({"PATH": "/bin", "DEVELOPER_DIR": "/x", "SDKROOT": "/x", "TOOLCHAINS": "x",
+                       "DYLD_INSERT_LIBRARIES": "/x.dylib", "DYLD_LIBRARY_PATH": "/x", "LD_PRELOAD": "/x.so",
+                       "LD_LIBRARY_PATH": "/x", "LDFLAGS": "-L/x", "xcrun_db": "/x", "XCRUN_VERBOSE": "1",
+                       "Xcrun_Nocache": "1", "XCRUNX": "kept: not the prefix xcrun_"})
+        self.assertEqual(sorted(k for k in env if not k.startswith("GIT_")), ["LDFLAGS", "PATH", "XCRUNX"])
+
     def shim_and_developer_git(self) -> str:
         """The developer folder's Git that replaces the shim here, or a skip where there is none to test. Also
         the fail-safe of the test below: it reads with /usr/bin first on PATH only after this, in this process,

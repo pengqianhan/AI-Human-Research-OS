@@ -72,10 +72,23 @@ def _log_stderr(line: str) -> None:
     print(f"harness: {line}", file=sys.stderr, flush=True)
 
 
+def chooses_the_program(key: str) -> bool:
+    """A variable that decides which program runs as `git` behind a path find_git accepted, or one that
+    xcrun reads (project_git.chooses_the_program, the twin): DEVELOPER_DIR, SDKROOT, and TOOLCHAINS (which
+    xcode-select and xcrun follow), xcrun_* in any case (xcrun_db names the cache that maps a tool to a
+    program), and DYLD_* (macOS) and LD_* (Linux), which make the dynamic loader load code into it. PATH
+    itself is trusted."""
+    key = key.upper()
+    return key in ("DEVELOPER_DIR", "SDKROOT", "TOOLCHAINS") or key.startswith(("XCRUN_", "DYLD_", "LD_"))
+
+
 def git_env(inherited: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
-    """The environment every git command here gets (codeGit.ts's gitEnv, plus GIT_ATTR_NOSYSTEM)."""
+    """The environment every git command here gets (codeGit.ts's gitEnv, plus GIT_ATTR_NOSYSTEM, and without
+    the variables that choose the program)."""
     source = os.environ if inherited is None else inherited
-    env = {key: value for key, value in source.items() if not key.upper().startswith("GIT_")}  # every GIT_* dropped
+    env = {key: value for key, value in source.items()
+           if not key.upper().startswith("GIT_")  # every GIT_* dropped
+           and not chooses_the_program(key)}  # nor what picks the program behind an accepted git path
     env["GIT_CONFIG_NOSYSTEM"] = "1"  # no system config
     env["GIT_CONFIG_GLOBAL"] = DEV_NULL  # no global config (the user's, or one a HOME planted)
     env["GIT_ATTR_NOSYSTEM"] = "1"  # no system attributes, which could pick a filter the repository's config defines
