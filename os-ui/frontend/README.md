@@ -101,6 +101,7 @@ os-ui/frontend/
     │   ├── format.ts       # date and inline-Markdown formatting helpers
     │   ├── projects.ts     # joins the portfolio table with each project's snapshot
     │   ├── agentCopy.ts    # what an empty conversation says, and its examples
+    │   ├── turnGit.ts      # the words of a turn's commit lines, from the harness's git field (pure, node-tested)
     │   ├── skills.ts       # store flattening and install-command builders, for the old shell (the Skills page's are in plugins/skills-hub/site/logic.ts)
     │   ├── mode.ts         # LIVE (dev server or desktop client) and DESKTOP
     │   └── desktop.ts      # the desktop client's window.osDesktop bridge

@@ -372,6 +372,18 @@ function ideaFixtures(workspace: string): void {
 }
 
 /**
+ * The conversation's commit lines (os-build/step3-split-and-git.md §6 S5): a
+ * project made from the template, in the temporary workspace only, that no
+ * other case reads. Its case makes it a Git repository and removes `.git`
+ * again, so the folder is as made here whatever ran before or after it.
+ */
+const GIT_PROJECT = "git_e2e";
+
+function gitFixtures(workspace: string): void {
+  cpSync(join(workspace, "projects-folder", "templates", "ai_research_template"), join(workspace, "projects-folder", GIT_PROJECT), { recursive: true });
+}
+
+/**
  * Skills Hub's fixtures (os-ui/PLUGINS.md Part 4, §5 C2), in the temporary
  * workspace only. The toggle cases click copy-form skills' copies, so the
  * installer renames a SKILL.md on every OS (the copy of the workspace
@@ -612,6 +624,7 @@ describe("desktop client on a Research OS folder", () => {
     skeletonFixtures(workspace);
     assetsFixtures(workspace);
     ideaFixtures(workspace);
+    gitFixtures(workspace);
     skillsFixtures(workspace);
     await wikiFixtures(workspace);
     userData = tempDir("os-client-data-");
@@ -737,6 +750,117 @@ describe("desktop client on a Research OS folder", () => {
     assert.equal(await strip.getAttribute("aria-expanded"), "false");
     await strip.click();
     await chat.waitFor();
+  });
+
+  test("a project turn shows the commit it started and ended on, and the short hash copies the full one", SLOW, async () => {
+    requireGit();
+    const dir = join(workspace, "projects-folder", GIT_PROJECT);
+    // The turn's prompt and done records' git, as the harness wrote them, for a failure message.
+    const recorded = () => {
+      const parse = (line: string) => {
+        try {
+          return JSON.parse(line) as { type?: string; cwd?: string; git?: unknown };
+        } catch {
+          return {}; // the line the harness is appending right now
+        }
+      };
+      for (const name of readdirSync(sessions).filter((f) => f.endsWith(".jsonl"))) {
+        const records = readFileSync(join(sessions, name), "utf8").split("\n").filter((line) => line.trim() !== "").map(parse);
+        // The harness records the folder with links resolved; the workspace is a real path already (Windows: any case).
+        if (records[0]?.cwd?.toLowerCase() === dir.toLowerCase()) {
+          return JSON.stringify(records.filter((r) => r.type === "prompt" || r.type === "done").map((r) => ({ type: r.type, git: r.git })));
+        }
+      }
+      return "no session in the project's folder";
+    };
+    const ws = screen(page, "workspace");
+    const chat = ws.getByRole("region", { name: `${GIT_PROJECT} agent`, exact: true });
+    const started = chat.locator("li").filter({ hasText: /^fake-claude · / });
+    const done = chat.locator("li").filter({ hasText: /^(done|failed: )/ });
+    const saved = await app.evaluate(({ clipboard }) => clipboard.readText());
+    const size = await windowSize({ width: 1440, height: 900 });
+    try {
+      // One commit of everything the folder holds, so its state at the start is "clean", whatever ran before.
+      git(dir, ["init", "-q", "-b", "main"]);
+      git(dir, ["add", "-A"]);
+      // The commit's identity on the command line: git()'s environment (no user or system config, no GIT_* from the
+      // suite's shell) without its author and committer variables, which would beat -c.
+      const env: Record<string, string> = {};
+      for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^git_/i.test(k)) env[k] = v;
+      Object.assign(env, { HOME: gitHome!, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: join(gitHome!, "empty.gitconfig") });
+      const commit = spawnSync(
+        "git",
+        ["-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", "commit", "-q", "-m", "e2e: the project as made"],
+        { cwd: dir, env, encoding: "utf8" },
+      );
+      assert.equal(commit.status, 0, `git commit failed: ${commit.stderr}`);
+      assert.equal(git(dir, ["log", "-1", "--format=%an/%ae/%cn/%ce"]).trim(), "test/test@example.invalid/test/test@example.invalid");
+      const hash = git(dir, ["rev-parse", "HEAD"]).trim();
+      const short = hash.slice(0, 7);
+      assert.equal(git(dir, ["status", "--porcelain", "--ignored", "--untracked-files=all"]), "", "everything in the folder is committed");
+
+      // Whatever ran before: the first snapshot, which lists the project, is there.
+      await page.getByText("Desktop client", { exact: true }).waitFor({ timeout: 150_000 });
+      await nav(page, "Projects").click();
+      await screen(page, "projects").getByRole("button", { name: `Open workspace: ${GIT_PROJECT}` }).click();
+      await ws.getByRole("heading", { name: GIT_PROJECT, exact: true }).waitFor();
+      const strip = ws.getByRole("button", { name: "Open conversation" });
+      if (await strip.isVisible()) await strip.click();
+      const list = chat.getByRole("button", { name: /^Conversations/ });
+      if ((await list.getAttribute("aria-expanded")) === "true") await list.click();
+      const composer = chat.locator('textarea[placeholder^="Message"]');
+      await composer.waitFor();
+      // Before Send: a new conversation with Claude Code, whose CLI the suite points at os-harness's fake (OS_HARNESS_CLAUDE), as the root agent's turn.
+      assert.equal(await chat.getByLabel("via").inputValue(), "claude");
+      await chat.getByText("new conversation · full", { exact: true }).waitFor();
+      await composer.fill("hello from the git e2e");
+      await chat.getByRole("button", { name: "Send", exact: true }).click();
+
+      // The stand-in's identity first, on the turn's "model · login" line.
+      await started.waitFor({ timeout: 90_000 });
+      assert.equal((await started.innerText()).split("\n")[0], "fake-claude · subscription", "the suite's stand-in ran the turn");
+      // Under it, the commit the turn started on: the harness's read returned a state, not a reason.
+      const startLine = started.locator('[data-git-line="start"]');
+      assert.equal((await startLine.count()) === 1 ? await startLine.textContent() : null, `on ${short} · clean`, `the recorded git: ${recorded()}`);
+      // After "done · … s", the commit it ended on: the stand-in writes nothing, so nothing is left.
+      await done.waitFor({ timeout: 90_000 });
+      assert.match((await done.innerText()).split("\n")[0]!, /^done · \d+\.\d s$/, `the turn ended: ${await done.innerText()}`);
+      const endLine = done.locator('[data-git-line="end"]');
+      assert.equal((await endLine.count()) === 1 ? await endLine.textContent() : null, `ended on ${short} · clean`, `the recorded git: ${recorded()}`);
+      assert.equal(git(dir, ["status", "--porcelain", "--ignored", "--untracked-files=all"]), "", "nothing was written into the folder during the turn");
+
+      // Each line's short hash is a button that copies the full one: the start's clicked, the end's from the keyboard.
+      await app.evaluate(({ clipboard }) => clipboard.writeText("before"));
+      const copyStart = startLine.getByRole("button", { name: `Copy the full hash of commit ${short}`, exact: true });
+      assert.equal(await copyStart.textContent(), short);
+      assert.equal(await copyStart.getAttribute("title"), "Copy the full hash");
+      await copyStart.click();
+      await started.getByRole("status").filter({ hasText: "Copied the full hash." }).waitFor({ state: "attached" });
+      assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), hash);
+      await app.evaluate(({ clipboard }) => clipboard.writeText("before"));
+      await endLine.getByRole("button", { name: `Copy the full hash of commit ${short}`, exact: true }).focus();
+      await page.keyboard.press("Enter");
+      await done.getByRole("status").filter({ hasText: "Copied the full hash." }).waitFor({ state: "attached" });
+      assert.equal(await app.evaluate(({ clipboard }) => clipboard.readText()), hash);
+
+      // The end's hash with the keyboard's focus ring, then the lines at rest: no hover, no focus ring.
+      await done.scrollIntoViewIfNeeded();
+      await shot(page, "turn-git-1440-end-hash-focused");
+      await page.mouse.move(0, 0);
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      for (const [w, h] of [[1440, 900], [1000, 720]] as const) {
+        await windowSize({ width: w, height: h });
+        await page.waitForTimeout(300);
+        await done.scrollIntoViewIfNeeded();
+        await shot(page, `turn-git-${w}-start-and-end-lines`);
+      }
+    } finally {
+      await windowSize(size);
+      await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), saved);
+      // The turn's end is read before .git goes, then no repository is left for a later case to read.
+      await done.waitFor({ timeout: 30_000 }).catch(() => undefined);
+      rmSync(join(dir, ".git"), { recursive: true, force: true });
+    }
   });
 
   /** The project's workspace with its Code tab open, and the Code view's frame. */

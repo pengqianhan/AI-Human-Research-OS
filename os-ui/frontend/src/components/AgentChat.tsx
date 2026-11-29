@@ -7,6 +7,8 @@ import { getPreferredAgent, setPreferredAgent } from "../lib/agentPref";
 import type { AgentId } from "../lib/agentPref";
 import { relativeTime, stripInlineMarkdown } from "../lib/format";
 import { desktop } from "../lib/desktop";
+import { endLine, shortHash, startLine, turnStart } from "../lib/turnGit";
+import type { GitLine } from "../lib/turnGit";
 import { MESSAGE_MAX, messageWithReferences, previewAfter, previewed as previewedOf, referenceKey, referenceText, scrollNote, togglePreview } from "../plugins/select";
 import type { Reference } from "../plugins/select";
 import { Icon } from "../shell/icons";
@@ -69,6 +71,8 @@ interface TraceEvent {
   model?: string | null;
   auth?: string;
   duration_ms?: number | null;
+  /** The repository's state, in `prompt` (the turn's start) and `done` (its end) records (os-harness/README.md). */
+  git?: unknown;
 }
 
 interface Session {
@@ -638,7 +642,13 @@ export function AgentChat({
       ) : (
         <ol className="mx-auto max-w-[72ch] space-y-2.5">
           {session.events.map((ev, i) => (
-            <EventRow key={i} ev={ev} agentLabel={AGENT_LABEL[session.meta.agent] ?? session.meta.agent} previous={session.events[i - 1]?.type} />
+            <EventRow
+              key={i}
+              ev={ev}
+              agentLabel={AGENT_LABEL[session.meta.agent] ?? session.meta.agent}
+              previous={session.events[i - 1]?.type}
+              startGit={ev.type === "started" || ev.type === "done" ? turnStart(session.events, i) : undefined}
+            />
           ))}
           {running && <li className="text-[12px] font-medium text-accent">working…</li>}
         </ol>
@@ -670,7 +680,58 @@ export function AgentChat({
   );
 }
 
-function EventRow({ ev, agentLabel, previous }: { ev: TraceEvent; agentLabel: string; previous: string | undefined }) {
+/**
+ * A turn's commit line (os-build/step3-split-and-git.md §6 S5): in the type of
+ * the line it sits in, in the muted colour. The short hash is a button that
+ * copies the full one and looks like the text around it, as the mockup draws it.
+ */
+function TurnGitLine({ line, which }: { line: GitLine; which: "start" | "end" }) {
+  const [said, setSaid] = useState("");
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const hash = line.hash;
+
+  async function copy(full: string) {
+    let words: string;
+    try {
+      // The app's one copy path, as its other copy buttons use it; the client allows it (clipboard-sanitized-write).
+      await navigator.clipboard.writeText(full);
+      words = "Copied the full hash.";
+    } catch {
+      words = "Copying is not available here.";
+    }
+    setSaid(words);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setSaid(""), 1600);
+  }
+
+  return (
+    <>
+      <div data-git-line={which} className="text-muted [overflow-wrap:anywhere]">
+        {line.before}
+        {hash !== undefined && (
+          <button
+            type="button"
+            onClick={() => void copy(hash)}
+            aria-label={`Copy the full hash of commit ${shortHash(hash)}`}
+            title="Copy the full hash"
+            className="font-mono-heading underline decoration-dotted underline-offset-2 hover:text-accent"
+          >
+            {shortHash(hash)}
+          </button>
+        )}
+        {line.after}
+      </div>
+      {hash !== undefined && (
+        <span role="status" className="sr-only">
+          {said}
+        </span>
+      )}
+    </>
+  );
+}
+
+function EventRow({ ev, agentLabel, previous, startGit }: { ev: TraceEvent; agentLabel: string; previous: string | undefined; startGit: unknown }) {
   switch (ev.type) {
     case "prompt":
       return (
@@ -711,18 +772,30 @@ function EventRow({ ev, agentLabel, previous }: { ev: TraceEvent; agentLabel: st
       return <li className="pl-2 text-[12px] text-warn">! {ev.message}</li>;
     case "declined":
       return <li className="pl-2 text-[12px] text-warn">× declined {ev.request}</li>;
-    case "started":
+    case "started": {
+      const start = startLine(startGit);
       return (
         <li className="font-mono-heading pl-2 text-[10.5px] text-faint">
           {ev.model ?? "model ?"} · {ev.auth ?? "auth ?"}
+          {start !== null && <TurnGitLine line={start} which="start" />}
         </li>
       );
-    case "done":
+    }
+    case "done": {
+      const end = endLine(startGit, ev.git);
+      const line = end !== null && <TurnGitLine line={end} which="end" />;
       return ev.ok ? (
-        <li className="pl-2 text-[11.5px] text-accent">done{typeof ev.duration_ms === "number" ? ` · ${(ev.duration_ms / 1000).toFixed(1)} s` : ""}</li>
+        <li className="pl-2 text-[11.5px] text-accent">
+          done{typeof ev.duration_ms === "number" ? ` · ${(ev.duration_ms / 1000).toFixed(1)} s` : ""}
+          {line}
+        </li>
       ) : (
-        <li className="pl-2 text-[12px] text-danger">failed: {ev.error}</li>
+        <li className="pl-2 text-[12px] text-danger">
+          failed: {ev.error}
+          {line}
+        </li>
       );
+    }
     default:
       return null;
   }

@@ -133,6 +133,12 @@ agent logins or a first open on a real desktop, so on each of your machines:
       the left lists that project's sessions under **Conversations**, and
       collapses to a thin strip and back. The tabs are **Overview**, **Idea**,
       **Code**, **Skeleton**, **Assets**, **Paper**.
+- [ ] **A turn's commit lines.** Send a short message in a project's
+      conversation and read the turn: under its "model · login" line, the
+      commit it started on ("on c4d4a85 · clean", "on c4d4a85 · 3 changed,
+      1 new", "no commit yet", "not a Git repository", or "Git not found");
+      after "done · … s", the commit it ended on ("ended on c4d4a85 · …").
+      Click the short hash, then paste: the full hash.
 - [ ] **The Code view.** In a project's workspace, click the **Code** tab:
       - **Files** lists the project's `Code/` folder on the left; click a
         folder to open it and a file to read it on the right (it says
