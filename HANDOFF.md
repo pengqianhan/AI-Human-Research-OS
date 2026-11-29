@@ -307,8 +307,8 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       step 3 is built here first and imported after; the app is renamed
       "SuperResearch OS". That reverses the design's order (§7) and its
       classes R and Dv (§4). The kit's manifest is rewritten to that rule, and
-      the export has two modes: the real import (424 files, no workspace at
-      the root) and a rehearsal that adds a placeholder workspace (448 files).
+      the export has two modes: the real import (427 files, no workspace at
+      the root) and a rehearsal that adds a placeholder workspace (451 files).
       **The import's condition** is the command sequence in
       [os-build/import/README.md](os-build/import/README.md), run on the real
       import. On 2026-11-27 it stops at the product's `verify.sh`: its
@@ -362,8 +362,13 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       design has no words for (`git-too-old`, `git-file-or-link`, `refused`,
       `timed-out`, `failed`) should show anything (they show nothing), and
       whether a copy should be confirmed on screen (it is announced to a
-      screen reader only). Next, in this repository: step 3's remaining pull
-      requests, each page after its mockup. Every step 3 pull request that adds or removes a product file
+      screen reader only). The project template has a `.gitignore`
+      (logs, LaTeX output, `.env`, `.venv/`, `__pycache__/`, `.DS_Store`)
+      and the example's has the same rules, so a project that is its own
+      repository is not dirty after every run (design §5.8 c); no tracked
+      file became ignored, and a project made by `new` gets the file. Next,
+      in this repository: step 3's remaining pull requests, each page after
+      its mockup. Every step 3 pull request that adds or removes a product file
       updates [`os-build/import/manifest.json`](os-build/import/manifest.json)
       in the same pull request. The import, making the repository public,
       and removing the product's files from here each wait for the Human
