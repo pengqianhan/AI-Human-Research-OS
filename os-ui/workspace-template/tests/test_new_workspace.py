@@ -178,9 +178,10 @@ class BuildTest(Base):
         self.assertEqual(module.NO_LINKS - {-1}, set(members))
         windows = OSError(errno.EINVAL, "A required privilege is not held by the client")
         windows.winerror = 1314
-        for exc in [OSError(e, os.strerror(e)) for e in members] + [windows]:
+        # By position: on Linux ENOTSUP and EOPNOTSUPP are one number, and each case needs a target of its own.
+        for at, exc in enumerate([OSError(e, os.strerror(e)) for e in members] + [windows]):
             with self.subTest(errno=errno.errorcode.get(exc.errno), winerror=getattr(exc, "winerror", None)):
-                target = self.out / f"ws-{exc.errno}-{getattr(exc, 'winerror', 0)}"
+                target = self.out / f"ws-{at}"
                 with mock.patch.object(module, "make_link", side_effect=exc):
                     code, events = self.run_in_process(module, target)
                 self.assertEqual(code, 0, events)

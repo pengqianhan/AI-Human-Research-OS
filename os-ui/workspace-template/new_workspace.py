@@ -37,8 +37,8 @@ sees, and after SIGINT, SIGTERM, SIGHUP, or SIGQUIT (even back to back, even whe
 blocked), it removes that folder, so nothing is left at the target; if the removal fails, the failed
 event names the folder (`left`). Any other terminating signal (SIGKILL, SIGUSR1, SIGALRM, ...) and a power
 loss leave it beside the target. A stop during a Git run is recorded and takes effect when the run has
-returned, within project_git.py's deadline, so Git is never left running. The system's temporary folder
-is never used.
+returned, within project_git.py's deadline, so a stop never leaves Git running (a SIGKILL sent sooner than
+that deadline, while Git hangs, does: README.md). The system's temporary folder is never used.
 
 The workspace is a Git repository with no commit: `git init` on branch main, with an empty template.
 Git is found before anything is written and finding it starts no Git, so `no-git` writes nothing;
@@ -50,7 +50,8 @@ Output is data, not sentences (the screen's words belong to the app): one event 
 is not printable, and the backslash, escaped. The events, the step names, and the fixed reason codes are
 listed in README.md. The exit status agrees with the last event: 0 after `done`, 1 after `failed`, which
 every failure prints, a fault of the command's own included; from the moment the build has ended, a stop
-changes neither. A usage error exits 2 (argparse's own message).
+changes neither (where the platform can block signals; Windows has not run). A usage error exits 2
+(argparse's own message).
 
 Standard library only, Python 3.12.
 """

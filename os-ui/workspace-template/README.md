@@ -111,9 +111,14 @@ branch `main`, with an empty template. Nothing is added or committed, no
      `xcode-select`, `--version` and the init. The stop is recorded, the run
      returns within `project_git.py`'s deadline (10 seconds), and then the
      stop takes effect. So `interrupted` can lag a Git run by up to that
-     deadline, and Git is never left running. Git inherits no blocked or
-     ignored signal: the command swaps its handlers for the run instead of
-     blocking signals.
+     deadline, and a stop never leaves Git running. A caller that follows a
+     stop with SIGKILL must first wait that deadline and a moment more: Git
+     runs in its own session, so a SIGKILL sent sooner, while Git hangs, ends
+     the command and leaves both that Git and the build folder. Git
+     inherits no blocked or ignored signal: the command swaps its handlers
+     for the run instead of blocking signals, and it installs its own handler
+     over a stop the caller had set to be ignored (as `nohup` does for
+     SIGHUP), so such a stop ends the build too.
   4. The new `.git` is checked against what a clean init writes right after
      the init, and again just before the rename.
 
@@ -149,7 +154,9 @@ a screen shows belong to the app.
 - Once the build has ended, the stop signals are blocked and what is pending
   is dropped. As a script, they stay blocked until the process exits. So a
   stop sent after the last event changes neither the outcome nor the exit
-  status.
+  status. The block is the main thread's; a second layer covers a stop that
+  reaches another thread once the last event is printing. This holds where
+  the platform can block signals: not on Windows, where none of it has run.
 - A caller that must choose between them trusts the last event.
 - A usage error, such as the `--example` option, which this stage does not
   accept, exits 2 with argparse's own message.
