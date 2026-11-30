@@ -62,10 +62,13 @@ jobs:
       # A workspace made from nothing by os-ui/workspace-template/new_workspace.py,
       # built into the runner's temporary folder and checked there: it opens,
       # its own programs run on it, and nothing of this checkout came along.
+      # Then one with the example project, whose one commit the manifest pins,
+      # made from this checkout's committed tree, with its bundle built too.
       - name: A new workspace builds and works
         run: |
-          uv run --no-project --python "$(cat .python-version)" -- python -I -B \
-            os-ui/workspace-template/check_workspace.py "$RUNNER_TEMP/new-workspace"
+          py() { uv run --no-project --python "$(cat .python-version)" -- python -I -B "$@"; }
+          py os-ui/workspace-template/check_workspace.py "$RUNNER_TEMP/new-workspace"
+          py os-ui/workspace-template/check_workspace.py "$RUNNER_TEMP/new-workspace-example" --example nanochat_cpu
 
       # A committed viz.html that lags its notes still validates, so compare it
       # with a fresh render.
