@@ -19,7 +19,7 @@ NAMES = ["build", "markers", "tree", "git-clean", "own-content", "stub-links", "
 
 
 def check(source: Path, folder: Path):
-    done = subprocess.run([sys.executable, "-I", str(source / CHECK_REL), str(folder)],  # as CI starts it
+    done = subprocess.run([sys.executable, "-I", "-B", str(source / CHECK_REL), str(folder)],  # as CI starts it
                           capture_output=True, text=True, timeout=600)
     lines = {}
     for line in done.stdout.splitlines():
@@ -72,6 +72,42 @@ class CheckTest(unittest.TestCase):
         code, lines, text = check(src, self.tmp / "run")
         self.assertEqual((code, lines.get("tree")), (1, "FAIL"), text)
         self.assertIn("unnamed unnamed.txt", text)
+
+    def test_a_swapped_copy_stub_or_viz_fails(self):
+        for rel in ("os-harness/core.py", "memory/MEMORY.md", "paper-wiki/viz.html"):
+            with self.subTest(rel=rel):
+                base = self.tmp / rel.replace("/", "-")
+                base.mkdir()
+                src = s.make_source(base, extra=(CHECK_REL,))
+                script = src / s.SCRIPT_REL
+                text = script.read_text(encoding="utf-8")
+                guard = 'if __name__ == "__main__":'
+                script.write_text(text.replace(guard, (
+                    "_real_render = render\n\n\n"
+                    "def render(plan, viz, folder):\n"
+                    "    _real_render(plan, viz, folder)\n"
+                    f"    (folder / {rel!r}).write_text('swapped')  # what an agent able to write the parent could do\n\n\n"
+                    + guard), 1), encoding="utf-8")
+                code, lines, out = check(src, base / "run")
+                self.assertEqual((code, lines.get("tree")), (1, "FAIL"), out)
+                self.assertIn(rel, out)
+
+    def test_a_link_pointed_elsewhere_fails(self):
+        src = s.make_source(self.tmp, extra=(CHECK_REL,))
+        script = src / s.SCRIPT_REL
+        text = script.read_text(encoding="utf-8")
+        guard = 'if __name__ == "__main__":'
+        script.write_text(text.replace(guard, (
+            "_real_render = render\n\n\n"
+            "def render(plan, viz, folder):\n"
+            "    _real_render(plan, viz, folder)\n"
+            "    link = folder / '.claude' / 'skills' / 'paper-search'\n"
+            "    link.unlink()\n"
+            "    link.symlink_to('../../research-skills-hub/open-paper-skills/project-dispatch')\n\n\n" + guard), 1),
+            encoding="utf-8")
+        code, lines, out = check(src, self.tmp / "run")
+        self.assertEqual((code, lines.get("tree")), (1, "FAIL"), out)
+        self.assertIn(".claude/skills/paper-search links to", out)
 
     def test_a_git_that_is_not_a_clean_init_fails(self):
         src = s.make_source(self.tmp, extra=(CHECK_REL,))

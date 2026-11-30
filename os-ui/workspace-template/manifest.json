@@ -144,9 +144,9 @@
     }
   },
   "generated": {
-    "about": "Files rendered while the workspace is built, by the workspace's own copies.",
+    "about": "Files rendered while the workspace is built, in new_workspace.py's own process, from the source's files; nothing is read from the build folder.",
     "files": {
-      "paper-wiki/viz.html": "rendered from the stub wiki in new_workspace.py's own process by the source's research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/generate_viz.py, read once (the workspace's copy is those bytes) and executed, never imported"
+      "paper-wiki/viz.html": "rendered in new_workspace.py's own process by the source's research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/generate_viz.py (read once and executed, never imported; the workspace's copy is those bytes), from the template's wiki stubs in the source, stubs/paper-wiki/, held to the stubs named above"
     }
   },
   "example": {

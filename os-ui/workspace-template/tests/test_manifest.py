@@ -145,19 +145,40 @@ class EntryCheckTest(unittest.TestCase):
         self.assertEqual((reason, detail["rule"]), ("bad-manifest", "link-in-path"))
         self.assertTrue(detail["entry"].startswith("os-harness/"))
 
-    def test_destinations_differing_only_by_case_or_normalisation_are_duplicates(self):
-        def by_case(data):
-            data["links"]["files"][".claude/skills/Paper-Search"] = "../../research-skills-hub/open-paper-skills/paper-search"
+    def test_destinations_differing_only_by_case_are_duplicates(self):
+        reason, detail = self.refused(lambda data: data["links"]["files"].update(
+            {".claude/skills/Paper-Search": "../../research-skills-hub/open-paper-skills/paper-search"}))
+        self.assertEqual((reason, detail["rule"], detail["entry"]), ("bad-manifest", "duplicate", ".claude/skills/Paper-Search"))
 
-        def by_form(data):
-            data["stubs"]["files"]["ideas/café.md"] = "stubs/ideas/log.md"
-            data["stubs"]["files"]["ideas/café.md"] = "stubs/ideas/log.md"
-
-        for change in (by_case, by_form):
-            with self.subTest(change=change.__name__):
+    def test_a_name_outside_the_ascii_set_or_ending_with_a_dot_is_refused(self):
+        greek = ("ideas/\u1fb7.md", "ideas/\u0391\u0342\u0345.md")  # a pair a case-folding volume merges
+        cases = {
+            "non-ascii stub": lambda data: data["stubs"]["files"].update({"ideas/caf\u00e9.md": "stubs/ideas/log.md"}),
+            "the reviewer's Greek pair": lambda data: data["stubs"]["files"].update({g: "stubs/ideas/log.md" for g in greek}),
+            "trailing dot": lambda data: data["copies"]["files"].__setitem__(
+                data["copies"]["files"].index("os-harness/core.py"), "os-harness/core.py."),
+            "a tilde": lambda data: data["stubs"]["files"].update({"ideas/notes~.md": "stubs/ideas/log.md"}),
+            "a space": lambda data: data["stubs"]["files"].update({"ideas/my notes.md": "stubs/ideas/log.md"}),
+            "a stub source": lambda data: data["stubs"]["files"].update({"ideas/x.md": "stubs/ideas/l\u00f6g.md"}),
+        }
+        for name, change in cases.items():
+            with self.subTest(case=name):
                 shutil.copy2(s.TEMPLATE / "manifest.json", self.src / s.TEMPLATE_REL / "manifest.json")
                 reason, detail = self.refused(change)
-                self.assertEqual((reason, detail["rule"]), ("bad-manifest", "duplicate"))
+                self.assertEqual((reason, detail["rule"]), ("bad-manifest", "not-a-name"))
+
+    def test_a_link_target_outside_the_ascii_set_is_refused(self):
+        reason, detail = self.refused(lambda data: data["links"]["files"].update(
+            {".claude/skills/paper-search": "../../research-skills-hub/open-paper-skills/paper-se\u0430rch"}))
+        self.assertEqual((reason, detail["rule"]), ("bad-manifest", "link-target"))
+
+    def test_every_shipped_name_fits_the_set(self):
+        module = s.load_module(s.TEMPLATE / "new_workspace.py", "new_workspace_names")
+        m = s.manifest()
+        names = [*m["copies"]["files"], *m["stubs"]["files"], *m["stubs"]["files"].values(), *m["links"]["files"],
+                 *m["generated"]["files"], *s.not_copied(m)]
+        self.assertEqual([n for n in names if module.path_problem(n)], [])
+        self.assertEqual([t for t in m["links"]["files"].values() if module.path_problem(t.replace("../", ""))], [])
 
     def test_a_path_inside_a_link_spelled_in_another_case_is_refused(self):
         """The reviewer's four links: on a case-folding volume `.claude/Skills` is `.claude/skills`, so the

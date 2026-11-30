@@ -76,7 +76,7 @@ def edit_manifest(src: Path, change) -> None:
 def run(src: Path, *args: str, env: Optional[Dict[str, str]] = None, timeout: float = 120) -> Tuple[int, List[dict], str]:
     """Run a source's new_workspace.py with --json: (exit code, events, stderr). Every stdout line must be JSON."""
     done = subprocess.run(
-        [sys.executable, "-I", str(src / SCRIPT_REL), *args, "--json"],  # isolated, as documented
+        [sys.executable, "-I", "-B", str(src / SCRIPT_REL), *args, "--json"],  # isolated, no bytecode, as documented
         stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout, env=env,
     )
     events = [json.loads(line) for line in done.stdout.splitlines()]
@@ -137,7 +137,7 @@ def dangling(rel: str, text: str, paths: set) -> List[str]:
 
 # --- A fake Git, for the failure cases ---------------------------------------------
 
-FAKE_GIT = '''#!{python}
+FAKE_GIT = '''#!{python} -IB
 import os, sys, time
 mode = os.environ.get("FAKE_GIT_MODE", "clean")
 args = sys.argv[1:]

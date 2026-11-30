@@ -6,6 +6,7 @@ No test writes a name or an email into any config."""
 
 from __future__ import annotations
 
+import ast
 import inspect
 import io
 import json
@@ -233,12 +234,17 @@ class WhereGitRunsTest(Base):
         self.assertEqual(calls, [[git, "--version"], s.project_git().init_command([git], build)])
         self.assertIn(f"--git-dir={build / '.git'}", calls[1])
 
+    def test_the_script_turns_bytecode_off_before_anything_else(self):
+        """Every start here carries -I -B; the script's own first statement keeps a start without them from
+        writing bytecode too (the Python itself, before that statement, is out of its reach)."""
+        tree = ast.parse((s.TEMPLATE / "new_workspace.py").read_text(encoding="utf-8"))
+        body = [node for node in tree.body if not (isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant))]
+        self.assertIsInstance(body[0], ast.ImportFrom)  # from __future__ import annotations
+        self.assertEqual(ast.unparse(body[1]), "import sys")
+        self.assertEqual(ast.unparse(body[2]), "sys.dont_write_bytecode = True")
+
     def test_loading_the_git_module_writes_no_bytecode_into_the_source(self):
-        env = s.env_with(self.fake, FAKE_GIT_MODE="clean")
-        env.pop("PYTHONDONTWRITEBYTECODE", None)  # and no -B: the script itself must hold bytecode off
-        done = subprocess.run([sys.executable, str(self.src / s.SCRIPT_REL), str(self.out / "ws"), "--json"],
-                              capture_output=True, text=True, timeout=120, env=env)
-        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.run_fake("clean")[0], 0)
         self.assertEqual(sorted(str(p) for p in self.src.rglob("__pycache__")), [])
 
     def test_the_git_found_on_macos_is_never_the_shim(self):

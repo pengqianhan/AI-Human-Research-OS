@@ -4,8 +4,9 @@
     uv run --no-project --python 3.12 -- python os-ui/workspace-template/check_workspace.py <folder>
 
 <folder> must be absent or empty. The check writes only inside it: the workspace at <folder>/workspace,
-built by this source's new_workspace.py, started isolated (python -I) as documented, and a throwaway HOME
-at <folder>/home. Every program it starts runs as this Python, in the workspace, with that HOME (and USERPROFILE), with CODEX_HOME,
+built by this source's new_workspace.py, started isolated and without bytecode (python -I -B) as
+documented, and a throwaway HOME at <folder>/home. Every Python it starts carries -I -B (a script through
+a small runner that puts the script's own folder on sys.path, as a plain start would) and runs as this Python, in the workspace, with that HOME (and USERPROFILE), with CODEX_HOME,
 CLAUDE_CONFIG_DIR, and OS_HARNESS_SESSIONS unset, and with bytecode off. None of them uses the network.
 
 The checks, each printed as OK, FAIL, REPORT (never fails), or SKIP with its reason:
@@ -13,7 +14,9 @@ The checks, each printed as OK, FAIL, REPORT (never fails), or SKIP with its rea
   markers        the client's three markers (AGENTS.md, os-harness/harness.py, os-ui/generator/generate.py)
   tree           right after the build, before any program runs on it: the workspace's files and links are
                  exactly the manifest's (with the links' copies where a link was copied) plus .git/HEAD and
-                 .git/config, so a file the manifest does not name fails
+                 .git/config, so a file the manifest does not name fails; each copy and each stub has its
+                 source's bytes, each link its target, and viz.html the bytes generate_visualization writes
+                 for the template's wiki stubs
   git-clean      the finished .git is what project_git's clean-init check accepts
   own-content    where the source is a Git checkout: no non-empty file of the workspace other than a copy
                  has the content of a file the source tracks outside this template folder
@@ -30,17 +33,20 @@ Exit 0 when nothing failed, 1 otherwise, 2 on a usage error. Standard library on
 
 from __future__ import annotations
 
-import argparse
-import hashlib
-import json
-import os
-import re
-import subprocess
 import sys
-import types
-from pathlib import Path
-from typing import Dict, List, Optional, Tuple
-from urllib.parse import unquote
+
+sys.dont_write_bytecode = True  # first thing, as new_workspace.py does
+
+import argparse  # noqa: E402
+import hashlib  # noqa: E402
+import json  # noqa: E402
+import os  # noqa: E402
+import re  # noqa: E402
+import subprocess  # noqa: E402
+import types  # noqa: E402
+from pathlib import Path  # noqa: E402
+from typing import Dict, List, Optional  # noqa: E402
+from urllib.parse import unquote  # noqa: E402
 
 TEMPLATE = Path(__file__).resolve().parent
 ROOT = TEMPLATE.parent.parent  # the source root, by the same rule as new_workspace.py
@@ -135,9 +141,20 @@ def child_env(home: Path) -> Dict[str, str]:
     return env
 
 
-def run(args: List[str], cwd: Path, env: Dict[str, str], flags: Tuple[str, ...] = ("-B",)) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, *flags, *args], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
-                          capture_output=True, text=True, timeout=TIMEOUT)
+# Runs a script under -I as a plain start would: its own folder first on sys.path, then the script as __main__.
+SCRIPT_RUNNER = ("import os, runpy, sys; script = sys.argv[1]; sys.argv = sys.argv[1:]; "
+                 "sys.path.insert(0, os.path.dirname(os.path.abspath(script))); runpy.run_path(script, run_name='__main__')")
+
+
+def run(args: List[str], cwd: Path, env: Dict[str, str], direct: bool = False) -> subprocess.CompletedProcess:
+    """A Python child with -I -B: `args` after `-c <code>` when it starts with "-c", else a script through
+    SCRIPT_RUNNER; `direct` starts a script as itself (the builder, which needs no folder on sys.path)."""
+    if args[0] == "-c" or direct:
+        command = [sys.executable, "-I", "-B", *args]
+    else:
+        command = [sys.executable, "-I", "-B", "-c", SCRIPT_RUNNER, *args]
+    return subprocess.run(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                          timeout=TIMEOUT)
 
 
 def tail(done: subprocess.CompletedProcess) -> str:
@@ -216,7 +233,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     copies = set(manifest["copies"]["files"])
 
     # build: the result contract
-    done = run([str(TEMPLATE / "new_workspace.py"), str(ws), "--json"], folder, env, ("-I",))
+    done = run([str(TEMPLATE / "new_workspace.py"), str(ws), "--json"], folder, env, direct=True)
     try:
         events = [json.loads(line) for line in done.stdout.splitlines()]
     except ValueError:
@@ -249,10 +266,25 @@ def main(argv: Optional[List[str]] = None) -> int:
         else:
             want[link] = "link"
     got = workspace_entries(ws)
-    report.check("tree", [f"unnamed {rel}" for rel in sorted(set(got) - set(want))]
-                 + [f"missing {rel}" for rel in sorted(set(want) - set(got))]
-                 + [f"{rel} is a {got[rel]}, not a {want[rel]}" for rel in sorted(set(got) & set(want)) if got[rel] != want[rel]],
-                 f"{len(got)} files and links, as the manifest names them")
+    problems = ([f"unnamed {rel}" for rel in sorted(set(got) - set(want))]
+                + [f"missing {rel}" for rel in sorted(set(want) - set(got))]
+                + [f"{rel} is a {got[rel]}, not a {want[rel]}" for rel in sorted(set(got) & set(want)) if got[rel] != want[rel]])
+    sources = {rel: rel for rel in copies} | {dest: f"{TEMPLATE_REL}/{src}" for dest, src in manifest["stubs"]["files"].items()}
+    for link, target in manifest["links"]["files"].items():
+        if link in copied_links:
+            base = os.path.normpath(os.path.join(os.path.dirname(link), target)).replace(os.sep, "/")
+            sources.update({link + rel[len(base):]: rel for rel in copies if rel.startswith(base + "/")})
+        elif got.get(link) == "link" and os.readlink(ws / link) != target:
+            problems.append(f"{link} links to {os.readlink(ws / link)}, not {target}")
+    for rel, src in sorted(sources.items()):
+        if got.get(rel) == "file" and (ws / rel).read_bytes() != (ROOT / src).read_bytes():
+            problems.append(f"{rel} differs from its source {src}")
+    viz = load(ROOT / HUB / "paper-wiki-manager/scripts/generate_viz.py", "generate_viz_for_check")
+    reference = folder / "viz-reference.html"
+    viz.generate_visualization(TEMPLATE / "stubs" / "paper-wiki", reference, bundle_name=nw.BUNDLE_NAME)
+    if got.get("paper-wiki/viz.html") == "file" and (ws / "paper-wiki/viz.html").read_bytes() != reference.read_bytes():
+        problems.append("paper-wiki/viz.html differs from a fresh render of the template's wiki stubs")
+    report.check("tree", problems, f"{len(got)} files and links as the manifest names them, with their sources' bytes")
 
     # git-clean: what a clean guarded init writes, and nothing else
     pg_check = load(ROOT / HUB / "research-project-manager/scripts/project_git.py", "project_git_for_clean_check")
@@ -291,7 +323,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     # git-state: the harness's own read, no agent and no turn
     probe = ("import json, sys; sys.path.insert(0, 'os-harness'); import git_state; "
              "print(json.dumps(git_state.read_git('.')))")
-    state = run(["-E", "-s", "-c", probe], ws, env)
+    state = run(["-c", probe], ws, env)
     try:
         value = json.loads(state.stdout.strip().splitlines()[-1])
     except (ValueError, IndexError):

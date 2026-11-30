@@ -26,13 +26,19 @@ class ReadmeTest(unittest.TestCase):
         raised |= set(re.findall(r'"reason": "([a-z-]+)"', self.source))
         self.assertEqual(documented, raised)
 
-    def test_every_rule_the_script_can_give_is_documented(self):
-        rules = set(re.findall(r'rule="([a-z-]+)"', self.source))
-        rules |= set(re.findall(r'return "([a-z-]+)"', self.source.split("def path_problem", 1)[1].split("\ndef ", 1)[0]))
-        rules |= set(re.findall(r'exec_source\(plan, [A-Z_\[\]".a-z/-]+, "([a-z-]+)"', self.source))
-        self.assertTrue({"git-module", "renderer-module", "link-in-path"} <= rules, rules)
-        missing = sorted(rule for rule in rules if f"`{rule}`" not in self.readme)
-        self.assertEqual(missing, [])
+    def test_every_rule_is_in_its_reasons_list(self):
+        """Each rule in the list of the reason that gives it: bad-manifest's list, and bad-source's row."""
+        src = self.source
+        manifest_rules = set(re.findall(r'Refused\("bad-manifest"[^)]*rule="([a-z-]+)"', src))
+        manifest_rules |= set(re.findall(r'return "([a-z-]+)"', src.split("def path_problem", 1)[1].split("\ndef ", 1)[0]))
+        source_rules = set(re.findall(r'Refused\("bad-source"[^)]*rule="([a-z-]+)"', src))
+        source_rules |= set(re.findall(r'exec_source\(plan, [A-Z_\[\]".a-z/-]+, "([a-z-]+)"', src))
+        self.assertTrue({"not-a-name", "link-in-path", "render-input"} <= manifest_rules, manifest_rules)
+        self.assertTrue({"git-module", "renderer-module", "render-input", "layout"} <= source_rules, source_rules)
+        listed = self.readme.split("The `bad-manifest` rules:", 1)[1].split("\n## ", 1)[0]
+        self.assertEqual(set(re.findall(r"^\s*- `([a-z-]+)`", listed, re.M)), manifest_rules)
+        row = next(line for line in self.readme.splitlines() if line.startswith("| `bad-source` |"))
+        self.assertEqual(set(re.findall(r"\(`([a-z-]+)`\)", row)), source_rules)
 
 
 if __name__ == "__main__":

@@ -13,6 +13,7 @@ import os
 import py_compile
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -108,18 +109,41 @@ class RenderTest(Base):
         self.assertEqual((self.out / "ws" / "paper-wiki" / "viz.html").read_bytes(), (self.tmp / "reference.html").read_bytes())
 
     def test_no_child_python_starts_only_git(self):
+        """Every way a process can start, watched: subprocess.Popen, and os's fork, exec, spawn, posix_spawn,
+        system, and popen. Only the fake Git may start (Popen may use posix_spawn for it)."""
         module = self.module()
-        real = subprocess.Popen
+        git = str(self.fake / "git")
+        real_popen = subprocess.Popen
         started = []
 
-        def record(args, *rest, **kwargs):
-            started.append(args[0] if isinstance(args, (list, tuple)) else args)
-            return real(args, *rest, **kwargs)
+        def popen(args, *rest, **kwargs):
+            started.append(("Popen", args[0] if isinstance(args, (list, tuple)) else args))
+            return real_popen(args, *rest, **kwargs)
 
-        with mock.patch.object(subprocess, "Popen", side_effect=record):
+        def watcher(name, real):
+            def watch(*args, **kwargs):
+                program = str(args[0]) if args else ""
+                started.append((name, program))
+                if name in ("posix_spawn", "posix_spawnp") and program == git:
+                    return real(*args, **kwargs)
+                raise AssertionError(f"os.{name} started {program!r}")
+            return watch
+
+        names = [n for n in ("fork", "forkpty", "system", "popen", "posix_spawn", "posix_spawnp", "execl", "execle",
+                             "execlp", "execlpe", "execv", "execve", "execvp", "execvpe", "spawnl", "spawnle", "spawnlp",
+                             "spawnlpe", "spawnv", "spawnve", "spawnvp", "spawnvpe") if hasattr(os, n)]
+        patches = [mock.patch.object(os, n, watcher(n, getattr(os, n))) for n in names]
+        patches.append(mock.patch.object(subprocess, "Popen", side_effect=popen))
+        for patch in patches:
+            patch.start()
+        try:
             code, events = self.in_process(module, self.out / "ws")
+        finally:
+            for patch in reversed(patches):
+                patch.stop()
         self.assertEqual(code, 0, events)
-        self.assertEqual(set(started), {str(self.fake / "git")}, "a program other than Git was started")
+        self.assertTrue(started)
+        self.assertEqual({program for _, program in started}, {git}, f"a program other than Git was started: {started}")
 
     def test_the_build_folders_copies_are_never_run(self):
         module = self.module()
@@ -154,14 +178,15 @@ class RenderTest(Base):
         self.assertEqual(outside.read_text(), "theirs")
         self.assertEqual(self.leftovers(), [])
 
-    def test_pythonexecutable_starts_nothing(self):
+    def test_an_impostor_as_sys_executable_starts_nothing(self):
+        """What PYTHONEXECUTABLE does to a start that reads it (without -I): sys.executable is another program."""
         script = self.tmp / "impostor"
-        script.write_text(f"#!/bin/sh\n{sys.executable} -c {self.planted()!r}\n")
+        script.write_text(f"#!/bin/sh\n{sys.executable} -I -B -c {self.planted()!r}\n")
         os.chmod(script, 0o755)
-        env = s.env_with(self.fake, PYTHONEXECUTABLE=str(script))
-        done = subprocess.run([sys.executable, str(self.src / s.SCRIPT_REL), str(self.out / "ws"), "--json"],
-                              capture_output=True, text=True, timeout=120, env=env)  # not isolated, on purpose
-        self.assertEqual(done.returncode, 0, done.stderr)
+        module = self.module()
+        with mock.patch.object(sys, "executable", str(script)):
+            code, events = self.in_process(module, self.out / "ws")
+        self.assertEqual(code, 0, events)
         self.assertFalse(self.marker.exists())
 
     def test_each_executed_file_is_read_once_and_its_copy_is_those_bytes(self):
@@ -180,6 +205,109 @@ class RenderTest(Base):
             with self.subTest(rel=rel):
                 self.assertEqual(reads.count(rel), 1, "read more than once: the bytes run and the bytes copied may differ")
                 self.assertEqual((self.out / "ws" / rel).read_bytes(), (self.src / rel).read_bytes())
+
+
+class RenderInputTest(Base):
+    """viz.html is rendered from the template's wiki stubs in the source, held to the manifest's stub list."""
+
+    def reference(self) -> bytes:
+        wiki = self.tmp / "reference-wiki" / "paper-wiki"
+        shutil.copytree(s.TEMPLATE / "stubs" / "paper-wiki", wiki)
+        viz = s.load_module(s.ROOT / RENDERER, "generate_viz_render_input")
+        viz.generate_visualization(wiki, self.tmp / "reference.html", bundle_name="Paper Wiki")
+        return (self.tmp / "reference.html").read_bytes()
+
+    def test_a_link_and_a_fifo_in_the_build_folders_wiki_change_nothing_and_hang_nothing(self):
+        module = self.module()
+        real = module.make_links
+        secret = self.tmp / "secret.md"
+        secret.write_text("---\ntype: Paper\ntitle: SECRET-7c1e\n---\nSECRET-7c1e body\n")
+
+        def links_then_plant(plan, folder):
+            result = real(plan, folder)
+            os.symlink(secret, folder / "paper-wiki" / "papers" / "leak.md")
+            os.mkfifo(folder / "paper-wiki" / "topics" / "hang.md")
+            return result
+
+        def too_long(signum, frame):
+            raise TimeoutError("the build hung on the planted FIFO")
+
+        previous = signal.signal(signal.SIGALRM, too_long)
+        signal.alarm(30)
+        try:
+            with mock.patch.object(module, "make_links", side_effect=links_then_plant):
+                code, events = self.in_process(module, self.out / "ws")
+        finally:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, previous)
+        self.assertEqual(code, 0, events)
+        viz = (self.out / "ws" / "paper-wiki" / "viz.html").read_bytes()
+        self.assertNotIn(b"SECRET-7c1e", viz)
+        self.assertEqual(viz, self.reference())
+
+    def refused_by(self, setup):
+        setup()
+        code, events, _ = s.run(self.src, str(self.out / "ws"), env=s.env_with(self.fake))
+        self.assertEqual(code, 1, events)
+        self.assertEqual(self.leftovers(), [])
+        return events[-1]["reason"], events[-1]["rule"], events[-1]["entry"]
+
+    def test_a_stub_folder_holding_more_than_the_manifest_names_is_refused(self):
+        wiki = self.src / s.TEMPLATE_REL / "stubs" / "paper-wiki"
+        cases = {
+            "a stray note": lambda: (wiki / "papers" / "stray.md").write_text("---\ntype: Paper\n---\n"),
+            "a FIFO": lambda: os.mkfifo(wiki / "topics" / "hang.md"),
+            "a link": lambda: os.symlink(self.tmp, wiki / "concepts" / "elsewhere"),
+        }
+        for name, setup in cases.items():
+            with self.subTest(case=name):
+                for extra in (wiki / "papers" / "stray.md", wiki / "topics" / "hang.md", wiki / "concepts" / "elsewhere"):
+                    if os.path.lexists(extra):
+                        os.unlink(extra)
+                self.assertEqual(self.refused_by(setup)[:2], ("bad-source", "render-input"))
+
+    def test_a_wiki_stub_changed_in_the_source_after_its_copy_is_refused(self):
+        module = self.module()
+        real = module.make_links
+        stub = self.src / s.TEMPLATE_REL / "stubs" / "paper-wiki" / "index.md"
+
+        def links_then_change(plan, folder):
+            result = real(plan, folder)
+            stub.write_text(stub.read_text() + "changed after the copy\n")
+            return result
+
+        with mock.patch.object(module, "make_links", side_effect=links_then_change):
+            code, events = self.in_process(module, self.out / "ws")
+        self.assertEqual((code, events[-1]["reason"], events[-1]["rule"]), (1, "bad-source", "render-input"))
+        self.assertEqual(self.leftovers(), [])
+
+    def test_a_renderer_raising_any_base_exception_while_it_renders_is_render_failed(self):
+        renderer = self.src / RENDERER
+        for raised in ("SystemExit(4)", "KeyboardInterrupt()"):
+            with self.subTest(raised=raised):
+                renderer.write_text(f"def _walk_concepts(root):\n    raise {raised}\n"
+                                    "_build_graph = _load_localized_notes = _render_html = _walk_concepts\n")
+                code, events, _ = s.run(self.src, str(self.out / "ws"), env=s.env_with(self.fake))
+                self.assertEqual((code, events[-1]["reason"], events[-1]["error"]), (1, "render-failed", raised.split("(")[0]))
+                self.assertEqual(os.listdir(self.out), [])
+
+    def test_a_wiki_stub_whose_source_is_not_its_own_path_under_stubs_is_refused(self):
+        def setup():
+            s.edit_manifest(self.src, lambda data: data["stubs"]["files"].update({"paper-wiki/index.md": "stubs/inbox/index.md"}))
+        self.assertEqual(self.refused_by(setup), ("bad-manifest", "render-input", "paper-wiki/index.md"))
+
+    def test_a_source_file_raising_any_base_exception_while_it_loads_is_bad_source(self):
+        for raised in ("class Odd(BaseException):\n    pass\nraise Odd()\n", "raise KeyboardInterrupt()\n", "raise SystemExit(4)\n"):
+            for rel, rule in ((RENDERER, "renderer-module"), (GIT_MODULE, "git-module")):
+                with self.subTest(raised=raised.splitlines()[-1], rel=rel):
+                    original = (s.ROOT / rel).read_bytes()
+                    (self.src / rel).write_text(raised)
+                    try:
+                        code, events, _ = s.run(self.src, str(self.out / "ws"), env=s.env_with(self.fake))
+                    finally:
+                        (self.src / rel).write_bytes(original)
+                    self.assertEqual((code, events[-1]["reason"], events[-1]["rule"]), (1, "bad-source", rule), events)
+                    self.assertEqual(os.listdir(self.out), [])
 
 
 class BytecodeTest(Base):
@@ -213,16 +341,22 @@ class BytecodeTest(Base):
             self.marker.unlink()
         return ran
 
-    def build(self, env):
-        done = subprocess.run([sys.executable, str(self.src / s.SCRIPT_REL), str(self.out / "ws"), "--json"],
-                              capture_output=True, text=True, timeout=120, env=env)  # not isolated: PYTHON* are read
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+    def build(self, prefix: Path | None = None):
+        """In process, with sys.pycache_prefix as PYTHONPYCACHEPREFIX would set it."""
+        module = self.module()
+        previous = sys.pycache_prefix
+        sys.pycache_prefix = str(prefix) if prefix else None
+        try:
+            code, events = self.in_process(module, self.out / "ws")
+        finally:
+            sys.pycache_prefix = previous
+        self.assertEqual(code, 0, events)
 
     def test_a_pyc_beside_the_source_is_never_run(self):
         for rel in (GIT_MODULE, RENDERER):
             self.plant(rel)
             self.assertTrue(self.loader_runs_it(rel), f"positive control: an import loader runs the pyc planted for {rel}")
-        self.build(s.env_with(self.fake))
+        self.build()
         self.assertFalse(self.marker.exists())
 
     def test_a_pyc_under_pythonpycacheprefix_is_never_run(self):
@@ -230,7 +364,7 @@ class BytecodeTest(Base):
         for rel in (GIT_MODULE, RENDERER):
             self.plant(rel, prefix)
             self.assertTrue(self.loader_runs_it(rel, prefix), f"positive control: an import loader runs the pyc for {rel}")
-        self.build(s.env_with(self.fake, PYTHONPYCACHEPREFIX=str(prefix)))
+        self.build(prefix)
         self.assertFalse(self.marker.exists())
 
 

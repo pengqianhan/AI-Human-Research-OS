@@ -17,21 +17,29 @@ app.
 From the repository root:
 
 ```bash
-uv run --no-project --python 3.12 -- python -I os-ui/workspace-template/new_workspace.py <target> [--json]
+uv run --no-project --python 3.12 -- python -I -B os-ui/workspace-template/new_workspace.py <target> [--json]
 ```
 
-- **Start it isolated.** Use `python -I`, so that no `PYTHON*` variable,
-  user site folder or script folder reaches the code the command runs in its
-  own process. The start is the caller's: the command does not refuse a start
-  without `-I`. The app must pass `-I` too (a note for PR 8).
+- **Start it isolated and without bytecode.** Use `python -I -B`.
+  - `-I` keeps any `PYTHON*` variable, the user site folder and the script's
+    folder away from the code the command runs in its own process.
+  - `-B` writes no bytecode. `-I` ignores `PYTHONDONTWRITEBYTECODE`, so it is
+    needed as well.
+  - The script also turns bytecode writing off as its first statement. Python
+    itself starts before that statement.
+  - The start is the caller's: the command does not refuse a start without
+    `-I -B`. The app must pass both too (a note for PR 8).
 - `<target>` may not exist yet. If it exists it must be an empty folder:
   hidden files count. Its parent must exist. The source itself, and any
   folder inside it, are refused.
 - Everything is built in a new folder beside the target, named
   `.new-workspace-` plus random hex, and renamed onto the target at the end.
-  A failure, SIGINT, SIGTERM, SIGHUP or SIGQUIT removes that folder, so
-  nothing is left at the target. The system's temporary folder is never
-  used.
+  That folder is removed, so nothing is left at the target, by:
+  - any failure the command sees;
+  - SIGINT, SIGTERM, SIGHUP or SIGQUIT, even sent back to back.
+
+  The system's temporary folder is never used. What does not remove it is
+  under Limits.
 - **What the command writes** is what the manifest names, and nothing else.
   What is in the folder after the rename is not guarded (Limits).
   - copies of the source's files, byte for byte, with their executable bit;
@@ -40,18 +48,31 @@ uv run --no-project --python 3.12 -- python -I os-ui/workspace-template/new_work
     skills' copies;
   - `paper-wiki/viz.html`, rendered from the stub wiki in the command's own
     process (below).
-- **No program is started from the build folder, and no child Python at all.**
-  Git is the only program the command starts. Two files of the source run in
-  the command's own process:
-  - `research-project-manager`'s `scripts/project_git.py`;
-  - `paper-wiki-manager`'s `scripts/generate_viz.py`.
+- **No program is started from the build folder, no child Python, and
+  nothing is read from the build folder.**
+  - Git is the only program the command starts. On macOS, when PATH's first
+    `git` is the `/usr/bin/git` shim, `project_git.py` also runs
+    `/usr/bin/xcode-select -p` to find the developer folder's Git.
+  - Two files of the source run in the command's own process:
+    `research-project-manager`'s `scripts/project_git.py` and
+    `paper-wiki-manager`'s `scripts/generate_viz.py`.
+  - Each is read once, then compiled and executed, never through an import
+    loader, so no bytecode is read or written. Each one's copy in the
+    workspace is written from those same bytes.
+  - `viz.html` is rendered by `generate_viz.py`'s functions, chained as its
+    `generate_visualization` chains them. The input is the template's own
+    wiki stubs in the source, `stubs/paper-wiki/`, never the build folder.
+- **How the render's input is held to the manifest.** Before the render:
+  - each stub written under `paper-wiki/` must have its source at the same
+    path under `stubs/`;
+  - `stubs/paper-wiki/` must hold exactly those files, and each must be a
+    regular file with the bytes copied into the workspace.
 
-  Each is read once, then compiled and executed, never through an import
-  loader, so no bytecode is read or written. Each one's copy in the workspace
-  is written from those same bytes. `viz.html` is rendered by
-  `generate_viz.py`'s functions, chained as its `generate_visualization`
-  chains them. It is written as a new file, never over one already there and
-  never through a link.
+  So a stray file, a link or a FIFO there is refused (`render-input`). That
+  includes a macOS `.DS_Store`.
+- **What is protected when a file is written.** Each file is created
+  exclusively, and never through a link at its own name. A folder on the
+  way is not guarded. That matters only in the case under Limits.
 - **Links.** Where the OS says that links cannot be made here, the skill's
   copies are written at the link's path instead, and the result names it.
   That means no privilege, as on Windows without Developer Mode, or a file
@@ -114,7 +135,7 @@ argparse's own message.
 
 | Reason | When | Fields |
 |---|---|---|
-| `bad-source` | The script is not in `os-ui/workspace-template/` (`layout`); `manifest.json` is missing, unreadable, or of another format (`manifest`); a checked source file cannot be read (`unreadable`); or the source's `project_git.py` (`git-module`) or `generate_viz.py` (`renderer-module`) fails to compile, fails or exits while it runs, or lacks a name the command uses | `rule`; for `unreadable`, `entry` and `os_reason`; for the two module rules, `entry` and `error` (the exception's type) or `missing` (the name) |
+| `bad-source` | The script is not in `os-ui/workspace-template/` (`layout`); `manifest.json` is missing, unreadable, or of another format (`manifest`); a checked source file cannot be read (`unreadable`); the source's `project_git.py` (`git-module`) or `generate_viz.py` (`renderer-module`) fails to compile, raises anything (an exit, or a `KeyboardInterrupt` it raises itself, included) while it loads, or lacks a name the command uses; or `stubs/paper-wiki/` holds anything other than the wiki stubs the manifest names, with their copied bytes (`render-input`) | `rule`, `entry`; for `unreadable`, `os_reason`; for the two module rules, `error` (the exception's type) or `missing` (the name) |
 | `bad-manifest` | An entry the builder refuses. Nothing is written | `entry` and `rule`, one of the rules below |
 | `no-parent` | The target's parent does not exist or is not a folder | |
 | `target-inside-source` | The target is the source or lies inside it, compared by file identity, so a spelling in another case on a case-folding volume counts too | |
@@ -126,8 +147,8 @@ argparse's own message.
 | `git-failed` | `git --version` or the init failed. Git's stderr goes to stderr, for the log only | |
 | `git-timed-out` | `git --version` or the init passed `project_git.py`'s deadline | |
 | `git-not-clean` | The `.git` holds what a clean init does not write, right after the init or just before the rename. The finding goes to stderr | |
-| `render-failed` | A `generate_viz.py` function raised while `viz.html` was rendered. The traceback goes to stderr, for the log only | `path`, and `error`, the exception's type |
-| `interrupted` | SIGINT, SIGTERM, SIGHUP or SIGQUIT during the build. Signals are held off while the build folder is made and its name bound, and while the end is decided. Once the rename has completed, the workspace is whole and the result is `done`. A further signal while the build folder is being removed is ignored | |
+| `render-failed` | A `generate_viz.py` function raised anything while `viz.html` was rendered. The traceback goes to stderr, for the log only | `path`, and `error`, the exception's type |
+| `interrupted` | SIGINT, SIGTERM, SIGHUP or SIGQUIT during the build | |
 | `internal` | Any other fault. The traceback goes to stderr | `error`, the exception's type |
 
 The `bad-manifest` rules:
@@ -136,6 +157,9 @@ The `bad-manifest` rules:
   - `not-a-path`: empty, a backslash, a NUL, or an empty or `.` component;
   - `absolute`;
   - `dotdot`: a `..` component;
+  - `not-a-name`: a component with any character but ASCII letters,
+    digits, `.`, `_` and `-`, or one ending with `.`. Link targets keep to the
+    same set; leading `..` steps are the only exception;
   - `git-path`: a `.git` component, in any case.
 - **The source file:**
   - `link`: the entry is itself a link;
@@ -149,11 +173,12 @@ The `bad-manifest` rules:
   - `no-renderer`: a generated file has no known renderer;
   - `renderer-not-copied`: its renderer is not a copy;
   - `git-module-not-copied`: `project_git.py` is not a copy;
+  - `render-input`: a stub under `paper-wiki/` whose source is not its own
+    path under `stubs/`;
   - `copied-and-not-copied`: a file is listed as both;
   - `not-in-this-stage`: the example is set.
-- **The destinations.** Paths are compared as a case-folding, normalising
-  file system compares names (NFKC, case-folded), which is stricter than any
-  real one:
+- **The destinations.** Every name is plain ASCII, so destinations are
+  compared lower-cased, as a case-folding file system compares such names:
   - `duplicate`: two destinations that compare equal;
   - `file-and-folder`: a destination inside another destination, a link
     included;
@@ -184,14 +209,16 @@ this folder.
 ## Check a workspace
 
 ```bash
-uv run --no-project --python 3.12 -- python -I os-ui/workspace-template/check_workspace.py <folder>
+uv run --no-project --python 3.12 -- python -I -B os-ui/workspace-template/check_workspace.py <folder>
 ```
 
 - `<folder>` must be absent or empty. The check builds a workspace at
   `<folder>/workspace` with this source's `new_workspace.py`, started with
-  `-I`, then checks it, and writes only inside `<folder>`.
-- Every program it starts runs as the same Python, in the workspace, with a
-  throwaway `HOME` (and `USERPROFILE`) at `<folder>/home`. `CODEX_HOME`,
+  `-I -B`, then checks it, and writes only inside `<folder>`.
+- Every Python it starts carries `-I -B`, a script through a small runner
+  that puts the script's own folder on `sys.path`, as a plain start would. Each
+  runs as the same Python, in the workspace, with a throwaway `HOME` (and
+  `USERPROFILE`) at `<folder>/home`. `CODEX_HOME`,
   `CLAUDE_CONFIG_DIR` and `OS_HARNESS_SESSIONS` are unset, and nothing uses
   the network.
 - Each check prints `OK`, `FAIL`, `SKIP` with its reason, or `REPORT`, which
@@ -203,9 +230,16 @@ The checks:
    order. Exactly one `done` is printed, and no `failed`.
 2. The client's three markers are there.
 3. The tree, checked right after the build and before any program runs on
-   it. The workspace's files and links are exactly what the manifest names,
-   plus `.git/HEAD` and `.git/config`. A file the manifest does not name
-   fails.
+   it:
+   - the workspace's files and links are exactly what the manifest names,
+     plus `.git/HEAD` and `.git/config`, so a file the manifest does not name
+     fails;
+   - each copy and each stub has its source's bytes, and each link its
+     target;
+   - `viz.html` has the bytes `generate_visualization` writes for the
+     template's wiki stubs.
+
+   So a copy swapped during the build fails.
 4. The `.git` is what `project_git.py`'s clean-init check accepts.
 5. Nothing of the source came along. This runs where the source is a Git
    checkout. No non-empty file other than a copy may have the content of a
@@ -239,6 +273,10 @@ of the source. Git is found by `research-project-manager`'s rule in
 
 - Each build makes its workspace's repository in the test's temporary
   folder.
+- Every Python a test starts carries `-I -B`, the fake Git's own `-IB`
+  included. The tests about `PYTHONPYCACHEPREFIX` and `PYTHONEXECUTABLE` set
+  what those variables would set, `sys.pycache_prefix` and `sys.executable`,
+  and build in the test's own process.
 - The Git failures use a fake Git placed first on PATH. It records the folder
   it runs in, as it sees it.
 - Git also lists what the source tracks, read-only.
@@ -257,15 +295,23 @@ A build needs Git, so without one the build tests fail with `no-git`.
 
 - **A target whose parent another workspace's sandboxed agent can write.**
   For example, a temporary folder, or a folder inside another workspace's
-  project.
-  - That agent can make this command, and then the app, run its code as the
-    user, outside its sandbox.
-  - It can also redirect what the command writes.
-  - Mode 0700 on the build folder does not stop a process of the same user.
-  - Choose a target whose parent only the person writes.
-- **SIGKILL, or a power loss, leaves the build folder** beside the target,
-  never at it. So does a process ended by the system on Windows. Nothing else
-  should leave it.
+  project. The command no longer runs that agent's code, and it reads nothing
+  from the build folder. But the agent can still:
+  - redirect the command's writes through a folder link, since only a file's
+    own name is guarded;
+  - keep a changed copy in the finished workspace (`check_workspace.py`'s
+    `tree` would show it);
+  - replace the workspace afterwards. The app then runs the workspace's
+    harness and generator, so that agent's code would run as the user,
+    outside its sandbox.
+
+  Mode 0700 on the build folder does not stop a process of the same user.
+  Choose a target whose parent only the person writes.
+- **What leaves the build folder** beside the target, never at it:
+  - a terminating signal other than the four handled (SIGINT, SIGTERM,
+    SIGHUP, SIGQUIT), such as SIGKILL, SIGUSR1 or SIGALRM;
+  - a power loss;
+  - a process ended by the system on Windows.
 - **Copies are the working tree's bytes, not the committed ones.** An
   installer or a workspace built from a checkout with uncommitted edits
   carries those edits. Nothing checks for it.

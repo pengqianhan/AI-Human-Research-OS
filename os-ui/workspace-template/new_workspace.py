@@ -1,20 +1,27 @@
 #!/usr/bin/env python3
 """Make a new workspace from this template: the command-line twin of the app's New workspace.
 
-    uv run --no-project --python 3.12 -- python -I os-ui/workspace-template/new_workspace.py <target> [--json]
+    uv run --no-project --python 3.12 -- python -I -B os-ui/workspace-template/new_workspace.py <target> [--json]
 
-Start it isolated (`python -I`): the start is the caller's, and the app must pass -I too. What it writes is
-what manifest.json beside it names, and nothing else: copies of the source's files (an explicit list of
-files, never a folder walk), the stubs kept in stubs/, relative links to the five shipped skills, and
-paper-wiki/viz.html. What lies in the folder after the rename is not guarded (README.md, Limits).
+Start it isolated and without bytecode (`python -I -B`): the start is the caller's, and the app must pass
+both too. The script also turns bytecode writing off first thing. What it writes is what manifest.json
+beside it names, and nothing else: copies of the source's files (an explicit list of files, never a
+folder walk), the stubs kept in stubs/, relative links to the five shipped skills, and paper-wiki/viz.html.
+What lies in the folder after the rename is not guarded (README.md, Limits).
 
-No program is started from the build folder, and no child Python at all. Two files of the source are read
-once each, compiled, and executed in this process, never through an import loader, so no bytecode is
-read or written: research-project-manager's scripts/project_git.py (which Git, its environment, its
-runner, the init's command line, the clean-init check) and paper-wiki-manager's scripts/generate_viz.py
-(viz.html is rendered by its functions, as its generate_visualization chains them). The workspace's copy
-of each is written from the same bytes. Every name used from them is pinned by tests/test_git.py and
-tests/test_render.py.
+No program is started from the build folder, no child Python, and nothing is read from the build folder.
+Git is the only program the command starts, and on macOS, when PATH's first git is the /usr/bin/git shim,
+/usr/bin/xcode-select -p, which project_git.py runs to find the developer folder's Git. Two files of the
+source are read once each, compiled, and executed in this process, never through an import loader, so no
+bytecode is read or written: research-project-manager's scripts/project_git.py (which Git, its
+environment, its runner, the init's command line, the clean-init check) and paper-wiki-manager's
+scripts/generate_viz.py, whose functions render viz.html, as its generate_visualization chains them, from
+the template's own wiki stubs in the source. The workspace's copy of each is written from the same bytes.
+Every name used from them is pinned by tests/test_git.py and tests/test_render.py.
+
+Each file is created exclusively, and never through a link at its own name; a folder on the way is not
+guarded, so whoever can write the target's parent can redirect writes through a folder link (README.md,
+Limits).
 
 The source root. This script reads only the folder whose os-ui/workspace-template/ holds it, found from
 its own place, never from an argument: in a checkout that is the repository root, and in the installer's
@@ -24,9 +31,10 @@ os-ui/workspace-template/ refuses to run.
 
 The target may not exist yet; if it exists it must be an empty folder (hidden files count), and it may
 not be the source or lie inside it. Everything is built in a new folder beside the target, named
-BUILD_PREFIX plus random hex, and renamed onto the target at the end; any failure, SIGINT, SIGTERM,
-SIGHUP, or SIGQUIT removes that folder, so nothing is left at the target. The system's temporary folder
-is never used.
+BUILD_PREFIX plus random hex, and renamed onto the target at the end. Every failure the command sees, and
+SIGINT, SIGTERM, SIGHUP, and SIGQUIT, remove that folder, so nothing is left at the target; any other
+terminating signal (SIGKILL, SIGUSR1, SIGALRM, ...) and a power loss leave it beside the target. The
+system's temporary folder is never used.
 
 The workspace is a Git repository with no commit: `git init` on branch main, with an empty template.
 Git is found before anything is written and finding it starts no Git, so `no-git` writes nothing;
@@ -34,33 +42,36 @@ Git is found before anything is written and finding it starts no Git, so `no-git
 commit, no `git config`, no name or email.
 
 Output is data, not sentences (the screen's words belong to the app): one event per line, JSON with
---json (ASCII, every control character escaped), else the same fields as tokens with control characters
-escaped. The events, the step names, and the fixed reason codes are listed in README.md. Exit 0 when
-done, 1 on a reason, 2 on a usage error (argparse's own).
+--json (ASCII, every control character escaped), else the same fields as tokens with every character that
+is not printable, and the backslash, escaped. The events, the step names, and the fixed reason codes are
+listed in README.md. Exit 0 after `done`; exit 1 after `failed`, which every failure prints, a fault of
+the command's own included; exit 2 on a usage error (argparse's own message).
 
 Standard library only, Python 3.12.
 """
 
 from __future__ import annotations
 
-import argparse
-import errno
-import json
-import os
-import re
-import secrets
-import shutil
-import signal
-import stat
 import sys
-import time
-import traceback
-import types
-import unicodedata
-from contextlib import contextmanager
-from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+
+sys.dont_write_bytecode = True  # first thing: whatever the start, no bytecode is written by this process
+
+import argparse  # noqa: E402
+import errno  # noqa: E402
+import json  # noqa: E402
+import os  # noqa: E402
+import re  # noqa: E402
+import secrets  # noqa: E402
+import shutil  # noqa: E402
+import signal  # noqa: E402
+import stat  # noqa: E402
+import time  # noqa: E402
+import traceback  # noqa: E402
+import types  # noqa: E402
+from contextlib import contextmanager  # noqa: E402
+from dataclasses import dataclass, field  # noqa: E402
+from pathlib import Path  # noqa: E402
+from typing import Dict, List, Optional, Tuple  # noqa: E402
 
 FORMAT = 1
 TEMPLATE_DIR = ("os-ui", "workspace-template")  # where this script sits below the source root
@@ -79,9 +90,11 @@ RENDERERS = {
 }
 RENDERER_NAMES = ("_walk_concepts", "_build_graph", "_load_localized_notes", "_render_html")
 BUNDLE_NAME = "Paper Wiki"  # generate_viz.py main()'s --bundle-name default
-# The signals that stop a build, its build folder removed; each as SIGTERM, where the platform has it.
-STOP_SIGNALS = tuple(getattr(signal, name) for name in ("SIGTERM", "SIGHUP", "SIGQUIT") if hasattr(signal, name))
-HELD_SIGNALS = (signal.SIGINT, *STOP_SIGNALS)
+# The signals that stop a build, its build folder removed: each handled as a stop, where the platform has it.
+STOP_SIGNALS = tuple(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT") if hasattr(signal, name))
+CAN_BLOCK = hasattr(signal, "pthread_sigmask")  # POSIX: block all of them in one call
+# A manifest name: each component of these characters, not ending with "." (".." only as a link target's lead).
+NAME = re.compile(r"[A-Za-z0-9._-]+")
 # The errors by which the OS says links cannot be made here; only these take the copy fallback.
 NO_LINKS = {errno.EPERM, getattr(errno, "ENOTSUP", -1), getattr(errno, "EOPNOTSUPP", -1), getattr(errno, "ENOSYS", -1)}
 WINDOWS_NO_PRIVILEGE = 1314  # ERROR_PRIVILEGE_NOT_HELD: a link needs Developer Mode or the right
@@ -123,13 +136,10 @@ def read_manifest(template: Path) -> dict:
     return data
 
 
-def fold(rel: str) -> str:
-    """A path as a case-folding, normalising file system compares it (NFKC, case-folded): stricter than any."""
-    return unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", rel).casefold())
-
-
 def path_problem(rel: object) -> Optional[str]:
-    """Why `rel` is not a relative POSIX path of plain names, or None."""
+    """Why `rel` is not a relative POSIX path of manifest names, or None. A name is ASCII letters, digits,
+    ".", "_", and "-", not ending with "."; so destinations need compare only lower-cased, as a
+    case-folding file system compares such names."""
     if not isinstance(rel, str) or not rel or "\0" in rel or "\\" in rel:
         return "not-a-path"
     if rel.startswith("/") or re.match(r"^[A-Za-z]:", rel):
@@ -139,7 +149,9 @@ def path_problem(rel: object) -> Optional[str]:
         return "dotdot"
     if any(p in ("", ".") for p in parts):
         return "not-a-path"
-    if any(fold(p) == ".git" for p in parts):
+    if any(not NAME.fullmatch(p) or p.endswith(".") for p in parts):
+        return "not-a-name"
+    if any(p.lower() == ".git" for p in parts):
         return "git-path"  # nothing is ever read from or written into a .git
     return None
 
@@ -244,19 +256,19 @@ def _folders(paths) -> set:
 
 
 def _check_destinations(plan: Plan) -> None:
-    """Every workspace path: plain relative names, written once, and never inside another written path, each
-    compared as a case-folding, normalising file system compares names."""
-    seen: Dict[str, str] = {}  # folded -> as written
+    """Every workspace path: manifest names, written once, and never inside another written path, each
+    compared lower-cased, as a case-folding file system compares manifest names."""
+    seen: Dict[str, str] = {}  # lower-cased -> as written
     for paths in (plan.copies, plan.stubs, plan.links, plan.generated):
         for rel in paths:
             problem = path_problem(rel)
             if problem:
                 raise Refused("bad-manifest", entry=rel, rule=problem)
-            if fold(rel) in seen:
+            if rel.lower() in seen:
                 raise Refused("bad-manifest", entry=rel, rule="duplicate")
-            seen[fold(rel)] = rel
-    folded_folders = {fold(f) for f in _folders(seen.values())}
-    for key in sorted(set(seen) & folded_folders):
+            seen[rel.lower()] = rel
+    lowered_folders = {f.lower() for f in _folders(seen.values())}
+    for key in sorted(set(seen) & lowered_folders):
         raise Refused("bad-manifest", entry=seen[key], rule="file-and-folder")  # a path under a link included
     copied_folders = _folders(plan.copies)
     for rel, target in plan.links.items():
@@ -320,7 +332,9 @@ def exec_source(plan: Plan, rel: str, rule: str, names: Tuple[str, ...]) -> type
             exec(code, module.__dict__)
         finally:
             sys.modules.pop(name, None)
-    except (Exception, SystemExit) as exc:  # a module that exits while it loads is refused too
+    except Interrupted:
+        raise
+    except BaseException as exc:  # an exit, or a KeyboardInterrupt the file raised itself (SIGINT is a stop here)
         raise Refused("bad-source", rule=rule, entry=rel, error=type(exc).__name__)
     missing = [n for n in names if not hasattr(module, n)]
     if missing:
@@ -411,15 +425,40 @@ def build_name() -> str:
     return BUILD_PREFIX + secrets.token_hex(8)
 
 
+def block_stops() -> List[int]:
+    """Block the stop signals in one call where the platform can; the mask before, to restore."""
+    return list(signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)) if CAN_BLOCK else []
+
+
+def drop_pending_stops() -> None:
+    """Discard every pending stop signal: a signal ignored while pending is discarded (POSIX)."""
+    if not CAN_BLOCK:
+        return
+    for sig in set(signal.sigpending()) & set(STOP_SIGNALS):
+        previous = signal.signal(sig, signal.SIG_IGN)
+        signal.signal(sig, previous)
+
+
 @contextmanager
 def signals_held(defer: bool = False):
-    """SIGINT, SIGTERM, SIGHUP, and SIGQUIT held while the block runs (main thread only; elsewhere a no-op).
-    A signal held is dropped, or, with `defer`, raised as Interrupted once the block has ended."""
+    """The stop signals held while the block runs. Where the platform can block signals, all are blocked in
+    one call and the mask before is restored afterwards, so signals blocked before stay blocked; elsewhere
+    (Windows) their handlers are swapped, main thread only. A stop that arrives is dropped, or, with
+    `defer`, delivered once the block has ended, as Interrupted."""
+    if CAN_BLOCK:
+        before = block_stops()
+        try:
+            yield
+        finally:
+            if not defer:
+                drop_pending_stops()
+            signal.pthread_sigmask(signal.SIG_SETMASK, before)  # a deferred stop is delivered here
+        return
     caught: List[int] = []
     handler = (lambda signum, frame: caught.append(signum)) if defer else signal.SIG_IGN
     saved = {}
     try:
-        for sig in HELD_SIGNALS:
+        for sig in STOP_SIGNALS:
             saved[sig] = signal.signal(sig, handler)
     except ValueError:  # not the main thread
         pass
@@ -440,9 +479,18 @@ class BuildFolder:
         self.path = parent / build_name()
         try:
             os.mkdir(self.path, 0o700)  # private to its owner while it is built
-            self.ident = identity(os.lstat(self.path))
         except OSError as exc:
             raise cannot_write(exc)
+        try:
+            self.ident = identity(os.lstat(self.path))
+        except BaseException as exc:  # made, but not yet known by identity: the empty folder goes now
+            try:
+                os.rmdir(self.path)
+            except OSError:
+                pass
+            if isinstance(exc, OSError):
+                raise cannot_write(exc)
+            raise
 
     def landed(self, target: Path) -> bool:
         """Whether the rename onto the target completed: the build name is gone and the target is this folder."""
@@ -472,7 +520,9 @@ def write_new(folder: Path, rel: str, data: bytes, executable: bool) -> None:
 
 def copy_files(plan: Plan, folder: Path, pairs: List[Tuple[str, str]]) -> None:
     for src, dest in pairs:
-        data, executable = plan.read[src] if src in plan.read else read_source(plan.root, src)
+        if src not in plan.read:
+            plan.read[src] = read_source(plan.root, src)  # each source read once; its bytes are what is copied
+        data, executable = plan.read[src]
         try:
             write_new(folder, dest, data, executable)
         except OSError as exc:
@@ -508,18 +558,54 @@ def make_links(plan: Plan, folder: Path) -> Tuple[List[str], List[str]]:
     return linked, copied
 
 
+def render_input(plan: Plan, rel: str) -> Path:
+    """The folder `rel`'s wiki is rendered from: the template's own stubs for it in the source, held to the
+    manifest's stub list. Each stub written under the wiki's folder must have its source at the same path
+    under stubs/; that folder must hold exactly those files, each a regular file (no link, no FIFO, nothing
+    else) with the bytes copied into the workspace. Nothing is read from the build folder."""
+    wiki = os.path.dirname(rel)
+    template = "/".join(TEMPLATE_DIR)
+    expected: Dict[str, str] = {}
+    for dest, src in plan.stubs.items():
+        if dest.startswith(wiki + "/"):
+            if src != f"{template}/stubs/{dest}":
+                raise Refused("bad-manifest", entry=dest, rule="render-input")
+            expected[dest[len(wiki) + 1:]] = src
+    base = plan.root.joinpath(*template.split("/"), "stubs", *wiki.split("/"))
+    found = set()
+    for dirpath, dirnames, filenames in os.walk(base, followlinks=False):
+        for name in [*dirnames, *filenames]:
+            path = Path(dirpath) / name
+            kind = os.lstat(path).st_mode
+            if stat.S_ISDIR(kind):
+                continue
+            entry = path.relative_to(base).as_posix()
+            if not stat.S_ISREG(kind):
+                raise Refused("bad-source", rule="render-input", entry=f"{template}/stubs/{wiki}/{entry}")
+            found.add(entry)
+    for entry in sorted(found ^ set(expected)):
+        raise Refused("bad-source", rule="render-input", entry=f"{template}/stubs/{wiki}/{entry}")
+    for entry, src in sorted(expected.items()):
+        if src not in plan.read or read_source(plan.root, src)[0] != plan.read[src][0]:
+            raise Refused("bad-source", rule="render-input", entry=src)
+    return base
+
+
 def render(plan: Plan, viz: types.ModuleType, folder: Path) -> None:
-    """paper-wiki/viz.html, in this process, by the source's generate_viz.py (read once): its functions as its
-    generate_visualization chains them, with the bundle name its main uses, and the text encoded as that
-    function's write_text writes it on this platform. Written with write_new: exclusive, no link followed."""
+    """paper-wiki/viz.html, in this process, by the source's generate_viz.py (read once), from the template's
+    own wiki stubs (render_input): its functions as its generate_visualization chains them, with the bundle
+    name its main uses, and the text encoded as that function's write_text writes it on this platform.
+    Written with write_new."""
     for rel in plan.generated:
-        wiki = folder.joinpath(*os.path.dirname(rel).split("/"))
+        wiki = render_input(plan, rel)
         try:
             concepts = viz._walk_concepts(wiki)
             graph = viz._build_graph(concepts)
             graph["localizedNotes"] = viz._load_localized_notes(wiki, set(graph["bodies"]))
             html = viz._render_html(BUNDLE_NAME, graph)
-        except Exception as exc:
+        except Interrupted:
+            raise
+        except BaseException as exc:  # an exit or a KeyboardInterrupt the renderer raised itself counts too
             traceback.print_exc(file=sys.stderr)  # for the log only
             raise Refused("render-failed", path=rel, error=type(exc).__name__)
         try:
@@ -686,6 +772,7 @@ def build(raw_target: str, out: Output, script: Path) -> None:
 
 
 def _on_stop(signum, frame):
+    block_stops()  # before the raise: no second stop can land between it and the cleanup
     raise Interrupted()
 
 
@@ -699,6 +786,7 @@ def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
 def main(argv: Optional[List[str]] = None, script: Optional[Path] = None) -> int:
     args = parse_args(argv)
     out = Output(args.json)
+    mask = list(signal.pthread_sigmask(signal.SIG_BLOCK, [])) if CAN_BLOCK else []
     previous = {sig: signal.signal(sig, _on_stop) for sig in STOP_SIGNALS}
     try:
         build(args.target, out, script or Path(__file__))
@@ -706,10 +794,14 @@ def main(argv: Optional[List[str]] = None, script: Optional[Path] = None) -> int
         out.end({"event": "failed", "reason": refused.reason, **refused.detail})
     except (KeyboardInterrupt, Interrupted):
         out.end({"event": "failed", "reason": "interrupted"})  # nothing, if done was already printed
-    except Exception as exc:  # a fault here: the build folder is already removed
+    except BaseException as exc:  # a fault of the command's own, an exit included: never without an event
         traceback.print_exc(file=sys.stderr)
         out.end({"event": "failed", "reason": "internal", "error": type(exc).__name__})
     finally:
+        for sig in STOP_SIGNALS:
+            signal.signal(sig, signal.SIG_IGN)  # a stop still pending is discarded, not delivered late
+        if CAN_BLOCK:
+            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
         for sig, handler in previous.items():
             signal.signal(sig, handler)
     return 0 if out.finished and out.last == "done" else 1

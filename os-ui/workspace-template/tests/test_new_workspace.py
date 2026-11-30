@@ -168,6 +168,20 @@ class BuildTest(Base):
                 self.assertEqual(self.leftovers(self.out), [])
                 self.assertFalse(os.path.lexists(self.out / "ws"))
 
+    def test_each_way_the_os_says_links_cannot_be_made_takes_the_copy_fallback(self):
+        module = self.module()
+        members = [errno.EPERM] + [getattr(errno, n) for n in ("ENOTSUP", "EOPNOTSUPP", "ENOSYS") if hasattr(errno, n)]
+        self.assertEqual(module.NO_LINKS - {-1}, set(members))
+        windows = OSError(errno.EINVAL, "A required privilege is not held by the client")
+        windows.winerror = 1314
+        for exc in [OSError(e, os.strerror(e)) for e in members] + [windows]:
+            with self.subTest(errno=errno.errorcode.get(exc.errno), winerror=getattr(exc, "winerror", None)):
+                target = self.out / f"ws-{exc.errno}-{getattr(exc, 'winerror', 0)}"
+                with mock.patch.object(module, "make_link", side_effect=exc):
+                    code, events = self.run_in_process(module, target)
+                self.assertEqual(code, 0, events)
+                self.assertEqual(sorted(events[-1]["copied"]), sorted(self.m["links"]["files"]))
+
     def test_where_a_link_cannot_be_made_the_skill_is_copied_and_named(self):
         module = self.module()
         with mock.patch.object(module, "make_link", side_effect=OSError(1, "Operation not permitted")):
@@ -192,7 +206,7 @@ class BuildTest(Base):
         self.assertEqual(os.stat(target).st_mode & 0o777, 0o777 & ~mask)
 
     def test_the_plain_output_has_the_same_events_without_json(self):
-        done = subprocess.run([sys.executable, "-I", str(self.src / s.SCRIPT_REL), str(self.out / "ws")],
+        done = subprocess.run([sys.executable, "-I", "-B", str(self.src / s.SCRIPT_REL), str(self.out / "ws")],
                               capture_output=True, text=True, timeout=120)
         self.assertEqual(done.returncode, 0, done.stderr)
         lines = done.stdout.splitlines()
@@ -204,7 +218,7 @@ class BuildTest(Base):
         for args in ((), ("--json",)):
             with self.subTest(args=args):
                 target = self.out / f"{len(args)}{name}"
-                done = subprocess.run([sys.executable, "-I", str(self.src / s.SCRIPT_REL), str(target), *args],
+                done = subprocess.run([sys.executable, "-I", "-B", str(self.src / s.SCRIPT_REL), str(target), *args],
                                       capture_output=True, text=True, timeout=120)
                 self.assertEqual(done.returncode, 0, done.stderr)
                 lines = done.stdout.split("\n")[:-1]
@@ -212,6 +226,9 @@ class BuildTest(Base):
                 self.assertEqual(lines, done.stdout.splitlines(), "a line separator inside a line")
                 self.assertTrue(lines[-1].startswith("done") or json.loads(lines[-1])["event"] == "done")
                 self.assertFalse(any(c in lines[-1] for c in "\r\x1b\u2028"))
+                if not args:  # plain: each escape spelled out, the backslash doubled
+                    for escaped in ("ws\\nevent=done", "\\u2028x\\r", "\\u001b[2Jy", "y\\\\z"):
+                        self.assertIn(escaped, lines[-1])
                 if args:
                     self.assertEqual(json.loads(lines[-1])["target"], str(target))
 
@@ -443,7 +460,7 @@ class FailureTest(Base):
                 continue
             with self.subTest(signal=name):
                 target = self.out / f"ws-{name}"
-                proc = subprocess.Popen([sys.executable, "-I", str(self.src / s.SCRIPT_REL), str(target), "--json"],
+                proc = subprocess.Popen([sys.executable, "-I", "-B", str(self.src / s.SCRIPT_REL), str(target), "--json"],
                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                         env=s.env_with(fake, FAKE_GIT_MODE="hang"))
                 try:
@@ -460,6 +477,82 @@ class FailureTest(Base):
                 self.assertEqual(json.loads(out.splitlines()[-1]), {"event": "failed", "reason": "interrupted"})
                 self.assertEqual(proc.returncode, 1)
                 self.assertFalse(os.path.lexists(target))
+                self.assertEqual(self.leftovers(self.out), [])
+
+    def test_a_storm_of_sigterm_until_exit_leaves_nothing(self):
+        """SIGTERM back to back until the process has exited: the build folder is gone every time."""
+        fake = s.fake_git(self.tmp / "fake-bin")
+        runs, printed = 10, 0
+        for run in range(runs):
+            target = self.out / f"ws-{run}"
+            proc = subprocess.Popen([sys.executable, "-I", "-B", str(self.src / s.SCRIPT_REL), str(target), "--json"],
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                                    env=s.env_with(fake, FAKE_GIT_MODE="hang"))
+            try:
+                for line in proc.stdout:
+                    if json.loads(line).get("step") == "git-init":
+                        break
+                while proc.poll() is None:
+                    try:
+                        proc.send_signal(signal.SIGTERM)
+                    except ProcessLookupError:
+                        break
+                rest = proc.stdout.read()
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait()
+                proc.stdout.close()
+            printed += '"interrupted"' in rest
+            with self.subTest(run=run):
+                self.assertFalse(os.path.lexists(target))
+                self.assertEqual(self.leftovers(self.out), [])
+        self.assertGreater(printed, 0, "no run printed its failed event")
+
+    def test_a_stop_still_pending_when_main_ends_is_not_delivered_late(self):
+        """A stop that arrives during the cleanup stays blocked; main drops it instead of letting it raise from
+        its own end."""
+        module = self.module()
+        real = module.Output.end
+
+        def end_while_signalled(out, event):
+            os.kill(os.getpid(), signal.SIGTERM)  # after the cleanup; blocked by the stop being handled: pending
+            return real(out, event)
+
+        with mock.patch.object(module.Output, "end", end_while_signalled), \
+                mock.patch.object(module, "render", side_effect=lambda *a: os.kill(os.getpid(), signal.SIGTERM)):
+            code, events = self.run_in_process(module, self.out / "ws")  # raises here if the stop came late
+        self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "interrupted"}))
+        self.assertEqual(self.leftovers(self.out), [])
+
+    def test_a_failure_right_after_the_build_folder_is_made_removes_it(self):
+        module = self.module()
+        real = os.lstat
+        failed = []
+
+        def lstat(path, *args, **kwargs):
+            if Path(path).name.startswith(".new-workspace-") and not failed:
+                failed.append(path)
+                raise OSError(errno.EIO, "Input/output error")
+            return real(path, *args, **kwargs)
+
+        with mock.patch.object(module.os, "lstat", side_effect=lstat):
+            code, events = self.run_in_process(module, self.out / "ws")
+        self.assertEqual((code, events[-1]["reason"], events[-1]["errno"]), (1, "cannot-write", "EIO"))
+        self.assertTrue(failed)
+        self.assertEqual(self.leftovers(self.out), [])
+
+    def test_any_other_base_exception_still_prints_failed_and_leaves_nothing(self):
+        module = self.module()
+
+        class Odd(BaseException):
+            pass
+
+        for exc in (SystemExit(5), Odd()):
+            with self.subTest(exc=type(exc).__name__):
+                with mock.patch.object(module, "make_links", side_effect=exc), mock.patch.object(sys, "stderr", io.StringIO()):
+                    code, events = self.run_in_process(module, self.out / "ws")
+                self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "internal", "error": type(exc).__name__}))
                 self.assertEqual(self.leftovers(self.out), [])
 
     def test_a_signal_while_the_build_folder_is_made_leaves_nothing(self):
