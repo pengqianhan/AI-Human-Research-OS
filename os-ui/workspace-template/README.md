@@ -592,11 +592,11 @@ A build needs Git, so without one the build tests fail with `no-git`.
   name its `main` uses. `tests/test_git.py` and `tests/test_render.py` pin
   every name used, so that a change there fails those tests first.
 - **The command has no `--refresh`.** It comes in the next stage of PR 6.
-- **Only Git 2.55 ran the example's commands** (and, on this Mac, the
-  developer folder's Git through the build).
-  - Git 2.45, the floor, and other versions did not.
-  - Each command took under 0.05 s here, against `project_git.py`'s 10 s
-    deadline.
+- **Two Gits ran the example's commands, both on macOS.**
+  - Homebrew Git 2.55.0 ran the probes behind Limits.
+  - Apple Git 2.54.0, the developer folder's, ran the builds and the tests.
+  - Git 2.45, the floor, and CI's Linux Git did not.
+  - Each command took under 0.05 s, against `project_git.py`'s 10 s deadline.
 - **Windows is unrun.**
   - A rename there cannot replace a folder, so an existing empty target is
     removed just before the rename and made again if the rename fails. That
