@@ -143,14 +143,15 @@ class BuildTest(Base):
         real = subprocess.run
 
         def record(command, *args, **kwargs):
-            calls.append((list(command), kwargs.get("cwd")))
+            calls.append((list(command), kwargs.get("cwd"), os.stat(kwargs.get("cwd")).st_mode & 0o777))
             return real(command, *args, **kwargs)
 
         with mock.patch.object(module.subprocess, "run", side_effect=record):
             code, events = self.run_in_process(module, self.out / "ws")
         self.assertEqual(code, 0, events)
         self.assertEqual(len(calls), 1)
-        command, cwd = calls[0]
+        command, cwd, mode = calls[0]
+        self.assertEqual(mode, 0o700, "the build folder is private to its owner while it is built")
         self.assertEqual(command[0], sys.executable)
         self.assertEqual(command[3:], ["research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/generate_viz.py",
                                        "paper-wiki", "--output", "paper-wiki/viz.html"])
@@ -246,6 +247,14 @@ class TargetTest(Base):
         self.assertRefused(self.src / "os-harness" / "new-ws", "target-inside-source")
         os.symlink(self.src, self.out / "into-source")  # the same folder by another name
         self.assertRefused(self.out / "into-source" / "new-ws", "target-inside-source")
+        self.assertFalse((self.src / "new-ws").exists())
+
+    def test_the_source_spelled_in_another_case_is_refused_where_the_volume_folds_case(self):
+        other = self.src.parent / self.src.name.swapcase()
+        if not other.is_dir():
+            self.skipTest("this volume tells names apart by case (the CI runner's does)")
+        self.assertRefused(other / "new-ws", "target-inside-source")
+        self.assertRefused(other / "os-harness" / "new-ws", "target-inside-source")
         self.assertFalse((self.src / "new-ws").exists())
 
     def test_a_folder_that_cannot_be_written_is_refused_with_the_os_reason(self):
@@ -353,6 +362,51 @@ class FailureTest(Base):
                 self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "interrupted"}))
                 self.assertFalse(os.path.lexists(self.out / "ws"))
                 self.assertEqual(self.leftovers(self.out), [])
+
+    def test_an_interrupt_after_the_rename_reports_done(self):
+        module = self.module()
+        target = self.out / "ws"
+        real = module.move_into_place
+
+        def move_then_interrupt(*args):
+            real(*args)
+            raise KeyboardInterrupt()
+
+        with mock.patch.object(module, "move_into_place", side_effect=move_then_interrupt):
+            code, events = self.run_in_process(module, target)
+        self.assertEqual(code, 0)
+        self.assertEqual([e["event"] for e in events if e["event"] in ("done", "failed")], ["done"])
+        self.assertTrue((target / "AGENTS.md").is_file())
+
+    def test_an_interrupt_just_after_done_is_printed_adds_nothing(self):
+        module = self.module()
+        real = module.Output.emit
+        fired = []
+
+        def emit_then_interrupt(out, event):
+            real(out, event)
+            if event["event"] == "done" and not fired:
+                fired.append(True)
+                raise KeyboardInterrupt()
+
+        with mock.patch.object(module.Output, "emit", emit_then_interrupt):
+            code, events = self.run_in_process(module, self.out / "ws")
+        self.assertEqual((code, fired), (0, [True]))
+        self.assertEqual([e["event"] for e in events if e["event"] in ("done", "failed")], ["done"])
+
+    def test_a_second_signal_during_cleanup_does_not_stop_it(self):
+        module = self.module()
+        real = shutil.rmtree
+
+        def signalled_rmtree(*args, **kwargs):
+            os.kill(os.getpid(), signal.SIGINT)  # held off while the build folder is removed
+            return real(*args, **kwargs)
+
+        with mock.patch.object(module, "render", side_effect=KeyboardInterrupt()), \
+                mock.patch.object(module.shutil, "rmtree", side_effect=signalled_rmtree):
+            code, events = self.run_in_process(module, self.out / "ws")
+        self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "interrupted"}))
+        self.assertEqual(self.leftovers(self.out), [])
 
     def test_sigterm_during_the_build_leaves_nothing(self):
         renderer = self.src / "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/generate_viz.py"

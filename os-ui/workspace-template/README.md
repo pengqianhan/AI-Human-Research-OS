@@ -70,12 +70,12 @@ argparse's own message.
 | `bad-source` | The script is not in `os-ui/workspace-template/` (`layout`); `manifest.json` is missing, unreadable, or of another format (`manifest`); or a checked source file cannot be read (`unreadable`) | `rule`; for `unreadable`, `entry` and `os_reason` |
 | `bad-manifest` | An entry the builder refuses. Nothing is written | `entry` and `rule`, one of the rules below |
 | `no-parent` | The target's parent does not exist or is not a folder | |
-| `target-inside-source` | The target is the source or lies inside it, by real path | |
+| `target-inside-source` | The target is the source or lies inside it, compared by file identity, so a spelling in another case on a case-folding volume counts too | |
 | `not-a-folder` | The target is a file or a link, or became one during the build | |
 | `not-empty` | The target holds anything, hidden files counted. It is checked first, and the final rename fails if something arrived during the build | |
 | `cannot-write` | The OS refused a write: making the build folder, a file, or a link's folder, or the rename | `os_reason`, the OS's message, and `errno`, its symbolic name |
 | `render-failed` | The renderer failed. Its output goes to stderr, for the log only | `path`, and `exit`, `timed_out`, or `os_reason` |
-| `interrupted` | SIGINT or SIGTERM during the build | |
+| `interrupted` | SIGINT or SIGTERM during the build. Once the rename has completed, the workspace is whole and the result is `done`; a second signal while the build folder is being removed is ignored | |
 | `internal` | Any other fault. The traceback goes to stderr | `error`, the exception's type |
 
 The `bad-manifest` rules:
@@ -149,3 +149,5 @@ against the kit skip where `os-build/import/` is absent.
 - Another process of the same user that can write the target's parent can
   change the build folder while it is built. The folder is private to its
   owner (mode 0700) until the rename.
+- A process killed outright (SIGKILL, or ended by the system on Windows)
+  removes nothing: its build folder stays beside the target, never at it.

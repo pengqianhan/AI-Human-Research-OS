@@ -43,6 +43,7 @@ import stat
 import subprocess
 import sys
 import traceback
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -242,6 +243,24 @@ def cannot_write(exc: OSError) -> Refused:
     return Refused("cannot-write", os_reason=exc.strerror or str(exc), errno=errno.errorcode.get(exc.errno or 0, ""))
 
 
+def inside(target: Path, root: Path) -> bool:
+    """Whether `target` is the source root or lies below it, by (device, inode) of the target and of each
+    folder above it, so that a spelling in another case on a case-folding volume is recognised too."""
+    try:
+        source = identity(os.stat(root))
+    except OSError:
+        return True  # a source that cannot be looked at counts as containing the target
+    for folder in (target, *target.parents):
+        try:
+            if identity(os.stat(folder)) == source:
+                return True
+        except FileNotFoundError:
+            continue  # the target itself may not exist yet
+        except OSError:
+            return True
+    return False
+
+
 def enclosing_repository(folder: Path) -> Optional[Path]:
     """The nearest folder at or above `folder` holding a `.git` entry, by the file system alone (no Git runs)."""
     for candidate in (folder, *folder.parents):
@@ -264,7 +283,7 @@ def check_target(raw: str, root: Path) -> Tuple[Path, bool, List[dict]]:
     except OSError as exc:
         raise cannot_write(exc)
     target = Path(os.path.realpath(given.parent)) / given.name
-    if _within(str(target), str(root)):
+    if inside(target, root):
         raise Refused("target-inside-source")
     try:
         info = os.lstat(target)
@@ -311,13 +330,37 @@ class BuildFolder:
         except OSError as exc:
             raise cannot_write(exc)
 
-    def remove(self) -> None:
+    def landed(self, target: Path) -> bool:
+        """Whether the rename onto the target completed: the build name is gone and the target is this folder."""
         try:
-            info = os.lstat(self.path)
+            return not os.path.lexists(self.path) and identity(os.lstat(target)) == self.ident
         except OSError:
-            return
-        if stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode) and identity(info) == self.ident:
-            shutil.rmtree(self.path, ignore_errors=True)
+            return False
+
+    def remove(self) -> None:
+        with signals_held():  # a second SIGINT or SIGTERM does not cut the removal short
+            try:
+                info = os.lstat(self.path)
+            except OSError:
+                return
+            if stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode) and identity(info) == self.ident:
+                shutil.rmtree(self.path, ignore_errors=True)
+
+
+@contextmanager
+def signals_held():
+    """SIGINT and SIGTERM ignored while the block runs (main thread only; elsewhere a no-op)."""
+    saved = {}
+    try:
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            saved[sig] = signal.signal(sig, signal.SIG_IGN)
+    except ValueError:  # not the main thread
+        pass
+    try:
+        yield
+    finally:
+        for sig, handler in saved.items():
+            signal.signal(sig, handler)
 
 
 def read_source(root: Path, rel: str) -> Tuple[bytes, bool]:
@@ -434,6 +477,13 @@ class Output:
 
     def __init__(self, as_json: bool):
         self.as_json = as_json
+        self.finished = False  # set as the done or failed event is printed; nothing follows it
+        self.last = ""
+
+    def end(self, event: dict) -> None:
+        if not self.finished:
+            self.finished, self.last = True, event["event"]
+            self.emit(event)
 
     def emit(self, event: dict) -> None:
         if self.as_json:
@@ -448,7 +498,9 @@ class Output:
         self.emit({"event": "step", "step": name})
 
 
-def build(raw_target: str, out: Output, script: Path) -> dict:
+def build(raw_target: str, out: Output, script: Path) -> None:
+    """Every step, then the done event. Once the rename has completed, the workspace is whole at the target:
+    an interrupt after that point still reports done, and nothing is removed."""
     out.step("read-manifest")
     plan = read_plan(script)
     out.step("check-target")
@@ -456,6 +508,7 @@ def build(raw_target: str, out: Output, script: Path) -> dict:
     for note in notes:
         out.emit({"event": "note", **note})
     folder = BuildFolder(target.parent)
+    done: dict = {}
     try:
         out.step("copy-files")
         copy_files(plan, folder.path, [(rel, rel) for rel in plan.copies])
@@ -465,12 +518,15 @@ def build(raw_target: str, out: Output, script: Path) -> dict:
         linked, copied = make_links(plan, folder.path)
         out.step("render-viz")
         render(plan, folder.path)
+        done = {"event": "done", "target": str(target), "linked": linked, "copied": copied, "notes": notes}
         out.step("move-into-place")
         move_into_place(folder.path, target, existed)
+        out.end(done)
     except BaseException:
-        folder.remove()
-        raise
-    return {"target": str(target), "linked": linked, "copied": copied, "notes": notes}
+        if not (done and folder.landed(target)):
+            folder.remove()
+            raise
+        out.end(done)
 
 
 class Interrupted(BaseException):
@@ -493,21 +549,17 @@ def main(argv: Optional[List[str]] = None, script: Optional[Path] = None) -> int
     out = Output(args.json)
     previous = signal.signal(signal.SIGTERM, _on_sigterm)
     try:
-        result = build(args.target, out, script or Path(__file__))
+        build(args.target, out, script or Path(__file__))
     except Refused as refused:
-        out.emit({"event": "failed", "reason": refused.reason, **refused.detail})
-        return 1
+        out.end({"event": "failed", "reason": refused.reason, **refused.detail})
     except (KeyboardInterrupt, Interrupted):
-        out.emit({"event": "failed", "reason": "interrupted"})
-        return 1
+        out.end({"event": "failed", "reason": "interrupted"})  # nothing, if done was already printed
     except Exception as exc:  # a fault here: the build folder is already removed
         traceback.print_exc(file=sys.stderr)
-        out.emit({"event": "failed", "reason": "internal", "error": type(exc).__name__})
-        return 1
+        out.end({"event": "failed", "reason": "internal", "error": type(exc).__name__})
     finally:
         signal.signal(signal.SIGTERM, previous)
-    out.emit({"event": "done", **result})
-    return 0
+    return 0 if out.finished and out.last == "done" else 1
 
 
 if __name__ == "__main__":
