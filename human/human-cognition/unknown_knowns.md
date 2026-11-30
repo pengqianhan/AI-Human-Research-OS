@@ -20,7 +20,8 @@ timestamp: 2026-07-04T00:00:00+12:00
 - cog-20261122-001 - Reading surface before conversation: for the desktop layout, chose the document-first mockup over the conversation-centred one the agent recommended; low confidence.
 - cog-20261126-001 - OpenResearch as the worked example for product mechanics: when a mechanism is open (the Git binding, the bundled demo, whether the app commits), points the agent to how OpenResearch does it, while keeping the decision their own.
 - cog-20261127-002 - The product is its code, not its paper trail: a file belongs in the product repository only if building, running, or understanding the app needs it; planning, history, and superseded artifacts stay out or are deleted.
-- cog-20261127-003 - One name everywhere: when the app was renamed, had the address no user sees renamed too, against the agent's advice to keep it for a smaller change; low confidence.
+- cog-20261127-003 - One name everywhere: when the app was renamed, had the address no user sees renamed too, against the agent's advice to keep it for a smaller change; since 2026-11-30 also a fix found to be needed in another component; medium confidence.
+- cog-20261130-001 - A safeguard has to buy more than it costs: withdrew a protection they had ordered the same day, once a test showed its gain was narrower and it added cost elsewhere; low confidence.
 
 ## Entries
 
@@ -174,19 +175,20 @@ timestamp: 2026-07-04T00:00:00+12:00
 - content: For how the desktop app should do a concrete thing, the human reaches for OpenResearch as the worked example. They do not hand it the decision: they accept or set the default themselves and add that the agent may look at how OpenResearch does it. It works for them as a source of proven mechanics, not as a product to copy whole.
 - source: inferred
 - confidence: medium
-- evidence: 2026-11-21, in the repositioning session, they took only its Git binding (「openresearch 的git 绑定我觉得很适合ressearch」) and described the wedge as 「openresearch 和 ohmygame的结合版」. 2026-11-26, answering step 3's design questions, they accepted two defaults and attached the same pointer to each: 「1 接受默认，你可以参考OpenResearch 的做法，默认带一个nanochat的demo，3接受默认，你也可以参考OpenResearch的做法」. Three statements across two sessions, all about mechanics.
+- evidence: 2026-11-21, in the repositioning session, they took only its Git binding (「openresearch 的git 绑定我觉得很适合ressearch」) and described the wedge as 「openresearch 和 ohmygame的结合版」. 2026-11-26, answering step 3's design questions, they accepted two defaults and attached the same pointer to each: 「1 接受默认，你可以参考OpenResearch 的做法，默认带一个nanochat的demo，3接受默认，你也可以参考OpenResearch的做法」. Three statements across two sessions, all about mechanics. 2026-11-30, after choosing a uv option for the client, they asked whether OpenResearch's approach could still be followed (「那还不是可以还参考openresearch 的方案呢？」); its source, read at `e9b80a6`, runs `python3`, `git` and `uv` by bare name and has no answer to that problem, and the human kept deciding on the facts given.
 - created: 2026-11-26
-- last_updated: 2026-11-26
+- last_updated: 2026-11-30
 - status: active
 - domain: product design of the Research OS desktop app
 - scope: Mechanics of the app (Git binding, example project, run records). No claim about its experiment tree, compute dispatch, or database, which the human set aside on 2026-11-21, or about visual design.
 - evidence_type: explanation
-- last_verified: 2026-11-26
+- last_verified: 2026-11-30
 - freshness: current
 - responsibility_relevance:
   - When a design question is about how a mechanism should work, read what OpenResearch does first and put it beside the options as fact, cited at a commit, before recommending.
   - Say plainly where a recommended default differs from OpenResearch's practice, so the human chooses knowing the difference.
   - Reuse ideas by reimplementation only; its code and text are not copied.
+  - When it has no answer to the question at hand, say so with what was read and at which commit; the human asks about it either way.
 - related:
   - [cog-20261121-001](unknown_knowns.md#cog-20261121-001-the-running-product-outranks-its-documents)
 
@@ -214,20 +216,44 @@ timestamp: 2026-07-04T00:00:00+12:00
 
 ## cog-20261127-003 One name everywhere
 
-- content: When a thing is renamed, the human wants the new name to hold in the parts nobody sees as well as the parts shown, and counts that consistency as worth a larger change. The agent had weighed only who would see the old name and how many lines the change touches.
+- content: When a thing is renamed, the human wants the new name to hold in the parts nobody sees as well as the parts shown, and counts that consistency as worth a larger change. The agent had weighed only who would see the old name and how many lines the change touches. The same holds for a fix: told that a flaw just fixed in one component is also in another, they have it fixed there too rather than leave a known gap.
 - source: inferred
-- confidence: low
-- evidence: 2026-11-27, choosing from the rename mockup, the human accepted every recommendation except one. The mockup proposed keeping the app's internal address, because it touches 112 lines and no user sees it; they answered 「应用内部地址也改为app://superresearch-os 吧，这样可以保持一致性」. At a moment when the change was still free (nobody had the app installed). Later the same day, asked about the two internal names the rename had left (a shell marker and the client name sent to Codex), they answered 「都改名」.
+- confidence: medium
+- evidence: 2026-11-27, choosing from the rename mockup, the human accepted every recommendation except one. The mockup proposed keeping the app's internal address, because it touches 112 lines and no user sees it; they answered 「应用内部地址也改为app://superresearch-os 吧，这样可以保持一致性」. At a moment when the change was still free (nobody had the app installed). Later the same day, asked about the two internal names the rename had left (a shell marker and the client name sent to Codex), they answered 「都改名」. 2026-11-30, told that the desktop client ran the same macOS `/usr/bin` shim the skill and the harness had just stopped running, and asked whether to change it as well, they answered 「要，一并改」.
 - created: 2026-11-27
-- last_updated: 2026-11-27
+- last_updated: 2026-11-30
 - status: active
-- domain: naming in the Research OS product
-- scope: Identifiers derived from the product's name, at a rename made before anyone depends on the old ones. No claim about renames that would break installed copies or stored data, or about names outside the product.
+- domain: naming and fixes in the Research OS product
+- scope: Identifiers derived from the product's name, at a rename made before anyone depends on the old ones. No claim about renames that would break installed copies or stored data, or about names outside the product. For fixes: a flaw already fixed elsewhere in the product, offered as one further change. No claim that every such fix is kept whatever it costs: see cog-20261130-001.
 - evidence_type: explanation
-- last_verified: 2026-11-27
+- last_verified: 2026-11-30
 - freshness: current
 - responsibility_relevance:
   - When a rename leaves an internal identifier on the old name, put it to the human as a choice with its cost, and do not recommend keeping it on the ground that it is invisible.
   - Expect "rename" for such leftovers unless the cost is real, and say what the cost is.
+  - When a fix leaves the same flaw in another component, name it and ask; expect "fix it there too".
 - related:
   - [cog-20261127-002](unknown_knowns.md#cog-20261127-002-the-product-is-its-code-not-its-paper-trail)
+  - [cog-20261130-001](unknown_knowns.md#cog-20261130-001-a-safeguard-has-to-buy-more-than-it-costs)
+
+## cog-20261130-001 A safeguard has to buy more than it costs
+
+- content: The human does not keep a protection because it was already decided or already built. Shown what it closes, what it leaves open, and what it adds, they weigh it as a trade and drop it when the gain has narrowed, without attachment to their own earlier yes.
+- source: inferred
+- confidence: low
+- evidence: 2026-11-30. On the desktop client's use of uv on macOS they said 「加开关」 (have uv use only the Pythons it installed). They then authorised one real download to test a first launch (「可以下载」). That run showed uv starts the same system shim itself at every install, switch or not, and that the switch added an install on Macs that had needed none. Given a table of both arms per kind of Mac, with no recommendation, they answered 「撤掉开关」, although the switch was built, tested, and reviewed twice. One decision in one session.
+- created: 2026-11-30
+- last_updated: 2026-11-30
+- status: active
+- domain: security and reliability trade-offs in the Research OS product
+- scope: One optional hardening whose cost fell on ordinary users' first launch. No claim about protections of the human's own data or of research integrity, or about safeguards whose cost is only the agent's work.
+- evidence_type: explanation
+- last_verified: 2026-11-30
+- freshness: current
+- responsibility_relevance:
+  - Before building a protection, establish what it leaves open and what it adds for an ordinary user, and put both beside what it closes; the test that changed this decision came after the code.
+  - When new evidence narrows a safeguard's gain, bring the decision back as a table of both arms, with observed and inferred cells marked, and no recommendation.
+  - Keep withdrawn work reachable (a closed pull request, a branch) and say how to bring it back.
+- related:
+  - [cog-20261014-001](unknown_knowns.md#cog-20261014-001-a-gate-that-needs-routine-human-clearing-is-removed-not-staffed)
+  - [cog-20261127-003](unknown_knowns.md#cog-20261127-003-one-name-everywhere)
