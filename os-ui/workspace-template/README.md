@@ -67,13 +67,13 @@ example existed, and reads none of the example's files.
   no link. With the example, it is also the example's check, which reads its
   `.git` and its files back ([The example](#the-example), step 5). What is
   read back decides only whether the build goes on.
-  - Git is the only program the command starts, and `git init` is the one
-    Git command run on the build folder: once for the workspace, as always,
-    and once more for the example. (`git --version`, the floor's check, has
-    the build folder as its working folder too.) What Git itself reads
-    there, and can be made to start, is in Limits. On macOS, when PATH's first `git` is the
-    `/usr/bin/git` shim, `project_git.py` also runs
-    `/usr/bin/xcode-select -p` to find the developer folder's Git.
+  - Git is the only program the command itself starts, and `git init` is
+    the one Git command run on the build folder: once for the workspace, as
+    always, and once more for the example. (`git --version`, the floor's
+    check, has the build folder as its working folder too.) What Git itself
+    reads there, and can be made to start, is in Limits. On macOS, when
+    PATH's first `git` is the `/usr/bin/git` shim, `project_git.py` also
+    runs `/usr/bin/xcode-select -p` to find the developer folder's Git.
   - With the example, Git also runs two read-only commands in the source.
   - Two files of the source run in the command's own process:
     `research-project-manager`'s `scripts/project_git.py` and
@@ -464,9 +464,16 @@ this folder.
 uv run --no-project --python 3.12 -- python -I -B os-ui/workspace-template/check_workspace.py <folder> [--example nanochat_cpu]
 ```
 
-- `<folder>` must be absent or empty. The check builds a workspace at
-  `<folder>/workspace` with this source's `new_workspace.py`, started with
-  `-I -B`, then checks it, and writes only inside `<folder>`.
+- `<folder>` must be absent or empty, and a folder only the person (or CI)
+  writes. The check builds a workspace at `<folder>/workspace` with this
+  source's `new_workspace.py`, started with `-I -B`, then checks it. Given
+  that `<folder>` is the person's own, the check writes only inside it.
+- **The check is not built against another process writing `<folder>`
+  while it runs.** It reads the workspace by path, following links, and it
+  runs Git (the bundle's clone, `fsck`, `count-objects`, `rev-parse`) and
+  the real `adopt` there. So such a process can make Git run its program, or
+  move the clone's writes elsewhere, while the check still passes (Limits).
+  A `passed` is the person's evidence only for a folder of their own.
 - With `--example`, the workspace is built with the example, and the
   bundle-building command writes its bundle to `<folder>/bundle/`. A source
   with neither a repository nor a bundle fails the build check: the check is
@@ -479,6 +486,11 @@ uv run --no-project --python 3.12 -- python -I -B os-ui/workspace-template/check
   the network.
 - Each check prints `OK`, `FAIL`, `SKIP` with its reason, or `REPORT`, which
   never fails. The exit status is 0 when nothing failed.
+- A program the check starts that passes its deadline (180 s for a Python,
+  `project_git.py`'s 10 s for a Git) fails the check that started it, with
+  the command and the deadline named; no check after it runs, and the run
+  ends `check: FAILED`. The program is killed, but a child of a timed-out
+  Git may outlive it.
 
 The checks:
 
@@ -655,6 +667,16 @@ A build needs Git, so without one the build tests fail with `no-git`.
     <file>` (through a link at its file). None of these commands runs now.
   - A folder link still redirects Python's writes into the example, as the
     first bullet concedes. The example's checks then refuse what they read.
+- **`check_workspace.py` and a `<folder>` another process writes.** The
+  check trusts its folder (Check a workspace). A third review raced a writer
+  of `<folder>` against `check_workspace.py --example`. A
+  `reference-transaction` hook appended to the clone's config as the clone
+  wrote it ran in 1 of 3 tries, and so did a planted
+  `core.alternateRefsCommand` with `objects/info/alternates`; each time the
+  check exited 0. A link at `<folder>/bundle-clone` to an empty folder
+  elsewhere got the clone's `.git`, and the check still exited 0. The check
+  is not hardened against this, by decision: hardening the clone alone would
+  claim more than the check holds.
 - **The bundle-building command's file.** A kill mid-write leaves a partial
   `<out>`. Only the `done` event says the file is whole. A process that can
   write `<out>`'s parent can replace the file once it exists, before or
@@ -694,13 +716,16 @@ A build needs Git, so without one the build tests fail with `no-git`.
   name its `main` uses. `tests/test_git.py` and `tests/test_render.py` pin
   every name used, so that a change there fails those tests first.
 - **The command has no `--refresh`.** It comes in the next stage of PR 6.
-- **Two Gits ran the example's route, both on macOS.**
-  - Homebrew Git 2.55.0 and Apple Git 2.54.0 ran the archive probe: a
-    plain repository, a linked worktree, a shallow clone, and long names.
+- **Where the example's route has run.**
+  - Homebrew Git 2.55.0 and Apple Git 2.54.0, on macOS, ran the archive
+    probe: a plain repository, a linked worktree, a shallow clone, and long
+    names.
   - Each ran the builds and the tests, `rev-parse` and `check_workspace.py`'s
     clone of the bundle included, when it came first on PATH: Homebrew Git
     2.55.0, and Apple Git 2.54.0 from the developer folder.
-  - Git 2.45, the floor, and CI's Linux Git did not.
+  - CI's Ubuntu job, with the Git of CI's Ubuntu image, ran the tests and
+    built and checked a workspace with the example at `621cf89`.
+  - Git 2.45, the floor, did not.
   - Each command of a build took under 0.06 s, `rev-parse` included,
     against `project_git.py`'s 10 s deadline. The check's clone, `fsck`
     and `rev-parse` of the bundle took under 0.4 s together.

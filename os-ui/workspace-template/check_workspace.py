@@ -3,11 +3,19 @@
 
     uv run --no-project --python 3.12 -- python -I -B os-ui/workspace-template/check_workspace.py <folder> [--example nanochat_cpu]
 
-<folder> must be absent or empty. The check writes only inside it: the workspace at <folder>/workspace,
-built by this source's new_workspace.py, started isolated and without bytecode (python -I -B) as
-documented, and a throwaway HOME at <folder>/home. Every Python it starts carries -I -B (a script through
-a small runner that puts the script's own folder on sys.path, as a plain start would) and runs as this Python, in the workspace, with that HOME (and USERPROFILE), with CODEX_HOME,
+<folder> must be absent or empty, and a folder only the person (or CI) writes. Given that, the check writes
+only inside it: the workspace at <folder>/workspace, built by this source's new_workspace.py, started isolated
+and without bytecode (python -I -B) as documented, and a throwaway HOME at <folder>/home. Every Python it
+starts carries -I -B (a script through a small runner that puts the script's own folder on sys.path, as a
+plain start would) and runs as this Python, in the workspace, with that HOME (and USERPROFILE), with CODEX_HOME,
 CLAUDE_CONFIG_DIR, and OS_HARNESS_SESSIONS unset, and with bytecode off. None of them uses the network.
+
+The check is not built against another process writing <folder> while it runs: it reads the workspace by
+path, following links, and runs Git (the bundle's clone, fsck, count-objects, rev-parse) and the real adopt
+there, so such a process can make Git run its program, or move the clone's writes elsewhere, while the check
+still passes (README.md, Limits). A `passed` is evidence only for a folder of the person's own. A program that
+passes its deadline fails the check that started it, and no check after it runs; that program is killed, but
+a child of it may outlive it.
 
 The checks, each printed as OK, FAIL, REPORT (never fails), or SKIP with its reason:
   build          new_workspace.py --json exits 0; its steps are the documented ones in order; one done, no failed
@@ -144,6 +152,7 @@ def dangling(rel: str, text: str, holds) -> List[str]:
 class Report:
     def __init__(self):
         self.failed = 0
+        self.at = "build"  # the check now running: the one a program past its deadline fails
 
     def line(self, status: str, name: str, detail: str = "") -> None:
         if status == "FAIL":
@@ -177,6 +186,13 @@ def run(args: List[str], cwd: Path, env: Dict[str, str], direct: bool = False) -
         command = [sys.executable, "-I", "-B", "-c", SCRIPT_RUNNER, *args]
     return subprocess.run(command, cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                           timeout=TIMEOUT)
+
+
+def shown(command) -> str:
+    """A command line for a report line: the runner's code named, not printed, and a long line cut in its
+    middle, so its program and its subcommand both show."""
+    text = " ".join("<runner>" if word == SCRIPT_RUNNER else str(word) for word in command)
+    return text if len(text) <= 300 else f"{text[:120]} ... {text[-170:]}"
 
 
 def tail(done: subprocess.CompletedProcess) -> str:
@@ -309,8 +325,19 @@ def workspace_files(ws: Path) -> Dict[str, Path]:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    report = Report()
+    try:
+        return checks(argv, report)
+    except subprocess.TimeoutExpired as exc:  # the program alone is killed: a child of it may outlive it
+        report.line("FAIL", report.at, f"{shown(exc.cmd)} passed its {exc.timeout:g} s deadline; no check after it ran")
+        print(f"check: FAILED ({report.failed})", flush=True)
+        return 1
+
+
+def checks(argv: Optional[List[str]], report: Report) -> int:
     parser = argparse.ArgumentParser(description="Build a new workspace into a folder and check that it works.")
-    parser.add_argument("folder", help="absent or empty; the check writes only inside it")
+    parser.add_argument("folder", help="absent or empty, and written only by you (or CI): given that, the check writes "
+                                       "only inside it (README.md, Check a workspace)")
     parser.add_argument("--example", metavar="NAME")
     args = parser.parse_args(argv)
     folder = Path(os.path.abspath(args.folder))
@@ -320,7 +347,6 @@ def main(argv: Optional[List[str]] = None) -> int:
     ws, home = folder / "workspace", folder / "home"
     home.mkdir()
     env = child_env(home)
-    report = Report()
     nw = load(TEMPLATE / "new_workspace.py", "new_workspace_for_check")
     manifest = json.loads((TEMPLATE / "manifest.json").read_text(encoding="utf-8"))
     copies = set(manifest["copies"]["files"])
@@ -363,6 +389,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 1
 
     if ex is not None:  # the bundle-building command, into this folder: its bytes give the same commit
+        report.at = "bundle"
         out = folder / "bundle" / f"{ex.name}.bundle"
         out.parent.mkdir()
         made = run([str(TEMPLATE / "new_workspace.py"), "--build-example-bundle", str(out), "--json"], folder, env, direct=True)
@@ -384,6 +411,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     report.check("markers", [m for m in MARKERS if not (ws / m).is_file()])
 
     # tree: before any program writes into the workspace
+    report.at = "tree"
     copied_links = set(ends[-1].get("copied", []))
     want: Dict[str, str] = {rel: "file" for rel in [*copies, *stubs, *manifest["generated"]["files"]]}
     want.update({".git/HEAD": "file", ".git/config": "file"})
@@ -446,6 +474,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     # example-git: the example's .git by the allowlist, every object read and hashed again and the reachable set
     # found from them, with no state of the build's; its files by the pinned commit; then a real Git as a judge
     if ex is not None:
+        report.at = "example-git"
         place = ws.joinpath(*ex.path.split("/"))
         config = (place / ".git" / "config").read_bytes() if (place / ".git" / "config").is_file() else b""
         problems = [f"config: {pg_check._config_problem(config)}"] if pg_check._config_problem(config) else []
@@ -470,6 +499,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                      "and nothing else; git fsck --strict --full passes")
 
     # own-content: before any program writes into the workspace
+    report.at = "own-content"
     exception = {f"{ex.path}/{rel}" for rel in listing} if ex is not None else set()
     try:
         theirs = tracked_outside_template()
@@ -501,6 +531,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     report.line("REPORT", "copy-links", ", ".join(f"{rel} ({len(t)})" for rel, t in copy_counts.items()) or "none")
 
     # git-state: the harness's own read, no agent and no turn
+    report.at = "git-state"
     probe = ("import json, os, sys; sys.path.insert(0, 'os-harness'); import git_state; "
              "print(json.dumps([git_state.read_git(os.path.abspath(f)) for f in sys.argv[1:]]))")
     folders = ["."] + ([ex.path] if ex is not None else [])
@@ -521,6 +552,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                  (f"; the example on main at {ex.commit[:12]}, nothing changed" if ex is not None else ""))
 
     if ex is not None:  # ignored: the workspace's repository does not see the example's own repository
+        report.at = "ignored"
         try:  # check-ignore refuses --literal-pathspecs, one of the guard arguments; ls-files lists an ignored folder
             seen = guarded_git(pg, ws, ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory", "--",
                                         ex.path])
@@ -537,6 +569,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                       *(["--json"] if ex is not None else [])]),
         ("paper-wiki", [f"{HUB}/paper-wiki-manager/scripts/validate_paper_wiki.py", "paper-wiki"]),
     ):
+        report.at = name
         done = run(command, ws, env)
         problems = [] if done.returncode == 0 else [tail(done)]
         if ex is not None and name == "generator" and not problems:
@@ -557,6 +590,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         report.check(name, problems)
 
     if ex is not None:  # adopt: the real adopt, on a copy with the base stubs back, writes the editions' bytes
+        report.at = "adopt"
         copy = folder / "adopt-copy"
         shutil.copytree(ws, copy, symlinks=True)
         adopted = [dest for dest in ex.editions if dest != "ideas/index.md"]  # the idea's bullet is not adopt's
@@ -571,6 +605,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 problems.append(f"adopt wrote {dest} other than its edition {ex.editions[dest]}")
         report.check("adopt", problems, f"{', '.join(adopted)}: byte for byte the editions")
 
+    report.at = "skills"
     done = run([f"{HUB}/research-skill-installer/scripts/install_research_skill.py", "status", "--json"], ws, env)
     problems = [] if done.returncode == 0 else [tail(done)]
     try:
@@ -584,6 +619,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             problems.append(f"{skill}: {installs or 'not installed'}")
     report.check("skills", problems, "the five in .claude/skills and .agents/skills")
 
+    report.at = "read-only"
     problems = []
     for command in (
         ["os-harness/harness.py", "sessions", "--json"],

@@ -154,6 +154,8 @@ if os.environ.get("FAKE_GIT_LOG"):  # what this Git process itself sees: its fol
 if "--version" in args:
     print("git version 2.30.0" if mode == "old" else "git version 2.99.0")
     sys.exit(0)
+if mode == "hang-reads" and "init" not in args:
+    time.sleep(60)
 if "init" not in args:
     sys.exit(2)
 if mode == "fail":
@@ -178,7 +180,8 @@ if mode == "hooks":
 def fake_git(folder: Path) -> Path:
     """A folder holding `git`, a stand-in that answers --version and writes a clean .git on init; the
     FAKE_GIT_MODE variable (which Git's environment keeps) makes it old, failing, hanging, slow (FAKE_GIT_SLEEP
-    seconds), or unclean, and FAKE_GIT_LOG names a file it adds one JSON line to per run."""
+    seconds), unclean, or hanging on every command but --version and init (hang-reads), and FAKE_GIT_LOG names a
+    file it adds one JSON line to per run."""
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / "git"
     path.write_text(FAKE_GIT.format(python=sys.executable))

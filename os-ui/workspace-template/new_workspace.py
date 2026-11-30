@@ -14,7 +14,8 @@ with --example, also the example (below). What lies in the folder after the rena
 This code starts no program from the build folder and no child Python, and reads nothing from the build folder
 but its own state (the folder's stat as it is made, renamed, or removed, the clean-init check of its
 .git, which follows no link, and, with --example, the example's .git and files, read back without following
-a link to be checked). Git is the only program the command starts, and on macOS, when PATH's first git is the
+a link to be checked). Git is the only program the command itself starts (what Git can be made to start is in
+README.md, Limits), and on macOS, when PATH's first git is the
 /usr/bin/git shim, /usr/bin/xcode-select -p, which project_git.py runs to find the developer folder's Git. The
 one Git command run on the build folder is `init`: once, and twice with --example (`git --version` has the
 build folder as its working folder too). Git itself can be made to

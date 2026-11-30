@@ -4,13 +4,16 @@ CI runs the check itself too, into the runner's temporary folder."""
 from __future__ import annotations
 
 import hashlib
+import io
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 import support as s
 
@@ -287,6 +290,40 @@ class ExampleCheckTest(unittest.TestCase):
         src = s.make_source(self.tmp, extra=(CHECK_REL,))
         code, lines, text = check(src, self.tmp / "run", "--example", "nanochat_cpu")
         self.assertEqual((code, lines), (1, {"build": "FAIL"}), text)
+
+
+class TimeoutTest(unittest.TestCase):
+    """A program the check starts that passes its deadline fails that check, naming the command and the deadline,
+    and the run ends `check: FAILED` with exit 1, never a traceback. The stand-in is the suite's fake Git, first on
+    PATH, which sleeps on every command but --version and init; the deadline of the project_git the check loads is
+    cut to 1 s. No real Git is made to hang, and subprocess.run kills the fake, which leaves no child."""
+
+    def test_a_git_past_its_deadline_fails_its_check_and_ends_the_run(self):
+        if not os.path.lexists(s.ROOT / ".git"):
+            self.skipTest("the source is not a Git checkout: own-content, whose Git read is the one made to hang, "
+                          "is skipped there")
+        tmp = Path(tempfile.mkdtemp(prefix="template-check-timeout-")).resolve()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        fake = s.fake_git(tmp / "bin")
+        cw = s.load_module(s.TEMPLATE / "check_workspace.py", f"check_workspace_timeout_{id(self)}")
+        real_load = cw.load
+
+        def short(path, name):
+            module = real_load(path, name)
+            if name.startswith("project_git"):
+                module.DEADLINE = 1.0
+            return module
+
+        printed = io.StringIO()
+        env = {"PATH": f"{fake}{os.pathsep}{os.environ.get('PATH', '')}", "FAKE_GIT_MODE": "hang-reads"}
+        with mock.patch.dict(os.environ, env), mock.patch.object(cw, "load", side_effect=short), redirect_stdout(printed):
+            code = cw.main([str(tmp / "run")])
+        lines = printed.getvalue().splitlines()
+        failed = [line for line in lines if line.startswith("FAIL")]
+        self.assertEqual((code, len(failed), lines[-1]), (1, 1, "check: FAILED (1)"), printed.getvalue())
+        self.assertTrue(failed[0].startswith("FAIL   own-content: "), failed[0])
+        self.assertIn("ls-files -z --stage -- . passed its 1 s deadline; no check after it ran", failed[0])
+        self.assertEqual([line.split()[1].rstrip(":") for line in lines[:-1]], ["build", "markers", "tree", "git-clean", "own-content"])
 
 
 class BundleJudgeTest(unittest.TestCase):
