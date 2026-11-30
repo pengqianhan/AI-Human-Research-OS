@@ -15,20 +15,46 @@ folder (PR 7) the same rule holds when that folder keeps every path the
 manifest names at the same relative path, this script and its manifest
 included. A script whose folder is not os-ui/workspace-template/ refuses to run.
 
+The target may not exist yet; if it exists it must be an empty folder (hidden
+files count), and it may not be the source or lie inside it. Everything is
+built in a new folder beside the target, named BUILD_PREFIX plus random hex,
+and renamed onto the target at the end; any failure removes that folder, so
+nothing is left at the target. The system's temporary folder is never used.
+
+Output is data, not sentences (the screen's words belong to the app): one
+event per line, JSON with --json. The events, the step names, and the fixed
+reason codes are listed in README.md beside this script. Exit 0 when done, 1
+on a reason, 2 on a usage error (argparse's own).
+
 Standard library only, Python 3.12.
 """
 
 from __future__ import annotations
 
+import argparse
+import errno
 import json
 import os
 import re
+import secrets
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 FORMAT = 1
 TEMPLATE_DIR = ("os-ui", "workspace-template")  # where this script sits below the source root
+BUILD_PREFIX = ".new-workspace-"  # the folder built beside the target, before it is renamed onto it
+RENDER_TIMEOUT = 120.0  # seconds for one renderer run
+STEPS = ("read-manifest", "check-target", "copy-files", "write-stubs", "make-links", "render-viz", "move-into-place")
+NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW
+O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+O_BINARY = getattr(os, "O_BINARY", 0)
 
 # What each generated path is rendered by; the manifest may name only these.
 RENDERERS = {
@@ -207,3 +233,282 @@ def link_target(rel: str, target: object) -> Optional[str]:
     if path_problem(rest) or up > len(base):
         return None
     return "/".join(base[: len(base) - up] + parts[up:])
+
+
+# --- The target ------------------------------------------------------------------
+
+
+def cannot_write(exc: OSError) -> Refused:
+    return Refused("cannot-write", os_reason=exc.strerror or str(exc), errno=errno.errorcode.get(exc.errno or 0, ""))
+
+
+def enclosing_repository(folder: Path) -> Optional[Path]:
+    """The nearest folder at or above `folder` holding a `.git` entry, by the file system alone (no Git runs)."""
+    for candidate in (folder, *folder.parents):
+        if os.path.lexists(candidate / ".git"):
+            return candidate
+    return None
+
+
+def check_target(raw: str, root: Path) -> Tuple[Path, bool, List[dict]]:
+    """(the target with its parent's real path, whether it exists as an empty folder, notes); Refused when
+    it cannot be one."""
+    given = Path(os.path.abspath(raw))
+    if not given.name:
+        raise Refused("no-parent")  # the top of the file system
+    try:
+        if not stat.S_ISDIR(os.stat(given.parent).st_mode):
+            raise Refused("no-parent")
+    except (FileNotFoundError, NotADirectoryError):
+        raise Refused("no-parent")
+    except OSError as exc:
+        raise cannot_write(exc)
+    target = Path(os.path.realpath(given.parent)) / given.name
+    if _within(str(target), str(root)):
+        raise Refused("target-inside-source")
+    try:
+        info = os.lstat(target)
+    except FileNotFoundError:
+        existed = False
+    except OSError as exc:
+        raise cannot_write(exc)
+    else:
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+            raise Refused("not-a-folder")
+        try:
+            if os.listdir(target):  # hidden files count
+                raise Refused("not-empty")
+        except OSError as exc:
+            raise cannot_write(exc)
+        existed = True
+    notes = []
+    repository = enclosing_repository(target.parent)
+    if repository is not None:
+        notes.append({"code": "inside-git-repository", "path": str(repository)})
+    return target, existed, notes
+
+
+# --- Building beside the target ------------------------------------------------------
+
+
+def identity(info: os.stat_result) -> Tuple[int, int]:
+    return info.st_dev, info.st_ino
+
+
+def build_name() -> str:
+    return BUILD_PREFIX + secrets.token_hex(8)
+
+
+class BuildFolder:
+    """The folder everything is written into, beside the target; removed on failure, only if it is still the
+    folder made."""
+
+    def __init__(self, parent: Path):
+        self.path = parent / build_name()
+        try:
+            os.mkdir(self.path, 0o700)  # private while it is built
+            self.ident = identity(os.lstat(self.path))
+        except OSError as exc:
+            raise cannot_write(exc)
+
+    def remove(self) -> None:
+        try:
+            info = os.lstat(self.path)
+        except OSError:
+            return
+        if stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode) and identity(info) == self.ident:
+            shutil.rmtree(self.path, ignore_errors=True)
+
+
+def read_source(root: Path, rel: str) -> Tuple[bytes, bool]:
+    """A checked source file's bytes and whether it is executable, opened without following a link."""
+    path = root.joinpath(*rel.split("/"))
+    try:
+        fd = os.open(path, os.O_RDONLY | O_NOFOLLOW | O_BINARY)
+    except OSError as exc:
+        raise Refused("bad-source", rule="unreadable", entry=rel, os_reason=exc.strerror or str(exc))
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise Refused("bad-manifest", entry=rel, rule="not-a-file")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    except OSError as exc:
+        raise Refused("bad-source", rule="unreadable", entry=rel, os_reason=exc.strerror or str(exc))
+    finally:
+        os.close(fd)
+    return b"".join(chunks), bool(info.st_mode & stat.S_IXUSR)
+
+
+def write_new(folder: Path, rel: str, data: bytes, executable: bool) -> None:
+    """A new file at `rel` inside the build folder; the mode follows the umask, as any new file does."""
+    path = folder.joinpath(*rel.split("/"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | O_NOFOLLOW | O_BINARY, 0o755 if executable else 0o644)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(data)
+
+
+def copy_files(plan: Plan, folder: Path, pairs: List[Tuple[str, str]]) -> None:
+    for src, dest in pairs:
+        data, executable = read_source(plan.root, src)
+        try:
+            write_new(folder, dest, data, executable)
+        except OSError as exc:
+            raise cannot_write(exc)
+
+
+def make_link(target: str, path: Path) -> None:
+    os.symlink(target, path, target_is_directory=True)
+
+
+def make_links(plan: Plan, folder: Path) -> Tuple[List[str], List[str]]:
+    """(linked, copied): each skill link, or, where a link cannot be made, the skill's copies at its path."""
+    linked, copied = [], []
+    for rel, target in sorted(plan.links.items()):
+        path = folder.joinpath(*rel.split("/"))
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise cannot_write(exc)
+        try:
+            make_link(target, path)
+            linked.append(rel)
+            continue
+        except OSError:
+            pass  # no right to make links here (Windows without Developer Mode, some file systems)
+        base = link_target(rel, target)
+        copy_files(plan, folder, [(c, rel + c[len(base):]) for c in plan.copies if c.startswith(base + "/")])
+        copied.append(rel)
+    return linked, copied
+
+
+def render(plan: Plan, folder: Path) -> None:
+    """Each generated file, by the workspace's own copy of its renderer, run as this Python."""
+    for rel in plan.generated:
+        command = [sys.executable, "-I", "-B", RENDERERS[rel], os.path.dirname(rel), "--output", rel]
+        try:
+            done = subprocess.run(command, cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, timeout=RENDER_TIMEOUT, creationflags=NO_WINDOW)
+        except subprocess.TimeoutExpired:
+            raise Refused("render-failed", path=rel, timed_out=True)
+        except OSError as exc:
+            raise Refused("render-failed", path=rel, os_reason=exc.strerror or str(exc))
+        if done.returncode != 0 or not folder.joinpath(*rel.split("/")).is_file():
+            sys.stderr.write((done.stdout + done.stderr).decode("utf-8", "replace")[-8000:])  # for the log only
+            raise Refused("render-failed", path=rel, exit=done.returncode)
+
+
+def move_into_place(folder: Path, target: Path, existed: bool) -> None:
+    """One rename onto the target; on POSIX it fails when the target is no longer an empty folder."""
+    mask = os.umask(0)
+    os.umask(mask)
+    try:
+        os.chmod(folder, 0o777 & ~mask)  # the mode a folder made by hand would have
+        if existed and os.name == "nt":  # Windows cannot rename onto a folder; not run here
+            os.rmdir(target)
+            try:
+                os.rename(folder, target)
+            except OSError:
+                os.mkdir(target)
+                raise
+        else:
+            os.rename(folder, target)
+    except OSError as exc:
+        if exc.errno in (errno.ENOTEMPTY, errno.EEXIST):
+            raise Refused("not-empty")
+        if exc.errno == errno.ENOTDIR:
+            raise Refused("not-a-folder")
+        raise cannot_write(exc)
+
+
+# --- The command ---------------------------------------------------------------------
+
+
+class Output:
+    """One event per line: JSON with --json, else the same fields as plain tokens."""
+
+    def __init__(self, as_json: bool):
+        self.as_json = as_json
+
+    def emit(self, event: dict) -> None:
+        if self.as_json:
+            line = json.dumps(event, ensure_ascii=False)
+        else:
+            fields = [f"{k}={v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)}"
+                      for k, v in event.items() if k != "event"]
+            line = " ".join([event["event"], *fields])
+        print(line, flush=True)
+
+    def step(self, name: str) -> None:
+        self.emit({"event": "step", "step": name})
+
+
+def build(raw_target: str, out: Output, script: Path) -> dict:
+    out.step("read-manifest")
+    plan = read_plan(script)
+    out.step("check-target")
+    target, existed, notes = check_target(raw_target, plan.root)
+    for note in notes:
+        out.emit({"event": "note", **note})
+    folder = BuildFolder(target.parent)
+    try:
+        out.step("copy-files")
+        copy_files(plan, folder.path, [(rel, rel) for rel in plan.copies])
+        out.step("write-stubs")
+        copy_files(plan, folder.path, [(src, dest) for dest, src in sorted(plan.stubs.items())])
+        out.step("make-links")
+        linked, copied = make_links(plan, folder.path)
+        out.step("render-viz")
+        render(plan, folder.path)
+        out.step("move-into-place")
+        move_into_place(folder.path, target, existed)
+    except BaseException:
+        folder.remove()
+        raise
+    return {"target": str(target), "linked": linked, "copied": copied, "notes": notes}
+
+
+class Interrupted(BaseException):
+    """SIGTERM, turned into an exception so that the build folder is removed."""
+
+
+def _on_sigterm(signum, frame):
+    raise Interrupted()
+
+
+def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Make a new workspace from this template (see README.md).")
+    parser.add_argument("target", help="the new workspace's folder: absent, or an empty folder")
+    parser.add_argument("--json", action="store_true", help="one JSON object per line")
+    return parser.parse_args(argv)
+
+
+def main(argv: Optional[List[str]] = None, script: Optional[Path] = None) -> int:
+    args = parse_args(argv)
+    out = Output(args.json)
+    previous = signal.signal(signal.SIGTERM, _on_sigterm)
+    try:
+        result = build(args.target, out, script or Path(__file__))
+    except Refused as refused:
+        out.emit({"event": "failed", "reason": refused.reason, **refused.detail})
+        return 1
+    except (KeyboardInterrupt, Interrupted):
+        out.emit({"event": "failed", "reason": "interrupted"})
+        return 1
+    except Exception as exc:  # a fault here: the build folder is already removed
+        traceback.print_exc(file=sys.stderr)
+        out.emit({"event": "failed", "reason": "internal", "error": type(exc).__name__})
+        return 1
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+    out.emit({"event": "done", **result})
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

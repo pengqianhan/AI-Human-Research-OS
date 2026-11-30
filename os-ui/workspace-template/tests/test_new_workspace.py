@@ -1,0 +1,397 @@
+"""new_workspace.py: what a built workspace holds, the target rules, build beside then rename, the links,
+the renderer, and the result contract. Every build here runs from a plain-folder copy of this source in a
+temporary folder, so the checkout itself is only read."""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+import support as s
+
+STEPS = ["read-manifest", "check-target", "copy-files", "write-stubs", "make-links", "render-viz", "move-into-place"]
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="template-build-")).resolve()
+        self.addCleanup(self._chmod_and_remove, self.tmp)
+        self.src = s.make_source(self.tmp)
+        self.m = s.manifest()
+        self.out = self.tmp / "out"
+        self.out.mkdir()
+
+    @staticmethod
+    def _chmod_and_remove(path: Path):
+        for dirpath, dirnames, _ in os.walk(path):
+            for name in dirnames:
+                p = os.path.join(dirpath, name)
+                if not os.path.islink(p):
+                    os.chmod(p, 0o755)
+        shutil.rmtree(path)
+
+    def module(self):
+        return s.load_module(self.src / s.SCRIPT_REL, f"new_workspace_{id(self)}_{len(os.listdir(self.tmp))}")
+
+    def run_in_process(self, module, target, *args):
+        """main() in this process (for patching), its events parsed."""
+        buffer = io.StringIO()
+        with redirect_stdout(buffer):
+            code = module.main([str(target), "--json", *args], script=self.src / s.SCRIPT_REL)
+        return code, [json.loads(line) for line in buffer.getvalue().splitlines()]
+
+    def leftovers(self, folder: Path):
+        return sorted(name for name in os.listdir(folder) if name.startswith(".new-workspace-"))
+
+    def expected_tree(self):
+        m = self.m
+        want = {}
+        for rel in m["copies"]["files"]:
+            want[rel] = ("file", ((s.ROOT / rel).read_bytes(), bool(os.stat(s.ROOT / rel).st_mode & 0o100)))
+        for dest, src in m["stubs"]["files"].items():
+            want[dest] = ("file", ((s.TEMPLATE / src).read_bytes(), False))
+        for rel, target in m["links"]["files"].items():
+            want[rel] = ("link", target)
+        return want
+
+
+class BuildTest(Base):
+    def test_a_workspace_holds_exactly_what_the_manifest_names(self):
+        target = self.out / "ws"
+        code, events, stderr = s.run(self.src, str(target))
+        self.assertEqual(code, 0, stderr)
+        self.assertEqual([e["step"] for e in events if e["event"] == "step"], STEPS)
+        done = events[-1]
+        self.assertEqual(done["event"], "done")
+        self.assertEqual(done["target"], str(target))
+        self.assertEqual(done["copied"], [])
+        self.assertEqual(sorted(done["linked"]), sorted(self.m["links"]["files"]))
+        got = s.tree(target)
+        generated = set(self.m["generated"]["files"])
+        self.assertEqual(sorted(set(got) - generated), sorted(self.expected_tree()))
+        want = self.expected_tree()
+        for rel, item in want.items():
+            with self.subTest(rel=rel):
+                self.assertEqual(got[rel], item)
+        for rel in generated:
+            self.assertEqual(got[rel][0], "file")
+            self.assertGreater(len(got[rel][1][0]), 0)
+        self.assertEqual(self.leftovers(self.out), [])
+
+    def test_an_executable_copy_stays_executable(self):
+        rel = "research-skills-hub/open-paper-skills/research-skill-installer/scripts/install_research_skill.py"
+        self.assertTrue(os.stat(s.ROOT / rel).st_mode & 0o100)
+        target = self.out / "ws"
+        code, _, stderr = s.run(self.src, str(target))
+        self.assertEqual(code, 0, stderr)
+        self.assertTrue(os.stat(target / rel).st_mode & 0o100)
+        self.assertFalse(os.stat(target / "os-harness" / "core.py").st_mode & 0o111)
+
+    def test_the_clients_three_markers_are_there(self):
+        target = self.out / "ws"
+        self.assertEqual(s.run(self.src, str(target))[0], 0)
+        for marker in ("AGENTS.md", "os-harness/harness.py", "os-ui/generator/generate.py"):
+            self.assertTrue((target / marker).is_file(), marker)
+
+    def test_untracked_and_ignored_files_in_a_copied_folder_never_reach_a_workspace(self):
+        mark = b"PLANTED-5e1f0c7a"
+        planted = {
+            "os-harness/sessions/1.jsonl": b'{"prompt": "%s"}\n' % mark,  # ignored by os-harness/.gitignore
+            "os-harness/__pycache__/core.cpython-312.pyc": mark,  # ignored by the root .gitignore
+            "os-harness/stray_notes.md": mark + b", untracked\n",
+            "os-ui/generator/.venv/pyvenv.cfg": mark + b"\n",
+            ".env": b"KEY=" + mark + b"\n",
+            "research-skills-hub/open-paper-skills/paper-search/scripts/scratch.py": mark + b"\n",
+        }
+        for rel, data in planted.items():
+            (self.src / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.src / rel).write_bytes(data)
+        target = self.out / "ws"
+        code, _, stderr = s.run(self.src, str(target))
+        self.assertEqual(code, 0, stderr)
+        got = s.tree(target)
+        self.assertEqual([rel for rel in planted if rel in got], [])
+        self.assertFalse(any(mark in item[1][0] for item in got.values() if item[0] == "file"))
+
+    def test_the_build_name_and_path_appear_in_no_file(self):
+        module = self.module()
+        name = ".new-workspace-feedfacecafe0001"
+        target = self.out / "ws"
+        with mock.patch.object(module, "build_name", return_value=name):
+            code, events = self.run_in_process(module, target)
+        self.assertEqual(code, 0, events)
+        build_path = str(self.out / name).encode()
+        for rel, (kind, item) in s.tree(target).items():
+            content = item[0] if kind == "file" else item.encode()
+            with self.subTest(rel=rel):
+                self.assertNotIn(name.encode(), content)
+                self.assertNotIn(build_path, content)
+
+    def test_the_renderer_runs_as_this_python_inside_the_build_folder(self):
+        module = self.module()
+        calls = []
+        real = subprocess.run
+
+        def record(command, *args, **kwargs):
+            calls.append((list(command), kwargs.get("cwd")))
+            return real(command, *args, **kwargs)
+
+        with mock.patch.object(module.subprocess, "run", side_effect=record):
+            code, events = self.run_in_process(module, self.out / "ws")
+        self.assertEqual(code, 0, events)
+        self.assertEqual(len(calls), 1)
+        command, cwd = calls[0]
+        self.assertEqual(command[0], sys.executable)
+        self.assertEqual(command[3:], ["research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/generate_viz.py",
+                                       "paper-wiki", "--output", "paper-wiki/viz.html"])
+        self.assertTrue(Path(cwd).name.startswith(".new-workspace-"))
+        self.assertEqual(Path(cwd).parent, self.out)
+
+    def test_where_a_link_cannot_be_made_the_skill_is_copied_and_named(self):
+        module = self.module()
+        with mock.patch.object(module, "make_link", side_effect=OSError(1, "Operation not permitted")):
+            code, events = self.run_in_process(module, self.out / "ws")
+        self.assertEqual(code, 0, events)
+        done = events[-1]
+        self.assertEqual(done["linked"], [])
+        self.assertEqual(sorted(done["copied"]), sorted(self.m["links"]["files"]))
+        got = s.tree(self.out / "ws")
+        for link, target in self.m["links"]["files"].items():
+            base = os.path.normpath(os.path.join(os.path.dirname(link), target))
+            for rel in self.m["copies"]["files"]:
+                if rel.startswith(base + "/"):
+                    with self.subTest(rel=rel, link=link):
+                        self.assertEqual(got[link + rel[len(base):]], got[rel])
+
+    def test_the_folder_gets_the_mode_a_new_folder_would(self):
+        target = self.out / "ws"
+        self.assertEqual(s.run(self.src, str(target))[0], 0)
+        mask = os.umask(0)
+        os.umask(mask)
+        self.assertEqual(os.stat(target).st_mode & 0o777, 0o777 & ~mask)
+
+    def test_the_plain_output_has_the_same_events_without_json(self):
+        done = subprocess.run([sys.executable, "-B", str(self.src / s.SCRIPT_REL), str(self.out / "ws")],
+                              capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        lines = done.stdout.splitlines()
+        self.assertEqual(lines[: len(STEPS)], [f"step step={name}" for name in STEPS])
+        self.assertTrue(lines[-1].startswith(f"done target={self.out / 'ws'} linked="))
+
+    def test_the_example_option_is_not_accepted_in_this_stage(self):
+        code, events, _ = s.run(self.src, str(self.out / "ws"), "--example", "nanochat_cpu")
+        self.assertEqual((code, events), (2, []))
+        self.assertFalse((self.out / "ws").exists())
+
+    def test_the_script_never_names_the_system_temporary_folder(self):
+        text = (s.TEMPLATE / "new_workspace.py").read_text(encoding="utf-8")
+        for word in ("tempfile", "gettempdir", "TMPDIR", "/tmp"):
+            self.assertNotIn(word, text)
+
+
+class TargetTest(Base):
+    def assertRefused(self, target, reason, **detail):
+        before = sorted(os.listdir(target.parent)) if target.parent.is_dir() else None
+        code, events, stderr = s.run(self.src, str(target))
+        self.assertEqual(code, 1, stderr)
+        failed = events[-1]
+        self.assertEqual((failed["event"], failed["reason"]), ("failed", reason), events)
+        for key, value in detail.items():
+            self.assertEqual(failed[key], value)
+        if reason != "cannot-write":  # refused by the target check itself, before anything is built
+            self.assertEqual([e["step"] for e in events if e["event"] == "step"][-1], "check-target")
+        if before is not None:
+            self.assertEqual(sorted(os.listdir(target.parent)), before, "the target's folder changed")
+        return failed
+
+    def test_an_existing_empty_folder_is_used(self):
+        target = self.out / "ws"
+        target.mkdir()
+        code, events, stderr = s.run(self.src, str(target))
+        self.assertEqual(code, 0, stderr)
+        self.assertTrue((target / "AGENTS.md").is_file())
+
+    def test_a_folder_holding_only_a_hidden_file_is_not_empty(self):
+        target = self.out / "ws"
+        target.mkdir()
+        (target / ".DS_Store").write_bytes(b"x")
+        self.assertRefused(target, "not-empty")
+        self.assertEqual(os.listdir(target), [".DS_Store"])
+
+    def test_a_file_or_a_link_is_not_a_folder(self):
+        (self.out / "file").write_text("x")
+        self.assertRefused(self.out / "file", "not-a-folder")
+        (self.out / "empty").mkdir()
+        os.symlink(self.out / "empty", self.out / "link")
+        self.assertRefused(self.out / "link", "not-a-folder")
+        self.assertEqual(os.listdir(self.out / "empty"), [])
+
+    def test_a_missing_parent_is_refused(self):
+        self.assertRefused(self.out / "absent" / "ws", "no-parent")
+        self.assertFalse((self.out / "absent").exists())
+
+    def test_the_source_and_any_folder_inside_it_are_refused(self):
+        self.assertRefused(self.src, "target-inside-source")
+        self.assertRefused(self.src / "new-ws", "target-inside-source")
+        self.assertRefused(self.src / "os-harness" / "new-ws", "target-inside-source")
+        os.symlink(self.src, self.out / "into-source")  # the same folder by another name
+        self.assertRefused(self.out / "into-source" / "new-ws", "target-inside-source")
+        self.assertFalse((self.src / "new-ws").exists())
+
+    def test_a_folder_that_cannot_be_written_is_refused_with_the_os_reason(self):
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            self.skipTest("root can write anywhere")
+        locked = self.out / "locked"
+        locked.mkdir()
+        os.chmod(locked, 0o555)
+        failed = self.assertRefused(locked / "ws", "cannot-write")
+        self.assertTrue(failed["os_reason"])
+        self.assertEqual(failed["errno"], "EACCES")
+
+    def test_inside_another_git_repository_is_a_note_not_a_failure(self):
+        outer = self.out / "outer"
+        (outer / ".git").mkdir(parents=True)  # a folder named .git; no Git runs
+        code, events, stderr = s.run(self.src, str(outer / "ws"))
+        self.assertEqual(code, 0, stderr)
+        note = {"code": "inside-git-repository", "path": str(outer)}
+        self.assertIn({"event": "note", **note}, events)
+        self.assertEqual(events[-1]["notes"], [note])
+        code, events, _ = s.run(self.src, str(self.out / "plain"))
+        self.assertEqual((code, events[-1]["notes"]), (0, []))
+        self.assertFalse([e for e in events if e["event"] == "note"])
+
+
+class FailureTest(Base):
+    """A failure at any step after the build folder exists removes it and leaves the target as it was."""
+
+    def test_a_renderer_failure_leaves_nothing(self):
+        renderer = self.src / "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/generate_viz.py"
+        renderer.write_text("import sys\nprint('to the log', file=sys.stderr)\nsys.exit(3)\n")
+        target = self.out / "ws"
+        code, events, stderr = s.run(self.src, str(target))
+        self.assertEqual(code, 1)
+        self.assertEqual(events[-1], {"event": "failed", "reason": "render-failed", "path": "paper-wiki/viz.html", "exit": 3})
+        self.assertIn("to the log", stderr)
+        self.assertFalse(os.path.lexists(target))
+        self.assertEqual(self.leftovers(self.out), [])
+
+    def test_a_target_filled_during_the_build_is_left_as_it_is(self):
+        module = self.module()
+        target = self.out / "ws"
+        target.mkdir()
+        real = module.render
+
+        def render_then_fill(plan, folder):
+            real(plan, folder)
+            (target / "arrived.txt").write_text("someone else's")
+
+        with mock.patch.object(module, "render", side_effect=render_then_fill):
+            code, events = self.run_in_process(module, target)
+        self.assertEqual((code, events[-1]["reason"]), (1, "not-empty"))
+        self.assertEqual(os.listdir(target), ["arrived.txt"])
+        self.assertEqual(self.leftovers(self.out), [])
+
+    def test_a_target_replaced_by_a_file_during_the_build_is_not_a_folder(self):
+        module = self.module()
+        target = self.out / "ws"
+        target.mkdir()
+        real = module.render
+
+        def render_then_replace(plan, folder):
+            real(plan, folder)
+            target.rmdir()
+            target.write_text("someone else's")
+
+        with mock.patch.object(module, "render", side_effect=render_then_replace):
+            code, events = self.run_in_process(module, target)
+        self.assertEqual((code, events[-1]["reason"]), (1, "not-a-folder"))
+        self.assertEqual(target.read_text(), "someone else's")
+        self.assertEqual(self.leftovers(self.out), [])
+
+    def test_a_build_folder_replaced_during_the_build_is_left_alone(self):
+        module = self.module()
+        name = ".new-workspace-feedfacecafe0002"
+
+        def swap_then_fail(plan, folder):
+            folder.rename(self.out / "moved-away")
+            folder.mkdir()
+            (folder / "not-ours.txt").write_text("x")
+            raise OSError(5, "Input/output error")
+
+        with mock.patch.object(module, "build_name", return_value=name), \
+                mock.patch.object(module, "make_links", side_effect=swap_then_fail), \
+                mock.patch.object(sys, "stderr", io.StringIO()):
+            code, events = self.run_in_process(module, self.out / "ws")
+        self.assertEqual((code, events[-1]["reason"]), (1, "internal"))
+        self.assertEqual(os.listdir(self.out / name), ["not-ours.txt"])
+
+    def test_a_renderer_past_its_deadline_is_stopped(self):
+        renderer = self.src / "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/generate_viz.py"
+        renderer.write_text("import time\ntime.sleep(60)\n")
+        module = self.module()
+        with mock.patch.object(module, "RENDER_TIMEOUT", 1.0):
+            code, events = self.run_in_process(module, self.out / "ws")
+        self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "render-failed", "path": "paper-wiki/viz.html", "timed_out": True}))
+        self.assertEqual(self.leftovers(self.out), [])
+
+    def test_an_interrupt_leaves_nothing(self):
+        module = self.module()
+        for exc in (KeyboardInterrupt(), module.Interrupted()):
+            with self.subTest(exc=type(exc).__name__):
+                with mock.patch.object(module, "make_links", side_effect=exc):
+                    code, events = self.run_in_process(module, self.out / "ws")
+                self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "interrupted"}))
+                self.assertFalse(os.path.lexists(self.out / "ws"))
+                self.assertEqual(self.leftovers(self.out), [])
+
+    def test_sigterm_during_the_build_leaves_nothing(self):
+        renderer = self.src / "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/generate_viz.py"
+        renderer.write_text("import time\ntime.sleep(60)\n")
+        target = self.out / "ws"
+        proc = subprocess.Popen([sys.executable, "-B", str(self.src / s.SCRIPT_REL), str(target), "--json"],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            for line in proc.stdout:
+                if json.loads(line).get("step") == "render-viz":
+                    break
+            proc.send_signal(signal.SIGTERM)
+            out, _ = proc.communicate(timeout=30)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        self.assertEqual(json.loads(out.splitlines()[-1]), {"event": "failed", "reason": "interrupted"})
+        self.assertEqual(proc.returncode, 1)
+        self.assertFalse(os.path.lexists(target))
+        self.assertEqual(self.leftovers(self.out), [])
+
+    def test_an_unexpected_fault_leaves_nothing_and_names_only_its_type(self):
+        module = self.module()
+        with mock.patch.object(module, "make_links", side_effect=ValueError("boom")):
+            buffer = io.StringIO()
+            with redirect_stdout(buffer), mock.patch.object(sys, "stderr", io.StringIO()):
+                code = module.main([str(self.out / "ws"), "--json"], script=self.src / s.SCRIPT_REL)
+        self.assertEqual(code, 1)
+        self.assertEqual(json.loads(buffer.getvalue().splitlines()[-1]), {"event": "failed", "reason": "internal", "error": "ValueError"})
+        self.assertFalse(os.path.lexists(self.out / "ws"))
+        self.assertEqual(self.leftovers(self.out), [])
+
+    def test_a_bad_manifest_is_refused_before_anything_is_written(self):
+        s.edit_manifest(self.src, lambda data: data["copies"]["files"].append("/etc/hosts"))
+        code, events, _ = s.run(self.src, str(self.out / "ws"))
+        self.assertEqual((code, events[-1]["reason"], events[-1]["rule"]), (1, "bad-manifest", "absolute"))
+        self.assertEqual(os.listdir(self.out), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

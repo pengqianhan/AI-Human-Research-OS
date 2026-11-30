@@ -131,6 +131,43 @@ class EntryCheckTest(unittest.TestCase):
         reason, detail = self.refused(setup=lambda: (self.src / "os-harness" / "core.py").unlink())
         self.assertEqual((reason, detail["rule"]), ("bad-manifest", "missing"))
 
+    def test_a_copy_that_is_a_folder_is_refused(self):
+        def setup():
+            (self.src / "os-harness" / "core.py").unlink()
+            (self.src / "os-harness" / "core.py").mkdir()
+        reason, detail = self.refused(setup=setup)
+        self.assertEqual((reason, detail["rule"], detail["entry"]), ("bad-manifest", "not-a-file", "os-harness/core.py"))
+
+    def test_a_path_that_is_not_plain_names_is_refused(self):
+        for bad in ("os-harness\\core.py", "os-harness//core.py", "./os-harness/core.py", ""):
+            with self.subTest(path=bad):
+                shutil.copy2(s.TEMPLATE / "manifest.json", self.src / s.TEMPLATE_REL / "manifest.json")
+                reason, detail = self.refused(self.swap_copy("os-harness/core.py", bad))
+                self.assertEqual((reason, detail["rule"]), ("bad-manifest", "not-a-path"))
+
+    def test_a_file_both_copied_and_not_copied_is_refused(self):
+        reason, detail = self.refused(lambda data: data["not_copied"]["groups"][0]["files"].append("os-harness/core.py"))
+        self.assertEqual((reason, detail["rule"], detail["entry"]), ("bad-manifest", "copied-and-not-copied", "os-harness/core.py"))
+
+    def test_a_generated_file_needs_a_known_renderer_that_is_copied(self):
+        reason, detail = self.refused(lambda data: data["generated"]["files"].update({"memory/report.html": "?"}))
+        self.assertEqual((reason, detail["rule"]), ("bad-manifest", "no-renderer"))
+        shutil.copy2(s.TEMPLATE / "manifest.json", self.src / s.TEMPLATE_REL / "manifest.json")
+        renderer = "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/generate_viz.py"
+        reason, detail = self.refused(lambda data: data["copies"]["files"].remove(renderer))
+        self.assertEqual((reason, detail["rule"], detail["entry"]), ("bad-manifest", "renderer-not-copied", renderer))
+
+    def test_a_section_of_the_wrong_shape_is_refused(self):
+        reason, detail = self.refused(lambda data: data["copies"].update({"files": "os-harness/"}))
+        self.assertEqual((reason, detail["rule"], detail["entry"]), ("bad-manifest", "shape", "copies"))
+
+    def test_a_manifest_of_another_format_is_refused(self):
+        module = s.load_module(self.script, f"new_workspace_format_{id(self)}")
+        s.edit_manifest(self.src, lambda data: data.update({"format": 2}))
+        with self.assertRaises(module.Refused) as caught:
+            module.read_plan(self.script)
+        self.assertEqual((caught.exception.reason, caught.exception.detail["rule"]), ("bad-source", "manifest"))
+
     def test_a_stub_source_outside_the_template_is_refused(self):
         def change(data):
             data["stubs"]["files"]["inbox/index.md"] = "../../os-harness/core.py"

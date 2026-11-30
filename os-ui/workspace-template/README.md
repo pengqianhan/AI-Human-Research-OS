@@ -1,0 +1,151 @@
+# Workspace template
+
+What a new workspace gets, and the command that makes one. The desktop app's
+New workspace runs this command; a person can run the same command with no
+app.
+
+| File | What it is |
+|---|---|
+| [manifest.json](manifest.json) | Everything a new workspace gets: the copies (an explicit list of files), the files under the copied folders that are not copied and why, the stubs, the skill links, and the generated `paper-wiki/viz.html` |
+| [stubs/](stubs/) | The new files a workspace starts with: `AGENTS.md`, `.gitignore` (kept as `stubs/gitignore`), and empty memory, ideas, inbox, paper wiki, and projects index |
+| [new_workspace.py](new_workspace.py) | Builds a workspace from the manifest. Standard library only, Python 3.12 |
+| [tests/](tests/) | Unit tests for the manifest, the stubs, and the command |
+
+## Make a workspace
+
+From the repository root:
+
+```bash
+uv run --no-project --python 3.12 -- python os-ui/workspace-template/new_workspace.py <target> [--json]
+```
+
+- `<target>` may not exist yet. If it exists it must be an empty folder:
+  hidden files count. Its parent must exist. The source itself, and any
+  folder inside it, are refused.
+- Everything is built in a new folder beside the target, named
+  `.new-workspace-` plus random hex, and renamed onto the target at the end.
+  Any failure removes that folder, so nothing is left at the target. The
+  system's temporary folder is never used.
+- The workspace holds exactly what the manifest names, and nothing else:
+  - copies of the source's files, byte for byte, with their executable bit;
+  - the stubs;
+  - relative links in `.claude/skills/` and `.agents/skills/` to the five
+    skills' copies;
+  - `paper-wiki/viz.html`, rendered from the stub wiki by the workspace's own
+    copy of `generate_viz.py`, run as the Python running the command.
+- Where a link cannot be made, the skill's copies are written at the link's
+  path instead, and the result names it. This happens, for example, on
+  Windows without Developer Mode.
+- Nothing is read from a folder walk. Untracked and ignored files in the
+  source (session traces, `__pycache__/`, `.env`, a `.venv/`) never reach a
+  workspace.
+
+**The source root** is fixed by the script's own place: it is the folder
+whose `os-ui/workspace-template/` holds `new_workspace.py`. In a checkout,
+that is the repository root. The installer's folder keeps every path the
+manifest names at the same relative path, this folder's script and manifest
+included, so the same rule finds it there. A script whose folder is not
+`os-ui/workspace-template/` refuses to run (`bad-source`, rule `layout`). No
+option names another source.
+
+## Result contract
+
+The command prints one event per line, as JSON with `--json`. Without
+`--json` it prints the same fields as plain tokens. It prints data, never a
+sentence: the words a screen shows belong to the app.
+
+| Event | Fields |
+|---|---|
+| `step` | `step`: one of `read-manifest`, `check-target`, `copy-files`, `write-stubs`, `make-links`, `render-viz`, `move-into-place`, in that order |
+| `note` | `code` `inside-git-repository`, and `path`, the nearest folder above the target that holds a `.git` (found by looking, not by running Git). A note never stops the build |
+| `done` | `target` (with its parent's real path), `linked` (the links made), `copied` (link paths written as copies instead), `notes` |
+| `failed` | `reason`, one code from the table below, and that code's fields |
+
+The exit status is 0 after `done` and 1 after `failed`. A usage error, such
+as the `--example` option, which this stage does not accept, exits 2 with
+argparse's own message.
+
+| Reason | When | Fields |
+|---|---|---|
+| `bad-source` | The script is not in `os-ui/workspace-template/` (`layout`); `manifest.json` is missing, unreadable, or of another format (`manifest`); or a checked source file cannot be read (`unreadable`) | `rule`; for `unreadable`, `entry` and `os_reason` |
+| `bad-manifest` | An entry the builder refuses. Nothing is written | `entry` and `rule`, one of the rules below |
+| `no-parent` | The target's parent does not exist or is not a folder | |
+| `target-inside-source` | The target is the source or lies inside it, by real path | |
+| `not-a-folder` | The target is a file or a link, or became one during the build | |
+| `not-empty` | The target holds anything, hidden files counted. It is checked first, and the final rename fails if something arrived during the build | |
+| `cannot-write` | The OS refused a write: making the build folder, a file, or a link's folder, or the rename | `os_reason`, the OS's message, and `errno`, its symbolic name |
+| `render-failed` | The renderer failed. Its output goes to stderr, for the log only | `path`, and `exit`, `timed_out`, or `os_reason` |
+| `interrupted` | SIGINT or SIGTERM during the build | |
+| `internal` | Any other fault. The traceback goes to stderr | `error`, the exception's type |
+
+The `bad-manifest` rules:
+
+- **The path itself:**
+  - `not-a-path`: empty, a backslash, a NUL, or an empty or `.` component;
+  - `absolute`;
+  - `dotdot`: a `..` component;
+  - `git-path`: a `.git` component, in any case.
+- **The source file:**
+  - `link`: the entry is itself a link;
+  - `outside`: links followed, it lies outside the source root;
+  - `missing`;
+  - `not-a-file`.
+- **The manifest's shape:**
+  - `shape`: a section is missing or of the wrong type;
+  - `no-renderer`: a generated file has no known renderer;
+  - `renderer-not-copied`: its renderer is not a copy;
+  - `copied-and-not-copied`: a file is listed as both;
+  - `not-in-this-stage`: the example is set.
+- **The destinations:**
+  - `duplicate`: a path written twice;
+  - `file-and-folder`: a path written inside another written path, a link
+    included;
+  - `link-target`: a link that does not name a folder of copies inside the
+    workspace.
+
+## What is copied, and what is not
+
+Every copy is a class B file of the import kit's
+`os-build/import/manifest.json`, and every class B file that is not copied is
+named under `not_copied` with its reason. The tests pin both directions while
+that kit is present. Where the source is a Git checkout, the tests also pin
+each copied folder: every file Git tracks there is either a copy or named
+under `not_copied`. A file added to the harness, the generator, the project
+template, or one of the five skills therefore fails the tests until it is
+classed. Two kinds of file are left out:
+
+- the product's tests;
+- `LICENSE`, an open question for the Human Owner.
+
+The stubs are the source of truth for a workspace's shape. The import kit's
+rehearsal stubs are a placeholder workspace with the example's row. A test
+holds them to the same headings, tables, defaults, and links while the kit is
+present. Each stub also differs from every file the source tracks outside
+this folder.
+
+## Tests
+
+```bash
+uv run --no-project --python 3.12 -- python -m unittest discover -s os-ui/workspace-template/tests
+```
+
+The tests build workspaces in temporary folders, each from a plain-folder copy
+of the source. Git runs only to list what the source tracks, read-only. It is
+found by `research-project-manager`'s rule in `scripts/project_git.py`,
+which never runs the macOS `/usr/bin/git` shim. The Git tests skip, with a
+reason, where the source is not a Git checkout or no Git is found. The tests
+against the kit skip where `os-build/import/` is absent.
+
+## Limits
+
+- No Git yet. The workspace is not made a Git repository; that is the next
+  part of this pull request.
+- The command builds no example project, and has no `--refresh`. Both come in
+  later stages of PR 6.
+- On Windows, a rename cannot replace a folder. An existing empty target is
+  therefore removed just before the rename and made again if the rename
+  fails, which is not one atomic step. Neither that nor the link fallback has
+  run on Windows.
+- Another process of the same user that can write the target's parent can
+  change the build folder while it is built. The folder is private to its
+  owner (mode 0700) until the rename.
