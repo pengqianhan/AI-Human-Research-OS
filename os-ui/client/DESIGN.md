@@ -606,8 +606,26 @@ Known limits of the channel, not yet handled:
   included, or `UV_PYTHON_PREFERENCE`) or `UV_NO_MANAGED_PYTHON`. The pin is
   the `.python-version` text as written, so one naming `/usr/bin/python3`
   makes uv run it, as does `UV_PYTHON` naming it when there is no pin; and uv
-  runs a `.venv` Python in its working folder, or the one `VIRTUAL_ENV` or
-  `CONDA_PREFIX` names, to query it.
+  runs a `.venv` Python in its working folder or a folder above it, or the
+  one `VIRTUAL_ENV` or `CONDA_PREFIX` names, to query it. When uv installs a
+  Python it starts the shim itself: it runs `install_name_tool` by bare name
+  (`crates/uv-python/src/macos_dylib.rs:9` at tag 0.12.13), once per install
+  (a first launch without a uv-installed match, a changed pin, a removed uv
+  Python), and in any `uv python install`. Observed in one real download run
+  on 2026-11-30: a scratch cache named in `xcrun_db` gained an
+  `install_name_tool` entry during the install; that a planted entry would
+  run is inferred, not run. **A switch that keeps uv to the Pythons it
+  installed was built and withdrawn** (pull request #73, closed unmerged, on
+  the Human Owner's words of 2026-11-30: 「加开关」, then 「撤掉开关」 once the
+  install finding was in). It took uv's search off `/usr/bin/python3`
+  (`--managed-python`, or `--python-preference only-managed` where
+  `UV_PYTHON_PREFERENCE` is set, since uv refuses each spelling beside the
+  other's variables), but it could not touch the install's own shim run, it
+  made an install happen on a Mac whose matching system Python came earlier
+  on PATH and had needed neither the shim nor a download, and it made a run
+  fail where no uv-installed Python matched and uv could not download one.
+  Open: the install's lookup is by PATH, and a PATH changed for uv would
+  reach the harness and the agents it starts.
 - **The macOS shim.** On macOS 78 files in `/usr/bin` (`git`, `python3`,
   `make`, `clang`, …) are one file, a shim that runs the program an xcrun
   cache names: a file in the per-user temporary folder, which a project agent
