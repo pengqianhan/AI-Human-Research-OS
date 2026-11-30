@@ -1,5 +1,6 @@
-"""The example project (README.md, "The example"): one commit, pinned, made from the source's committed tree (one
-`git archive`) or read from a bundle at the manifest's place; the bundle Python writes and alone reads; the example's
+"""The example project (README.md, "The example"): one commit, pinned, made from the source's committed tree (its id
+by `git rev-parse`, its files by one `git archive`) or read from a bundle at the manifest's place; the bundle Python
+writes and alone reads; the example's
 .git of loose objects and its allowlist; the bundle-building command; and each guard, by a test that fails when that
 guard alone is removed.
 
@@ -295,18 +296,20 @@ class RouteTest(Base):
         return events, calls
 
     def test_git_runs_exactly_these_commands(self):
-        """With the example, Git runs one read-only command in the source and `init` in the build folder, and nothing
-        else; without a repository, the two inits only; the bundle-building command, --version and the archive."""
+        """With the example, Git runs two read-only commands in the source (the committed tree's id, then the
+        archive) and `init` in the build folder, and nothing else; without a repository, the two inits only; the
+        bundle-building command, --version and the two reads."""
         pg = s.project_git()
         src, tree, pin = small_source(self, self.tmp / "repo")
         build = self.out / ".new-workspace-feedfacecafe0077"
         _, calls = self.recorded(src, str(self.out / "ws"), "--example", "small_ex")
         git_ = calls[0][0][:1]
+        rev_parse = [*git_, *pg.guard_args(src / ".git", src), "rev-parse", "--verify", "--end-of-options", f"HEAD:{PLACE}"]
         archive = [*git_, *pg.guard_args(src / ".git", src), "archive", "--format=tar", f"HEAD:{PLACE}"]
-        self.assertEqual(calls, [([*git_, "--version"], build), (pg.init_command(git_, build), build), (archive, src),
-                                 (pg.init_command(git_, build / PLACE), build / PLACE)])
+        self.assertEqual(calls, [([*git_, "--version"], build), (pg.init_command(git_, build), build), (rev_parse, src),
+                                 (archive, src), (pg.init_command(git_, build / PLACE), build / PLACE)])
         _, calls = self.recorded(src, "--build-example-bundle", str(self.out / "b.bundle"))
-        self.assertEqual(calls, [([*git_, "--version"], src), (archive, src)])
+        self.assertEqual(calls, [([*git_, "--version"], src), (rev_parse, src), (archive, src)])
         plain = plain_source(self.tmp / "plain", src, (self.out / "b.bundle").read_bytes())
         _, calls = self.recorded(plain, str(self.out / "ws2"), "--example", "small_ex")
         self.assertEqual(calls, [([*git_, "--version"], build), (pg.init_command(git_, build), build),
@@ -395,15 +398,41 @@ class RouteTest(Base):
         code, events, stderr = s.run(src, str(self.out / "ws"), "--example", "small_ex")
         self.assertEqual((code, events[-1]["example"]["from"]), (0, "repository"), stderr)
 
-    def test_an_attribute_that_changes_the_archive_is_a_pin_mismatch(self):
-        """`git archive` applies export-subst and export-ignore: the files it gives are not HEAD's tree, so the
-        commit they make is not the pin."""
-        files = {"a.md": b"$Format:%H$\n", "b.md": b"b\n", ".gitattributes": b"a.md export-subst\nb.md export-ignore\n"}
-        src, tree, pin = small_source(self, self.tmp, files=files)
-        code, events, _ = s.run(src, str(self.out / "ws"), "--example", "small_ex")
-        self.assertEqual((code, events[-1]["reason"], events[-1]["expected"]), (1, "example-commit", pin))
-        self.assertNotEqual(events[-1]["got"], pin)
-        self.assertNothingLeft(self.out / "ws")
+    def converted(self, src: Path, tree: str, *args: str):
+        """A build (or the bundle command, with `args`) from `src` refused as example-converted: the committed tree
+        named, and the archive's files making another; nothing written."""
+        target = self.out / f"ws-{len(os.listdir(self.out))}"
+        code, events, stderr = s.run(src, *(args or (str(target), "--example", "small_ex")))
+        self.assertEqual((code, events[-1]["reason"], events[-1].get("committed")), (1, "example-converted", tree), stderr)
+        self.assertNotEqual(events[-1]["archived"], tree)
+        self.assertNothingLeft(target)
+        return events[-1]
+
+    def test_an_attribute_that_changes_the_archive_is_refused_before_the_pin(self):
+        """`git archive` applies export-ignore, eol, and ident (export-subst too, though not for a tree argument):
+        the files it gives are not the committed tree, which `rev-parse` names. That is refused before the pin is
+        compared, even with the pin set to the converted files' commit, so no one is told to re-pin to them."""
+        cases = {
+            "export-ignore": {"a.md": b"a\n", "b.md": b"b\n", ".gitattributes": b"b.md export-ignore\n"},
+            "eol=crlf": {"a.md": b"one\ntwo\n", ".gitattributes": b"*.md text eol=crlf\n"},
+            "ident": {"a.md": b"$Id$\n", ".gitattributes": b"a.md ident\n"},
+        }
+        for name, files in cases.items():
+            with self.subTest(case=name):
+                src, tree, pin = small_source(self, self.tmp / name, files=files)
+                refused = self.converted(src, tree)
+                module = self.module(src)
+                set_example(src, tree, commit=module.example_commit_id(refused["archived"], self.example(src, module)))
+                self.converted(src, tree)
+                self.converted(src, tree, "--build-example-bundle", str(self.out / f"{name}.bundle"))
+                self.assertFalse(os.path.lexists(self.out / f"{name}.bundle"))
+
+    def test_the_sources_tar_umask_cannot_hide_an_executable(self):
+        """With tar.umask=0777 in the source's config every archive member's mode reads 0, so the tar reader sees no
+        executable bit; the committed tree's id, not the tar's modes, is what refuses it."""
+        src, tree, pin = small_source(self, self.tmp, index=[("100755", b"#!/bin/sh\n", "run.sh")])
+        git(self, src, "config", "tar.umask", "0777")  # the test's own repository
+        self.converted(src, tree)
 
     def test_without_the_example_nothing_of_it_is_read_or_run(self):
         src = s.make_source(self.tmp)  # no repository, no idea file
@@ -476,12 +505,22 @@ class ArchiveRuleTest(Base):
                 self.assertEqual(self.steps(events)[-1], "example-commit")
                 self.assertNothingLeft(target)
 
-    def test_a_gitlink_is_refused_as_a_pin_mismatch(self):
+    def test_a_gitlink_is_refused_as_converted(self):
         """`git archive` gives a gitlink as an empty folder, which a tree does not hold: the files make another tree."""
         src, tree, pin = small_source(self, self.tmp, index=[("160000", "1" * 40, "sub/module")])
         code, events, _ = s.run(src, str(self.out / "ws"), "--example", "small_ex")
-        self.assertEqual((code, events[-1]["reason"], events[-1]["expected"]), (1, "example-commit", pin))
+        self.assertEqual((code, events[-1]["reason"], events[-1]["committed"]), (1, "example-converted", tree))
         self.assertNothingLeft(self.out / "ws")
+
+    def test_a_path_deeper_than_the_cap(self):
+        """An archive member, or a tree entry read from a bundle, deeper than TREE_DEPTH_CAP names is refused
+        (example-tree) before a walk could recurse that far."""
+        module = s.load_module(s.TEMPLATE / "new_workspace.py", "new_workspace_depth")
+        deep = "/".join(["d"] * module.TREE_DEPTH_CAP) + "/a.md"
+        with self.assertRaises(module.Refused) as caught:
+            module.files_from_tar(tar_of([(deep, "file", b"a\n")]))
+        self.assertEqual((caught.exception.reason, caught.exception.detail), ("example-tree", {"entry": deep, "mode": "100644"}))
+        self.assertEqual(module.files_from_tar(tar_of([(deep[2:], "file", b"a\n")])), {deep[2:]: b"a\n"})
 
     def test_archive_members_the_reader_refuses(self):
         module = s.load_module(s.TEMPLATE / "new_workspace.py", "new_workspace_tar")
@@ -526,11 +565,27 @@ class ArchiveRuleTest(Base):
         self.assertEqual((code, events[-1]["reason"], self.steps(events)[-1]), (1, "git-failed", "example-commit"))
         self.assertNothingLeft(self.out / "ws")
 
-    def test_a_head_without_the_example_fails_the_archive(self):
+    def test_a_head_without_the_example_fails_the_first_read(self):
         src, tree, pin = small_source(self, self.tmp)
         s.edit_manifest(src, lambda data: data["example"].update({"source": "projects-folder/absent"}))
         code, events, _ = s.run(src, str(self.out / "ws"), "--example", "small_ex")
         self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "git-failed"}))
+        self.assertNothingLeft(self.out / "ws")
+
+    def test_a_sha256_source_fails_the_first_read(self):
+        """rev-parse answers a SHA-256 repository with a 64-hex id, which is not one SHA-1 id: git-failed, logged."""
+        src = s.make_source(self.tmp)
+        (src / "ideas").mkdir(exist_ok=True)
+        (src / IDEA).write_text("# A small idea\n")
+        (src / PLACE).mkdir(parents=True)
+        (src / PLACE / "a.md").write_text("hello\n")
+        git(self, src, "init", "-q", "--template=", "--object-format=sha256", "-b", "main")
+        git(self, src, "add", PLACE)
+        git(self, src, *IDENTITY, "commit", "-q", "-m", "small example")
+        set_example(src, "0" * 40)
+        code, events, stderr = s.run(src, str(self.out / "ws"), "--example", "small_ex")
+        self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "git-failed"}))
+        self.assertIn("not one SHA-1 id", stderr)
         self.assertNothingLeft(self.out / "ws")
 
     def test_a_stale_pin_names_the_id_it_got(self):
@@ -619,6 +674,14 @@ class ReaderTest(Base):
         for name, pack in cases.items():
             with self.subTest(case=name):
                 self.refused(head + pack, ex, "example-bundle", rule="pack")
+        with self.subTest(case="a size header with a needless zero group"):
+            # The pack's form of "no leading zero": the blob a.md's header, type 3 and size 2, in two bytes, not one.
+            entries = [pack_object(*item) for item in items]
+            at = next(i for i, (k, b) in enumerate(objects.values()) if (k, b) == (b"blob", blob))
+            self.assertEqual(entries[at][:1], b"\x32")
+            entries[at] = b"\xb2\x00" + entries[at][1:]
+            padded = b"PACK" + struct.pack(">II", 2, len(entries)) + b"".join(entries)
+            self.refused(head + padded + hashlib.sha1(padded).digest(), ex, "example-bundle", rule="pack")
         with mock.patch.object(self.nw, "OBJECT_COUNT_CAP", 2):
             self.refused(head + good, ex, "example-bundle", rule="pack")
         with mock.patch.object(self.nw, "OBJECTS_CAP", 10):
@@ -670,6 +733,14 @@ class ReaderTest(Base):
         self.refused(self.nw.write_bundle(commit, objects), other, "example-commit", expected=commit,
                      got=self.nw.example_commit_id(tree, other))
 
+    @staticmethod
+    def nested(folders: int):
+        """Top items: a.md below `folders` folders named d."""
+        items = [(b"100644", b"a.md", b"a\n")]
+        for _ in range(folders):
+            items = [(b"40000", b"d", items)]
+        return items
+
     def test_trees_the_rule_refuses(self):
         cases = {  # name: (top items, the entry refused, its mode)
             "a link": ([(b"120000", b"l.md", b"a.md")], "l.md", "120000"),
@@ -682,11 +753,14 @@ class ReaderTest(Base):
             "a slash inside a name": ([(b"100644", b"sub/x.md", b"a\n")], "sub/x.md", "100644"),
             "a .git folder": ([(b"40000", b".git", [(b"100644", b"config", b"x\n")])], ".git", "040000"),
             "out of Git's order": ([(b"100644", b"b.md", b"b\n"), (b"100644", b"a.md", b"a\n")], "", "040000"),
+            "deeper than the cap": (self.nested(self.nw.TREE_DEPTH_CAP), "d/" * self.nw.TREE_DEPTH_CAP + "a.md", "100644"),
         }
         for name, (items, entry, mode) in cases.items():
             with self.subTest(case=name):
                 commit, objects = self.crafted(self.nw, self.ex, items)
                 self.refused(self.nw.write_bundle(commit, objects), self.with_pin(commit), "example-tree", entry=entry, mode=mode)
+        commit, objects = self.crafted(self.nw, self.ex, self.nested(self.nw.TREE_DEPTH_CAP - 1))
+        self.assertEqual(self.nw.read_bundle(self.nw.write_bundle(commit, objects), self.with_pin(commit)), objects)
 
     def test_through_the_build_from_a_bundle(self):
         """The same reader, reached by a build from a source with no repository: nothing is written."""
@@ -812,6 +886,16 @@ class AllowlistTest(Base):
             path = self.an_object(place)
             path.write_bytes(path.read_bytes() + b"junk")
 
+        def header(spell):
+            """An object rewritten with the same type and body under another header: its name, the hash of the
+            canonical header, still matches; only the header rule refuses it."""
+            def plant(place, module):
+                path = self.an_object(place)
+                kind, _, body = zlib.decompress(path.read_bytes()).partition(b" ")
+                size, _, body = body.partition(b"\0")
+                path.write_bytes(zlib.compress(kind + b" " + spell(int(size)) + b"\0" + body))
+            return plant
+
         cases = {"logs/HEAD": (write("logs/HEAD"), "logs"), "a remote": (append("config", b'[remote "origin"]\n\turl = /x\n'), "config"),
                  "packed-refs": (write("packed-refs"), "packed-refs"), "FETCH_HEAD": (write("FETCH_HEAD"), "FETCH_HEAD"),
                  "ORIG_HEAD": (write("ORIG_HEAD"), "ORIG_HEAD"), "description": (write("description"), "description"),
@@ -825,7 +909,10 @@ class AllowlistTest(Base):
                  "an object more": (extra_object, "the objects are not"), "an object as a link": (object_as_link, "(link)"),
                  "an object with a second name": (object_second_name, "2 names"), "an object as a folder": (object_as_folder, "(dir)"),
                  "refs/tags missing": (missing_tags, "refs/tags missing"), "an object over the cap": (over_the_cap, ""),
-                 "bytes after an object's stream": (bytes_after_the_stream, "not one whole zlib stream")}
+                 "bytes after an object's stream": (bytes_after_the_stream, "not one whole zlib stream"),
+                 "a header length with a leading zero": (header(lambda n: b"0%d" % n), "no leading zero"),
+                 "a header length one more than the body": (header(lambda n: b"%d" % (n + 1)), "no leading zero"),
+                 "a header length with a sign": (header(lambda n: b"+%d" % n), "no leading zero")}
         self.check_cases(cases)
 
     def test_the_check_without_the_builds_state(self):
@@ -849,23 +936,57 @@ class AllowlistTest(Base):
         self.assertIn("the index", module.git_dir_problem(place, ex))
 
     def test_a_file_swapped_between_its_look_and_its_read(self):
-        """Each file is confirmed by fstat to be the one looked at: one swapped in between is not read as it."""
-        src, tree, pin = small_source(self, self.tmp)
-        module = self.module(src)
-        real = module._Folder.lstat
+        """The properties are checked on the fstat of the descriptor the bytes are read from, not on the look before
+        it: a file swapped in between (by os.replace, from a file made beforehand) that fails one is refused, though
+        the look saw a good file. Nothing rests on the look's identity: on Linux a new file can take the old one's
+        inode number."""
+        def executable(path: Path, aside: Path) -> Path:
+            (aside / "made").write_bytes(path.read_bytes())  # the same bytes, with the execute bit
+            os.chmod(aside / "made", 0o755)
+            return aside / "made"
 
-        def look_then_swap(folder, name):
-            info = real(folder, name)
-            if name == "a.md" and folder.path.name == "small_ex":
-                (folder.path / name).unlink()
-                (folder.path / name).write_bytes(b"hello\n")  # the same bytes, another file
-            return info
+        def two_names(path: Path, aside: Path) -> Path:
+            (aside / "made").write_bytes(path.read_bytes())  # the same bytes, with a second name
+            os.link(aside / "made", aside / "second")
+            return aside / "made"
 
-        with mock.patch.object(module._Folder, "lstat", look_then_swap):
-            code, events, stderr = self.main(module, src, str(self.out / "ws"), "--example", "small_ex")
-        self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "example-not-clean"}), stderr)
-        self.assertIn("a.md: changed while read", stderr)
-        self.assertNothingLeft(self.out / "ws")
+        def fifo(path: Path, aside: Path) -> Path:
+            os.mkfifo(aside / "made")  # opened without blocking, it is never waited on
+            return aside / "made"
+
+        def a_md(folder) -> bool:
+            return folder.path.name == "small_ex"
+
+        def an_object(folder) -> bool:
+            return folder.path.parent.name == "objects"
+
+        cases = {"a work-tree file made executable": (a_md, "a.md", executable, "executable, or more than one name"),
+                 "a work-tree file with two names": (a_md, "a.md", two_names, "executable, or more than one name"),
+                 "a work-tree file made a FIFO": (a_md, "a.md", fifo, "a.md: not a regular file"),
+                 "an object with two names": (an_object, None, two_names, "2 names")}
+        for number, (case, (where, only, make, finding)) in enumerate(cases.items()):
+            with self.subTest(case=case):
+                base = self.tmp / f"case-{number}"
+                src, tree, pin = small_source(self, base)
+                (base / "aside").mkdir()
+                module = self.module(src)
+                real = module._Folder.lstat
+                swapped = []
+
+                def look_then_swap(folder, name):
+                    info = real(folder, name)
+                    if not swapped and where(folder) and name == (only or name) and stat.S_ISREG(info.st_mode):
+                        os.replace(make(folder.path / name, base / "aside"), folder.path / name)
+                        swapped.append(name)
+                    return info
+
+                target = self.out / f"ws-{number}"
+                with mock.patch.object(module._Folder, "lstat", look_then_swap):
+                    code, events, stderr = self.main(module, src, str(target), "--example", "small_ex")
+                self.assertTrue(swapped, "nothing was swapped")
+                self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "example-not-clean"}), stderr)
+                self.assertIn(finding, stderr)
+                self.assertNothingLeft(target)
 
     def test_each_change_to_the_files(self):
         def change_byte(place, module):
@@ -892,53 +1013,78 @@ class AllowlistTest(Base):
             (self.tmp / "aside").mkdir()
             os.link(place / "a.md", self.tmp / "aside" / "a.md")
 
-        self.check_cases({"a byte": (change_byte, "the commit for the tree on disk"),
+        def too_deep(place, module):
+            deep = place.joinpath(*["d"] * module.TREE_DEPTH_CAP)
+            deep.mkdir(parents=True)
+            (deep / "a.md").write_text("a\n")
+
+        self.check_cases({"a path deeper than the cap": (too_deep, "deeper than 256 names"),
+                          "a byte": (change_byte, "the commit for the tree on disk"),
                           "an extra file": (extra, "the commit for the tree on disk"),
                           "an executable bit": (executable, "executable"), "an empty folder": (empty, "an empty folder"),
                           "a link": (link, "a link"), "a .GIT below the top": (nested_git, "a .git below the top"),
                           "a file with a second name": (second_name, "more than one name")})
 
 
-class InitPlantTest(Base):
-    """Conceded (README.md, Limits): a .git planted in the example's folder between its making and the init. The
-    init then reinitializes it, and from Git 2.54 a configured `reference-transaction` hook runs, which
-    core.hooksPath=/dev/null does not stop (handled outside this pull request, in project_git.py's guards). The
-    build is refused by the clean-init check, and nothing lands. The hooks folder, hooksPath, and fsmonitor
-    planted the same way start nothing."""
+class KnownLimitInitPlantTest(Base):
+    """A known limit, pinned (README.md, Limits): a process that can write the target's parent plants a .git holding
+    only a config (no HEAD) in the folder before either init. The init then makes HEAD through a ref transaction,
+    and from Git 2.54 a `reference-transaction` hook that config names runs as the user: core.hooksPath=/dev/null
+    does not stop it, and the guard that would is project_git.py's, not changed here. The build is refused
+    afterwards by the clean-init check, and nothing lands. The hooks folder, core.hooksPath, and core.fsmonitor
+    planted the same way start nothing. When this test fails because the hook no longer starts, the limit is gone:
+    update README Limits and this test."""
 
-    def test_a_git_planted_before_the_examples_init(self):
+    @staticmethod
+    def plant(folder: Path, base: Path) -> None:
+        """Each command and hook marks that it ran by a shell redirection, so no program on PATH is needed."""
+        marks = base / "marks"
+        (folder / ".git" / "hooks").mkdir(parents=True)
+        text = (f"[core]\n\trepositoryformatversion = 0\n\tfsmonitor = : > {marks}/fsmonitor\n\thooksPath = {base}/hooks\n"
+                f"[include]\n\tpath = {base}/included\n")
+        text += "".join(f'[hook "c-{e}"]\n\tcommand = : > {marks}/cfg-{e}\n\tevent = {e}\n' for e in EVENTS)
+        (folder / ".git" / "config").write_text(text)
+        (base / "included").write_text(f'[hook "inc"]\n\tcommand = : > {marks}/inc\n\tevent = reference-transaction\n')
+        for event in EVENTS:
+            for where in (folder / ".git" / "hooks", base / "hooks"):
+                (where / event).write_text(f"#!/bin/sh\n: > {marks}/dir-{event}\n")
+                os.chmod(where / event, 0o755)
+
+    def test_a_git_planted_before_either_init(self):
         pg, command = found_git(self)
-        version = subprocess.run([*command, "--version"], env=pg.git_env(), capture_output=True, text=True).stdout
-        src, tree, pin = small_source(self, self.tmp)
-        module = self.module(src)
-        real = module.init_repo
-        marks, hooks = self.tmp / "marks", self.tmp / "hooks"
-        marks.mkdir()
-        hooks.mkdir()
-
-        def plant_then_init(pg_, git_, folder):
-            if folder.name == "small_ex":
-                (folder / ".git" / "hooks").mkdir(parents=True)
-                text = (f"[core]\n\trepositoryformatversion = 0\n\tfsmonitor = touch {marks}/fsmonitor\n\thooksPath = {hooks}\n"
-                        f"[include]\n\tpath = {self.tmp}/included\n")
-                text += "".join(f'[hook "c-{e}"]\n\tcommand = touch {marks}/cfg-{e}\n\tevent = {e}\n' for e in EVENTS)
-                (folder / ".git" / "config").write_text(text)
-                (self.tmp / "included").write_text(f'[hook "inc"]\n\tcommand = touch {marks}/inc\n\tevent = reference-transaction\n')
-                for event in EVENTS:
-                    for where in (folder / ".git" / "hooks", hooks):
-                        (where / event).write_text(f"#!/bin/sh\ntouch {marks}/dir-{event}\n")
-                        os.chmod(where / event, 0o755)
-            return real(pg_, git_, folder)
-
-        with mock.patch.object(module, "init_repo", side_effect=plant_then_init):
-            code, events, stderr = self.main(module, src, str(self.out / "ws"), "--example", "small_ex")
-        self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "git-not-clean"}), stderr)
-        self.assertNothingLeft(self.out / "ws")
-        started = set(os.listdir(marks))
+        version = subprocess.run([*command, "--version"], env=pg.git_env(), capture_output=True, text=True).stdout.strip()
         major, minor = (int(n) for n in version.split()[2].split(".")[:2])
         configured = {"cfg-reference-transaction", "inc"} if (major, minor) >= (2, 54) else set()
-        self.assertEqual(started, configured, f"{version.strip()}: started {sorted(started)}")
+        cases = {"the workspace's init, with the example": ("git_init", ("--example", "small_ex")),
+                 "the workspace's init, without the example": ("git_init", ()),
+                 "the example's init": ("init_repo", ("--example", "small_ex"))}
+        for number, (case, (init, args)) in enumerate(cases.items()):
+            with self.subTest(case=case):
+                base = self.tmp / f"case-{number}"
+                src, tree, pin = small_source(self, base)
+                module = self.module(src)
+                real = getattr(module, init)
+                marks = base / "marks"
+                marks.mkdir()
+                (base / "hooks").mkdir()
 
+                def plant_then_init(pg_, git_, folder):
+                    if init == "git_init" or folder.name == "small_ex":
+                        self.plant(folder, base)
+                    return real(pg_, git_, folder)
+
+                with mock.patch.object(module, init, side_effect=plant_then_init):
+                    code, events, stderr = self.main(module, src, str(self.out / "ws"), *args)
+                self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "git-not-clean"}), stderr)
+                self.assertNothingLeft(self.out / "ws")
+                started = set(os.listdir(marks))
+                self.assertEqual(sorted(started - configured), [],
+                                 f"{version}: the planted hooks folder, core.hooksPath, or core.fsmonitor started these")
+                self.assertEqual(started, configured,
+                                 f"{version}: the hook no longer runs under these guards; update README Limits and this test")
+
+
+class InitConfigTest(Base):
     def test_a_config_changed_between_the_init_check_and_its_read_is_refused(self):
         """The config kept for the final byte-for-byte check is checked clean again after it is read: a section
         planted before that read would otherwise be the bytes held to."""

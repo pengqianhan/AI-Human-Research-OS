@@ -32,7 +32,8 @@ With --example the workspace is built with the example, and the checks change or
   build          the example's steps; the commit its files give, computed here from the bytes on disk, is the
                  manifest's pin and the one the done event names
   bundle         --build-example-bundle <folder>/bundle/<name>.bundle exits 0; the commit its bytes give, read
-                 here, is the workspace's; `git bundle verify`, in the example's repository, accepts it
+                 here, is the workspace's; a guarded clone of it in this folder passes `git fsck --strict --full`
+                 and is at that commit and tree (`git bundle verify` reads the header only)
   tree           the stub editions in place of their stubs, the idea's copy, and the example's files, each with
                  the bytes of the blob its commit lists (from the source's HEAD where the source is a checkout,
                  else from the example's own repository); the example's .git is example-git's
@@ -219,6 +220,33 @@ def guarded_git(pg, repo: Path, args: List[str]) -> subprocess.CompletedProcess:
                           stdin=subprocess.DEVNULL, capture_output=True, timeout=pg.DEADLINE)
 
 
+def bundle_judge(pg, bundle: Path, dest: Path, commit: str, tree: Optional[str]) -> List[str]:
+    """A guarded Git reads the bundle's pack: a clone of it into `dest`, in the check's own folder (only the file
+    transport allowed, no hook, no template, objects checked as they arrive, nothing checked out), then
+    `fsck --strict --full` there; its HEAD must be `commit` and its HEAD^{tree} `tree` (when this check's own
+    reading gave one). The problems, if any. (`git bundle verify` reads the header only: it accepts a bundle
+    whose pack is damaged.)"""
+    command, reason = pg.locate(dest.parent)
+    if command is None:
+        return [f"no Git by project_git's rule ({reason})"]
+    cloned = subprocess.run([*command, "-c", "protocol.allow=never", "-c", "protocol.file.allow=always", "-c",
+                             f"core.hooksPath={pg.DEV_NULL}", "-c", "core.fsmonitor=false", "-c",
+                             f"core.attributesFile={pg.DEV_NULL}", "-c", "transfer.fsckObjects=true", "clone", "--quiet",
+                             "--template=", "--no-checkout", "--branch", "main", str(bundle), str(dest)],
+                            cwd=dest.parent, env=pg.git_env(), stdin=subprocess.DEVNULL, capture_output=True,
+                            timeout=pg.DEADLINE)
+    if cloned.returncode != 0:
+        return [f"git clone of the bundle exit {cloned.returncode}: {cloned.stderr.decode(errors='replace')[-300:]}"]
+    problems = []
+    fsck = guarded_git(pg, dest, ["fsck", "--strict", "--full", "--no-progress"])
+    if fsck.returncode != 0:
+        problems.append(f"git fsck --strict --full on the bundle's clone exit {fsck.returncode}")
+    heads = guarded_git(pg, dest, ["rev-parse", "HEAD", "HEAD^{tree}"]).stdout.decode().split()
+    if heads[:1] != [commit] or (tree is not None and heads[1:] != [tree]):
+        problems.append(f"the bundle's clone is at commit and tree {heads}, not {commit} and {tree}")
+    return problems
+
+
 def example_listing(pg, ws: Path, ex) -> Dict[str, Tuple[str, str]]:
     """path below the example -> (mode, blob id) of every file of its commit: from the source's HEAD where the source
     is a Git checkout (the commit's tree is that tree), else from the example's own repository at the pin."""
@@ -339,23 +367,19 @@ def main(argv: Optional[List[str]] = None) -> int:
         out.parent.mkdir()
         made = run([str(TEMPLATE / "new_workspace.py"), "--build-example-bundle", str(out), "--json"], folder, env, direct=True)
         problems = [] if made.returncode == 0 else [tail(made)]
+        tree = from_bundle = None
         try:
             data = out.read_bytes()
             files = dict(nw.example_files(nw.read_bundle(data, ex), ex))
-            from_bundle, _ = nw.objects_for(files, ex)
+            tree, from_bundle, _ = nw.objects_for(files, ex)
         except (OSError, nw.Refused) as exc:
-            from_bundle = None
             problems.append(f"the bundle: {getattr(exc, 'reason', exc)} {getattr(exc, 'detail', '')}")
         if from_bundle is not None and from_bundle != computed:
             problems.append(f"the bundle's files give commit {from_bundle}, the workspace's {computed}")
-        try:  # Git as a second judge: it verifies the bundle inside the finished example's repository
-            verified = guarded_git(pg, ws.joinpath(*ex.path.split("/")), ["bundle", "verify", str(out)])
-            if verified.returncode != 0 or f"{computed} refs/heads/main".encode() not in verified.stdout:
-                problems.append(f"git bundle verify exit {verified.returncode}: {verified.stdout[-200:]!r} {verified.stderr[-200:]!r}")
-        except LookupError as why:
-            problems.append(str(why))
+        if out.is_file():  # Git as a second judge, reading the pack itself, whatever the first found
+            problems += bundle_judge(pg, out, folder / "bundle-clone", computed, tree)
         report.check("bundle", problems, f"{out.stat().st_size if out.is_file() else 0} bytes; its files give commit "
-                     f"{(from_bundle or '')[:12]}; git bundle verify accepts it")
+                     f"{(from_bundle or '')[:12]}; a guarded clone of it passes git fsck --strict --full")
 
     report.check("markers", [m for m in MARKERS if not (ws / m).is_file()])
 

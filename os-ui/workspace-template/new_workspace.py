@@ -11,11 +11,17 @@ folder walk), the stubs kept in stubs/, relative links to the five shipped skill
 with --example, also the example (below). What lies in the folder after the rename is not guarded
 (README.md, Limits).
 
-No program is started from the build folder, and no child Python; nothing is read from the build folder
+This code starts no program from the build folder and no child Python, and reads nothing from the build folder
 but its own state (the folder's stat as it is made, renamed, or removed, the clean-init check of its
 .git, which follows no link, and, with --example, the example's .git and files, read back without following
-a link to be checked). Git is the only program the command starts, and on macOS, when PATH's first git is the /usr/bin/git shim,
-/usr/bin/xcode-select -p, which project_git.py runs to find the developer folder's Git. Two files of the
+a link to be checked). Git is the only program the command starts, and on macOS, when PATH's first git is the
+/usr/bin/git shim, /usr/bin/xcode-select -p, which project_git.py runs to find the developer folder's Git. In
+the build folder Git runs `init` and nothing else: once, and twice with --example. Git itself can be made to
+start a program there: a process that can write the target's parent can plant a .git holding only a config
+before either init, and from Git 2.54 a hook that config names for reference-transaction then runs as the
+user (core.hooksPath=/dev/null does not stop it). The build is refused afterwards (git-not-clean, or
+git-failed when the hook exits non-zero) and nothing lands. Not fixed here: the guard is project_git.py's
+(README.md, Limits). Two files of the
 source are read once each, compiled, and executed in this process, never through an import loader, so no
 bytecode is read or written: research-project-manager's scripts/project_git.py (which Git, its
 environment, its runner, the init's command line, the clean-init check) and paper-wiki-manager's
@@ -46,13 +52,15 @@ that deadline, while Git hangs, does: README.md). The system's temporary folder 
 The workspace is a Git repository with no commit: `git init` on branch main, with an empty template.
 Git is found before anything is written and finding it starts no Git, so `no-git` writes nothing;
 `git --version` and the init run only with the build folder as their working folder (with --example, the
-one read of the source runs in the source root, and the example's init in its folder inside the build
+two reads of the source run in the source root, and the example's init in its folder inside the build
 folder). No `git add`, no Git-made commit, no `git config`, no name or email.
 
 With --example, the workspace also holds the manifest's example project, a Git repository of one commit whose id
-the manifest pins (README.md, "The example"). Git runs one read-only command in the source, `git archive
---format=tar HEAD:<source>` (from a repository only), and in the build folder `init` and nothing else. Python
-makes the objects and the commit from that archive (the commit must be the pin), writes the bundle (a pack with
+the manifest pins (README.md, "The example"). Git runs two read-only commands in the source (from a repository
+only): `git rev-parse --verify --end-of-options HEAD:<source>`, the committed tree's id, and `git archive
+--format=tar HEAD:<source>`, its files; in the build folder it runs `init` and nothing else. Python makes the
+objects and the commit from that archive (its tree must be the committed one, example-converted otherwise, and
+then the commit the pin, example-commit otherwise), writes the bundle (a pack with
 no deltas), and is the bundle's only reader, also of a bundle at the manifest's place where the source has no
 repository. It writes the example's objects (loose), its ref, its files, and its index, and checks every object
 file by its content, the tree rule, the .git allowlist, and the files against the pinned commit, after the
@@ -98,7 +106,7 @@ import zlib  # noqa: E402
 from contextlib import contextmanager  # noqa: E402
 from dataclasses import dataclass, field  # noqa: E402
 from pathlib import Path  # noqa: E402
-from typing import Dict, List, Optional, Tuple  # noqa: E402
+from typing import Callable, Dict, List, Optional, Tuple  # noqa: E402
 
 FORMAT = 1
 TEMPLATE_DIR = ("os-ui", "workspace-template")  # where this script sits below the source root
@@ -117,7 +125,9 @@ EXAMPLE_REF = "refs/heads/main"
 TAR_CAP = 64 << 20  # bytes of `git archive` output: the example's is about 1.5 MiB
 BUNDLE_CAP = 64 << 20  # bytes of a bundle file read from the source: the example's is about 0.6 MiB
 OBJECTS_CAP = 64 << 20  # bytes of objects, inflated, in a bundle or a .git: the example's are about 1.5 MiB
-OBJECT_COUNT_CAP = 1 << 16  # objects in a bundle, members in an archive: the example has 91 and 88
+OBJECT_COUNT_CAP = 1 << 16  # objects in a bundle, members in an archive: the example has 88 of each
+TREE_DEPTH_CAP = 256  # names in an example's path: the example's deepest is 5
+DECIMAL = re.compile(rb"0|[1-9][0-9]*")  # an object header's length, as Git writes it: no sign, no leading zero
 HEX40 = re.compile(r"[0-9a-f]{40}")
 AUTHOR = re.compile(r"[^<>\n\0]+ <[^<>\n\0]+>")
 DATE = re.compile(r"[0-9]+ [+-][0-9]{4}")
@@ -850,9 +860,10 @@ def init_repo(pg, git: List[str], folder: Path) -> None:
 
 # --- The example: one commit, pinned, from the source's committed tree or a bundle ----------------
 #
-# With the example, Git runs one read-only command in the source (`archive --format=tar HEAD:<source>`, from a
-# repository only) and, in the build folder, `init` and nothing else. Python makes the objects and the commit
-# from the archive, writes the bundle, and is the bundle's only reader; it writes the example's objects (loose),
+# With the example, Git runs two read-only commands in the source (`rev-parse --verify --end-of-options
+# HEAD:<source>` and `archive --format=tar HEAD:<source>`, from a repository only) and, in the build folder, `init`
+# and nothing else. Python makes the objects and the commit from the archive, holds its tree to the committed one,
+# writes the bundle, and is the bundle's only reader; it writes the example's objects (loose),
 # its ref, its files, and its index, each with write_new, and checks every object file by its content, after
 # the checkout and again just before the rename.
 
@@ -874,11 +885,13 @@ def example_commit_id(tree: str, ex: Example) -> str:
 
 def tree_rule(entries: List[Tuple[str, str, str]]) -> None:
     """Each (path below the example, mode, type): a folder or a non-executable file (no link, executable, or
-    gitlink), a path of manifest names (so no .git) that is not .env in any case, and no two paths equal
-    lower-cased. Refused (example-tree) otherwise. A name holding "/" is refused where trees are parsed."""
+    gitlink), a path of manifest names (so no .git) at most TREE_DEPTH_CAP names deep that is not .env in any
+    case, and no two paths equal lower-cased. Refused (example-tree) otherwise. A name holding "/" is refused
+    where trees are parsed. Every walk down a tree takes this rule before it descends, so the depth cap bounds
+    the walk (Python's own recursion limit is 1,000)."""
     seen = set()
     for rel, mode, kind in entries:
-        if ((mode, kind) not in TREE_MODES or path_problem(rel)
+        if ((mode, kind) not in TREE_MODES or path_problem(rel) or rel.count("/") >= TREE_DEPTH_CAP
                 or any(part.lower() == ".env" for part in rel.split("/")) or rel.lower() in seen):
             raise Refused("example-tree", entry=rel, mode=mode)
         seen.add(rel.lower())
@@ -922,9 +935,10 @@ def files_from_tar(data: bytes) -> Dict[str, bytes]:
     return files
 
 
-def objects_for(files: Dict[str, bytes], ex: Example) -> Tuple[str, Dict[str, Tuple[bytes, bytes]]]:
-    """(the commit's id, every object): each file a blob, each folder a tree in Git's form, and the commit the
-    manifest's constants make for the top tree. A path both a file and a folder is refused (example-tree)."""
+def objects_for(files: Dict[str, bytes], ex: Example) -> Tuple[str, str, Dict[str, Tuple[bytes, bytes]]]:
+    """(the top tree's id, the commit's id, every object): each file a blob, each folder a tree in Git's form, and
+    the commit the manifest's constants make for the top tree. A path both a file and a folder is refused
+    (example-tree). Callers pass paths the tree rule has held to TREE_DEPTH_CAP, which bounds the recursion."""
     objects: Dict[str, Tuple[bytes, bytes]] = {}
     top: dict = {}
     for rel, data in files.items():
@@ -952,10 +966,11 @@ def objects_for(files: Dict[str, bytes], ex: Example) -> Tuple[str, Dict[str, Tu
         objects[tree] = (b"tree", body)
         return tree
 
-    body = commit_body(tree_of(top), ex)
+    tree = tree_of(top)
+    body = commit_body(tree, ex)
     commit = object_id(b"commit", body)
     objects[commit] = (b"commit", body)
-    return commit, objects
+    return tree, commit, objects
 
 
 PACK_TYPES = {b"commit": 1, b"tree": 2, b"blob": 3}
@@ -995,7 +1010,8 @@ def bad_pack(what: str) -> Refused:
 
 
 def _pack_object_header(pack, at: int, end: int) -> Tuple[bytes, int, int]:
-    """(type, size, where the zlib stream starts) of the pack object at `at`: a commit, a tree, or a blob only."""
+    """(type, size, where the zlib stream starts) of the pack object at `at`: a commit, a tree, or a blob only, its
+    size written in as few bytes as write_bundle writes it (no trailing group of zero bits)."""
     if at >= end:
         raise bad_pack("cut short")
     byte = pack[at]
@@ -1008,6 +1024,8 @@ def _pack_object_header(pack, at: int, end: int) -> Tuple[bytes, int, int]:
         at += 1
         size |= (byte & 0x7F) << shift
         shift += 7
+        if not byte & 0x7F and not byte & 0x80:
+            raise bad_pack("an object's size header longer than its size needs")
     if number not in PACK_KINDS:
         raise bad_pack(f"an object of type {number} (a delta, a tag, or no type)")
     return PACK_KINDS[number], size, at
@@ -1135,12 +1153,24 @@ def example_files(objects: Dict[str, Tuple[bytes, bytes]], ex: Example) -> List[
 
 
 def bundle_from_repository(pg, git: List[str], plan: Plan) -> bytes:
-    """The example's bundle, made in this process from the one read of the source: `git archive --format=tar
-    HEAD:<source>`. The commit the manifest's constants make for the files it gives must be the pin."""
+    """The example's bundle, made in this process from two read-only commands in the source: `git rev-parse
+    --verify --end-of-options HEAD:<source>` (the committed tree's id) and `git archive --format=tar
+    HEAD:<source>` (its files). The tree Python recomputes from the archive must be that committed tree
+    (example-converted otherwise: an attribute or the source's config changed what the archive wrote, which no
+    pin may take), and only then the commit the manifest's constants make for it the pin (example-commit). The
+    form `HEAD:<source>^{tree}` would be read as part of the path."""
     ex = plan.example
+    answer = pg._Small()
+    run_git(pg, git, plan.root, ["rev-parse", "--verify", "--end-of-options", f"HEAD:{ex.source}"], answer, "rev-parse")
+    committed = answer.text()
+    if not HEX40.fullmatch(committed):
+        _log(f"git rev-parse printed {committed[:80]!r}, not one SHA-1 id")
+        raise Refused("git-failed")
     out = _Capped(TAR_CAP)
     run_git(pg, git, plan.root, ["archive", "--format=tar", f"HEAD:{ex.source}"], out, "archive")
-    commit, objects = objects_for(files_from_tar(bytes(out.data)), ex)
+    tree, commit, objects = objects_for(files_from_tar(bytes(out.data)), ex)
+    if tree != committed:
+        raise Refused("example-converted", committed=committed, archived=tree)
     if commit != ex.commit:
         raise Refused("example-commit", expected=ex.commit, got=commit)
     return write_bundle(commit, objects)
@@ -1225,8 +1255,8 @@ def inflate_loose(data: bytes) -> Tuple[bytes, bytes]:
         raise ValueError("is not one whole zlib stream within the cap")
     head, sep, body = raw.partition(b"\0")
     kind, _, size = head.partition(b" ")
-    if not sep or kind not in PACK_TYPES or not size.isdigit() or int(size) != len(body):
-        raise ValueError("is not a commit, a tree, or a blob of its declared size")
+    if not sep or kind not in PACK_TYPES or not DECIMAL.fullmatch(size) or int(size) != len(body):
+        raise ValueError("has no header `<commit, tree, or blob> <its length, no leading zero>`")
     return kind, body
 
 
@@ -1255,15 +1285,20 @@ class _Folder:
             return _Folder(self.path / name, os.open(name, O_DIR_NOFOLLOW, dir_fd=self.fd))
         return _Folder(self.path / name)
 
-    def read(self, name: str, info: os.stat_result) -> Optional[bytes]:
-        """The regular file `name` looked at as `info`: opened without blocking or following a link, and
-        confirmed by fstat to be that file; None when it is not."""
+    def read(self, name: str, info: os.stat_result, rule: Callable[[os.stat_result], str], rel: str) -> bytes:
+        """The file `name`, opened without blocking or following a link, judged by the fstat of that very
+        descriptor (a regular file, and whatever `rule` says of it), and read from it: what is checked is what is
+        read. ValueError, naming `rel`, otherwise. A file whose identity is not the one `info` saw (the look
+        before) is refused too, a second layer only: a file deleted and made again can keep its inode number."""
         flags = os.O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_BINARY
         fd = os.open(name, flags, dir_fd=self.fd) if self.fd is not None else os.open(self.path / name, flags)
         try:
             seen = os.fstat(fd)
-            if not stat.S_ISREG(seen.st_mode) or identity(seen) != identity(info):
-                return None
+            problem = "not a regular file" if not stat.S_ISREG(seen.st_mode) else rule(seen)
+            if problem:
+                raise ValueError(f"{rel}: {problem}")
+            if identity(seen) != identity(info):
+                raise ValueError(f"{rel}: changed while read")
             chunks = []
             while True:
                 chunk = os.read(fd, 1 << 20)
@@ -1278,6 +1313,20 @@ class _Folder:
             os.close(self.fd)
 
 
+def _work_file_rule(seen: os.stat_result) -> str:
+    """An example's file: one name, and no execute bit for its owner."""
+    if seen.st_mode & stat.S_IXUSR or seen.st_nlink != 1:
+        return "executable, or more than one name"
+    return ""
+
+
+def _git_file_rule(seen: os.stat_result) -> str:
+    """A file of the example's .git: one name, and at most OBJECTS_CAP bytes."""
+    if seen.st_nlink != 1 or seen.st_size > OBJECTS_CAP:
+        return f"{seen.st_nlink} names, {seen.st_size} bytes"
+    return ""
+
+
 def _kind(info: os.stat_result) -> str:
     if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
         return "link"
@@ -1287,10 +1336,13 @@ def _kind(info: os.stat_result) -> str:
 def work_tree_commit(place: Path, ex: Example) -> Tuple[Optional[str], str]:
     """(the commit the manifest's constants make for the example's folder as it is on disk, `.git` aside; "") or
     (None, the problem): recomputed here from the bytes on disk, each a regular file of one name without the
-    owner's execute bit, each folder holding something, no link, and no `.git` in any case below the top. Every
-    level is opened following no link (by descriptor where the platform has them), and each file is read
-    without following a link at its name and confirmed by fstat to be the file looked at."""
+    owner's execute bit, each folder holding something, at most TREE_DEPTH_CAP names deep, no link, and no
+    `.git` in any case below the top. Every level is opened following no link (by descriptor where the platform
+    has them), and each file is opened without following a link at its name, judged by the fstat of that
+    descriptor, and read from it."""
     def tree_of(folder: _Folder, prefix: str) -> str:
+        if prefix.count("/") >= TREE_DEPTH_CAP:
+            raise ValueError(f"{prefix.rstrip('/')}: deeper than {TREE_DEPTH_CAP} names")
         items = []
         for name in folder.names():
             if not prefix and name == ".git":
@@ -1307,11 +1359,7 @@ def work_tree_commit(place: Path, ex: Example) -> Tuple[Optional[str], str]:
                 finally:
                     sub.close()
             elif kind == "file":
-                if info.st_mode & stat.S_IXUSR or info.st_nlink != 1:
-                    raise ValueError(f"{rel}: executable, or more than one name")
-                data = folder.read(name, info)
-                if data is None:
-                    raise ValueError(f"{rel}: changed while read")
+                data = folder.read(name, info, _work_file_rule, rel)
                 items.append((b"100644", name.encode("utf-8"), object_id(b"blob", data)))
             else:
                 raise ValueError(f"{rel}: a {kind}")
@@ -1384,11 +1432,7 @@ def git_dir_problem(place: Path, ex: Example, state: Optional[ExampleState] = No
                      and LOOSE_FILE.fullmatch(name))
             if kind != "file" or (rel not in fixed and not loose):
                 raise ValueError(f"{rel} ({kind})")
-            if info.st_nlink != 1 or info.st_size > OBJECTS_CAP:
-                raise ValueError(f"{rel}: {info.st_nlink} names, {info.st_size} bytes")
-            data = folder.read(name, info)
-            if data is None:
-                raise ValueError(f"{rel}: changed while read")
+            data = folder.read(name, info, _git_file_rule, rel)
             if loose:
                 oid = prefix[len("objects/"):-1] + name
                 kind_, body = inflate_loose(data)
@@ -1462,13 +1506,11 @@ def example_checkout(pg, git: List[str], plan: Plan, place: Path, data: bytes) -
         info = os.lstat(place / ".git" / "config")
         top = _Folder(place / ".git")
         try:
-            config = top.read("config", info)
+            config = top.read("config", info, _git_file_rule, ".git/config")
         finally:
             top.close()
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         raise not_clean(f".git/config: {exc}")
-    if config is None:
-        raise not_clean(".git/config changed while read")
     check_git(pg, place)  # again, after the read: the bytes kept are a clean init's, and held to it from here
     for oid in sorted(objects):
         write_file(place, f".git/objects/{oid[:2]}/{oid[2:]}", loose_object(*objects[oid]))
@@ -1663,7 +1705,7 @@ def git_version(pg, git: List[str], folder: Path) -> None:
 
 
 def build_bundle(raw_out: str, out: Output, script: Path, example: Optional[str] = None) -> None:
-    """The bundle-building command: Git found and its floor checked, the one read of the source repository, the
+    """The bundle-building command: Git found and its floor checked, the two reads of the source repository, the
     bundle made in this process and read back through the reader, then written to its file, created exclusively.
     Nothing else is written: no folder beside the file, no repository. Once the file is whole and closed, an
     interrupt still reports done; before that, a failure or a stop removes the file while it is still the one

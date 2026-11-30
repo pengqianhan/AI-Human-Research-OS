@@ -3,6 +3,7 @@ CI runs the check itself too, into the runner's temporary folder."""
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import subprocess
@@ -195,6 +196,28 @@ class ExampleCheckTest(unittest.TestCase):
         shutil.copy2(out, src / s.manifest()["example"]["bundle"])
         return src
 
+    def repository_source(self, base: Path) -> Path:
+        """bundled_source made a Git repository in the test's own folder, holding the example's files (read from
+        that bundle) committed at the manifest's source path, so a build takes the repository route. The identity
+        is on the command line only."""
+        src = self.bundled_source(base)
+        pg = s.project_git()
+        command, reason = pg.locate(src)
+        if command is None:
+            self.skipTest(f"no Git by project_git's rule ({reason})")
+        nw = s.load_module(src / s.SCRIPT_REL, f"new_workspace_check_repo_{id(self)}")
+        ex = nw.read_example(s.manifest())
+        bundle = src / s.manifest()["example"]["bundle"]
+        for rel, data in nw.example_files(nw.read_bundle(bundle.read_bytes(), ex), ex):
+            (src / ex.source / rel).parent.mkdir(parents=True, exist_ok=True)
+            (src / ex.source / rel).write_bytes(data)
+        bundle.unlink()
+        for args in (["init", "-q", "--template=", "-b", "main"], ["add", "--", ex.source],
+                     ["-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-q", "-m", "example"]):
+            done = subprocess.run([*command, *args], cwd=src, env=pg.git_env(), capture_output=True, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stderr)
+        return src
+
     def test_the_check_passes_with_the_example(self):
         self.real()
         code, lines, text = check(s.ROOT, self.tmp / "run", "--example", "nanochat_cpu")
@@ -217,7 +240,9 @@ class ExampleCheckTest(unittest.TestCase):
 
     def test_the_check_judges_by_what_it_computes_itself(self):
         """A done event naming another commit fails build; an object more, let past the builder's own checks,
-        fails example-git (its own reading of the objects, and Git's fsck and count)."""
+        fails example-git (its own reading of the objects, and Git's fsck and count); a bundle whose pack the
+        bundle-building command damaged (from a source with a repository, so the build itself is whole) fails
+        bundle, Git's clone of it among the findings."""
         self.real()
         plant = ('\n\ndef _plant(place):\n'
                  '    body = b"blob 6\\0stray\\n"\n'
@@ -226,19 +251,28 @@ class ExampleCheckTest(unittest.TestCase):
                  '    path = place / ".git" / "objects" / name[:2] / name[2:]\n'
                  '    if not path.exists():\n'
                  '        path.write_bytes(zlib.compress(body))\n\n\n')
+        damage = ('\n\ndef _damaged(data, ex):\n'  # the last zlib stream's end zeroed, the pack's SHA-1 taken after
+                  '    head = bundle_header(ex.commit)\n'
+                  '    pack = data[len(head):-20]\n'
+                  '    pack = pack[:-24] + bytes(24)\n'
+                  '    return head + pack + hashlib.sha1(pack).digest()\n\n\n')
         cases = {
             "a done event naming another commit": (
                 [('done["example"] = {"name": plan.example.name, "commit": plan.example.commit,',
-                  'done["example"] = {"name": plan.example.name, "commit": "0" * 40,')], "build"),
+                  'done["example"] = {"name": plan.example.name, "commit": "0" * 40,')], "build", ""),
             "an object more": (
                 [("def check_example(place: Path, ex: Example, state: ExampleState) -> None:\n",
                   "def check_example(place: Path, ex: Example, state: ExampleState) -> None:\n    _plant(place)\n    return\n"),
-                 ('if __name__ == "__main__":', plant + 'if __name__ == "__main__":')], "example-git"),
+                 ('if __name__ == "__main__":', plant + 'if __name__ == "__main__":')], "example-git", ""),
+            "a bundle whose pack is damaged": (  # by the bundle-building command only, in place of its read-back
+                [("    example_files(read_bundle(data, ex), ex)  # its own bytes, back through the reader\n",
+                  "    data = _damaged(data, ex)\n"),
+                 ('if __name__ == "__main__":', damage + 'if __name__ == "__main__":')], "bundle", "git clone of the bundle exit"),
         }
-        for case, (edits, name) in cases.items():
+        for case, (edits, name, said) in cases.items():
             with self.subTest(case=case):
                 base = self.tmp / case.replace(" ", "-")
-                src = self.bundled_source(base)
+                src = self.repository_source(base) if name == "bundle" else self.bundled_source(base)
                 script = src / s.SCRIPT_REL
                 text = script.read_text(encoding="utf-8")
                 for old, new in edits:
@@ -247,11 +281,48 @@ class ExampleCheckTest(unittest.TestCase):
                 script.write_text(text, encoding="utf-8")
                 code, lines, out = check(src, base / "run", "--example", "nanochat_cpu")
                 self.assertEqual((code, lines.get(name)), (1, "FAIL"), out)
+                self.assertIn(said, out)
 
     def test_neither_a_repository_nor_a_bundle_fails_and_is_never_skipped(self):
         src = s.make_source(self.tmp, extra=(CHECK_REL,))
         code, lines, text = check(src, self.tmp / "run", "--example", "nanochat_cpu")
         self.assertEqual((code, lines), (1, {"build": "FAIL"}), text)
+
+
+class BundleJudgeTest(unittest.TestCase):
+    """The bundle's second judge, alone: a guarded Git clones the bundle and fscks the clone, so a pack this
+    check's own reader never saw is still read (git bundle verify reads only the header)."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="template-check-judge-")).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.pg = s.project_git()
+        if self.pg.locate(self.tmp)[0] is None:
+            self.skipTest("no Git by project_git's rule")
+        self.cw = s.load_module(s.TEMPLATE / "check_workspace.py", f"check_workspace_judge_{id(self)}")
+        self.nw = s.load_module(s.TEMPLATE / "new_workspace.py", f"new_workspace_judge_{id(self)}")
+        ex = self.nw.read_example(s.manifest())
+        self.tree, self.commit, objects = self.nw.objects_for({"a.md": b"a\n", "sub/b.md": b"b\n"}, ex)
+        self.good = self.nw.write_bundle(self.commit, objects)
+
+    def judge(self, data: bytes, commit: str = None, tree: str = None):
+        bundle = self.tmp / f"{len(os.listdir(self.tmp))}.bundle"
+        bundle.write_bytes(data)
+        return self.cw.bundle_judge(self.pg, bundle, self.tmp / f"clone-{bundle.stem}", commit or self.commit,
+                                    tree or self.tree)
+
+    def test_a_good_bundle_passes(self):
+        self.assertEqual(self.judge(self.good), [])
+
+    def test_a_damaged_pack_fails(self):
+        pack = self.good[len(self.nw.bundle_header(self.commit)):-20]
+        damaged = pack[:-24] + bytes(24)  # the last zlib stream's end zeroed; header and SHA-1 consistent
+        problems = self.judge(self.nw.bundle_header(self.commit) + damaged + hashlib.sha1(damaged).digest())
+        self.assertTrue(problems and problems[0].startswith("git clone of the bundle exit"), problems)
+
+    def test_another_commit_or_tree_fails(self):
+        self.assertIn("the bundle's clone is at", " ".join(self.judge(self.good, commit="1" * 40)))
+        self.assertIn("the bundle's clone is at", " ".join(self.judge(self.good, tree="1" * 40)))
 
 
 if __name__ == "__main__":
