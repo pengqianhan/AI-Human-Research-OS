@@ -623,8 +623,19 @@ Known limits of the channel, not yet handled:
   before. Still reaching `/usr/bin/python3`, stated, not fixed: the pin is the
   `.python-version` text as written, so one naming `/usr/bin/python3` makes uv
   run it, as does `UV_PYTHON` naming it (the user's own environment) when there
-  is no pin; and uv runs a `.venv` Python in its working folder (the workspace
-  root), or the one `VIRTUAL_ENV` or `CONDA_PREFIX` names, to query it. Still
+  is no pin; uv runs a `.venv` Python in its working folder (the workspace
+  root) or a folder above it, or the one `VIRTUAL_ENV` or `CONDA_PREFIX`
+  names, to query it; and it runs what the folder `UV_PYTHON_INSTALL_DIR`
+  names holds as its own installs. None of these is in a project agent's
+  reach unless the user's own environment points one at a project or
+  temporary folder. What the switch takes away, by its meaning: a Python uv
+  did not install (Homebrew's, python.org's, pyenv's) is no longer used, a
+  `--python` naming a program rather than a version is refused, and a
+  `python-preference` set anywhere (a `uv.toml`, `[tool.uv]`,
+  `UV_PYTHON_PREFERENCE`, `UV_NO_MANAGED_PYTHON`) is overridden for the
+  client's uv runs; so where no uv-installed Python matches and uv cannot
+  download one (offline, or downloads set to never), a run that a system
+  Python served before now fails. Still
   open: no run with a real download, and the first launch on a Mac without a
   uv-installed match for the pin has no evidence.
 - **The macOS shim.** On macOS 78 files in `/usr/bin` (`git`, `python3`,

@@ -37,8 +37,12 @@ settings that does not happen when 3.12 is one uv installed (`uv python install
 3.12`) or a matching Python comes earlier on `PATH`; it does with a
 `python-preference` of `system` or `only-system` (in a `uv.toml`, the working
 folder's included, or `UV_PYTHON_PREFERENCE`) or `UV_NO_MANAGED_PYTHON`. The
-switch does not cover a `--python` or `UV_PYTHON` naming a path, nor a `.venv`
-in the working folder. `project-dispatch` documents the plain form.
+switch does not cover a `--python` or `UV_PYTHON` naming a path, a `.venv`
+in the working folder or a folder above it, the environment `VIRTUAL_ENV` or
+`CONDA_PREFIX` names, or what `UV_PYTHON_INSTALL_DIR` holds: uv runs those
+interpreters whatever they link to. With the switch uv uses no Python it did
+not install: where none matches and it cannot download one, it fails where a
+system Python would have run. `project-dispatch` documents the plain form.
 
 ```bash
 python os-harness/harness.py check
