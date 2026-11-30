@@ -1,0 +1,155 @@
+{
+  "format": 1,
+  "about": "Everything a new workspace gets, read by new_workspace.py. Paths are relative to the source root (the folder whose os-ui/workspace-template/ holds new_workspace.py), POSIX-style, and each names one file: nothing here is a folder to walk. A path that is absolute, holds '..' or a '.git' component, or resolves outside the source root or to a link is refused before anything is written. Every path named here is written at the same relative path in the new workspace.",
+  "copies": {
+    "about": "Files of the source, written byte for byte at the same path, with the executable bit they have in the source. Each is a class B file of os-build/import/manifest.json where that kit is present (pinned by tests/test_manifest.py).",
+    "files": [
+      ".env.example",
+      ".python-version",
+      "os-harness/.gitignore",
+      "os-harness/README.md",
+      "os-harness/adapter_claude.py",
+      "os-harness/adapter_codex.py",
+      "os-harness/core.py",
+      "os-harness/git_state.py",
+      "os-harness/harness.py",
+      "os-harness/index.md",
+      "os-ui/generator/.python-version",
+      "os-ui/generator/README.md",
+      "os-ui/generator/generate.py",
+      "os-ui/generator/pyproject.toml",
+      "os-ui/generator/uv.lock",
+      "projects-folder/templates/ai_research_template/.gitignore",
+      "projects-folder/templates/ai_research_template/AGENTS.md",
+      "projects-folder/templates/ai_research_template/Baselines/Baseline_readme.md",
+      "projects-folder/templates/ai_research_template/Code/.gitkeep",
+      "projects-folder/templates/ai_research_template/Code/Datasets/.gitkeep",
+      "projects-folder/templates/ai_research_template/Code/README.md",
+      "projects-folder/templates/ai_research_template/Code/README_zh.md",
+      "projects-folder/templates/ai_research_template/Figs/.gitkeep",
+      "projects-folder/templates/ai_research_template/PROJECT_MEMORY.md",
+      "projects-folder/templates/ai_research_template/idea_graph.md",
+      "projects-folder/templates/ai_research_template/index.md",
+      "projects-folder/templates/ai_research_template/log.md",
+      "projects-folder/templates/ai_research_template/paper/main.tex",
+      "projects-folder/templates/ai_research_template/paper/references.bib",
+      "projects-folder/templates/ai_research_template/paper_skeleton.md",
+      "projects-folder/templates/index.md",
+      "research-skills-hub/open-paper-skills/paper-search/SKILL.md",
+      "research-skills-hub/open-paper-skills/paper-search/scripts/paper_search.py",
+      "research-skills-hub/open-paper-skills/paper-wiki-manager/SKILL.md",
+      "research-skills-hub/open-paper-skills/paper-wiki-manager/agents/openai.yaml",
+      "research-skills-hub/open-paper-skills/paper-wiki-manager/assets/paper-wiki.toml",
+      "research-skills-hub/open-paper-skills/paper-wiki-manager/references/SPEC.md",
+      "research-skills-hub/open-paper-skills/paper-wiki-manager/references/repeated-ingestion.md",
+      "research-skills-hub/open-paper-skills/paper-wiki-manager/references/schema.md",
+      "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/create_paper_body_profile.py",
+      "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/generate_viz.py",
+      "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/set_status.py",
+      "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/static/viz.css",
+      "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/static/viz.js",
+      "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/templates/viz.html",
+      "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/validate_paper_wiki.py",
+      "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/vendor/README.md",
+      "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/vendor/cose-base.js",
+      "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/vendor/cytoscape-fcose.js",
+      "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/vendor/cytoscape.min.js",
+      "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/vendor/layout-base.js",
+      "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/vendor/marked.min.js",
+      "research-skills-hub/open-paper-skills/project-dispatch/SKILL.md",
+      "research-skills-hub/open-paper-skills/research-project-manager/SKILL.md",
+      "research-skills-hub/open-paper-skills/research-project-manager/agents/openai.yaml",
+      "research-skills-hub/open-paper-skills/research-project-manager/assets/project-contract.toml",
+      "research-skills-hub/open-paper-skills/research-project-manager/scripts/manage_research_project.py",
+      "research-skills-hub/open-paper-skills/research-project-manager/scripts/project_git.py",
+      "research-skills-hub/open-paper-skills/research-skill-installer/SKILL.md",
+      "research-skills-hub/open-paper-skills/research-skill-installer/agents/openai.yaml",
+      "research-skills-hub/open-paper-skills/research-skill-installer/assets/targets.toml",
+      "research-skills-hub/open-paper-skills/research-skill-installer/scripts/install_research_skill.py"
+    ]
+  },
+  "copied_folders": {
+    "about": "Folders whose every file the source's Git tracks is either a copy above or named under not_copied. Where the source is a Git checkout, tests/test_manifest.py pins that both ways, so a file added to one of these folders fails the test until it is classed here.",
+    "folders": [
+      "os-harness/",
+      "os-ui/generator/",
+      "projects-folder/templates/",
+      "research-skills-hub/open-paper-skills/paper-search/",
+      "research-skills-hub/open-paper-skills/paper-wiki-manager/",
+      "research-skills-hub/open-paper-skills/project-dispatch/",
+      "research-skills-hub/open-paper-skills/research-project-manager/",
+      "research-skills-hub/open-paper-skills/research-skill-installer/"
+    ]
+  },
+  "not_copied": {
+    "about": "Files of the source a workspace does not get, each with its reason: every class B file of os-build/import/manifest.json that is not a copy, and every other file tracked under a copied folder. They are never read.",
+    "groups": [
+      {
+        "reason": "A test of the product's own code. It runs in the product's CI from the product's checkout; a workspace's agents run the copies, not their tests.",
+        "files": [
+          "os-harness/tests/fake_claude.py",
+          "os-harness/tests/fake_codex.py",
+          "os-harness/tests/test_git_state.py",
+          "os-harness/tests/test_harness.py",
+          "os-harness/tests/test_live.py",
+          "os-ui/generator/tests/test_generate.py",
+          "research-skills-hub/open-paper-skills/paper-search/scripts/test_paper_search.py",
+          "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/test_set_status.py",
+          "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/test_validate_paper_wiki.py",
+          "research-skills-hub/open-paper-skills/research-project-manager/scripts/test_manage_research_project.py",
+          "research-skills-hub/open-paper-skills/research-project-manager/scripts/test_project_git.py",
+          "research-skills-hub/open-paper-skills/research-skill-installer/scripts/test_install_research_skill.py"
+        ]
+      },
+      {
+        "reason": "Open question for the Human Owner: whether a workspace gets a LICENSE beside the MIT-licensed copies. At its root it would read as the licence of the person's own research. Left out until answered.",
+        "files": [
+          "LICENSE"
+        ]
+      }
+    ]
+  },
+  "stubs": {
+    "about": "New files kept in this folder, each written at the path on its left. They have the shape the workspace's programs read, hold no one's research, and differ from every file the source tracks outside this folder (pinned by tests/test_manifest.py). The .gitignore stub is kept as stubs/gitignore so that it is not an ignore file of the source.",
+    "files": {
+      ".gitignore": "stubs/gitignore",
+      "ideas/index.md": "stubs/ideas/index.md",
+      "ideas/log.md": "stubs/ideas/log.md",
+      "inbox/index.md": "stubs/inbox/index.md",
+      "memory/MEMORY.md": "stubs/memory/MEMORY.md",
+      "memory/index.md": "stubs/memory/index.md",
+      "memory/paper-sources.json": "stubs/memory/paper-sources.json",
+      "paper-wiki/concepts/index.md": "stubs/paper-wiki/concepts/index.md",
+      "paper-wiki/index.md": "stubs/paper-wiki/index.md",
+      "paper-wiki/papers/index.md": "stubs/paper-wiki/papers/index.md",
+      "paper-wiki/sources/index.md": "stubs/paper-wiki/sources/index.md",
+      "paper-wiki/topics/index.md": "stubs/paper-wiki/topics/index.md",
+      "projects-folder/index.md": "stubs/projects-folder/index.md"
+    }
+  },
+  "links": {
+    "about": "Relative links to the five shipped skills' copies, in both agents' skill folders (os-build/step3-split-and-git.md section 5.8 d). Where a link cannot be made, the skill's copies are written there instead and the result names the path.",
+    "files": {
+      ".agents/skills/paper-search": "../../research-skills-hub/open-paper-skills/paper-search",
+      ".agents/skills/paper-wiki-manager": "../../research-skills-hub/open-paper-skills/paper-wiki-manager",
+      ".agents/skills/project-dispatch": "../../research-skills-hub/open-paper-skills/project-dispatch",
+      ".agents/skills/research-project-manager": "../../research-skills-hub/open-paper-skills/research-project-manager",
+      ".agents/skills/research-skill-installer": "../../research-skills-hub/open-paper-skills/research-skill-installer",
+      ".claude/skills/paper-search": "../../research-skills-hub/open-paper-skills/paper-search",
+      ".claude/skills/paper-wiki-manager": "../../research-skills-hub/open-paper-skills/paper-wiki-manager",
+      ".claude/skills/project-dispatch": "../../research-skills-hub/open-paper-skills/project-dispatch",
+      ".claude/skills/research-project-manager": "../../research-skills-hub/open-paper-skills/research-project-manager",
+      ".claude/skills/research-skill-installer": "../../research-skills-hub/open-paper-skills/research-skill-installer"
+    }
+  },
+  "generated": {
+    "about": "Files rendered while the workspace is built, by the workspace's own copies.",
+    "files": {
+      "paper-wiki/viz.html": "rendered from the stub wiki by research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/generate_viz.py, run as the Python that runs new_workspace.py"
+    }
+  },
+  "example": {
+    "about": "The example project's place, unused in this stage: a later stage of PR 6 names the example's bundle here and the folder it is cloned to. new_workspace.py refuses a manifest whose example is set.",
+    "path": null
+  }
+}

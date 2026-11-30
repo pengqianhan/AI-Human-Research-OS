@@ -1,0 +1,255 @@
+"""The template's manifest: what is copied, what is not and why, the builder's entry checks, and the stubs.
+
+Run as CI does: uv run --no-project --python 3.12 -- python -m unittest discover -s os-ui/workspace-template/tests
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+
+import support as s
+
+
+class CopiesTest(unittest.TestCase):
+    """Both directions: every copy is a class B file, and every B file that is not copied is named with a reason."""
+
+    def setUp(self):
+        self.m = s.manifest()
+        self.copies = self.m["copies"]["files"]
+        self.not_copied = s.not_copied(self.m)
+
+    def test_the_lists_are_sorted_and_disjoint(self):
+        self.assertEqual(self.copies, sorted(set(self.copies)))
+        self.assertEqual(set(self.copies) & set(self.not_copied), set())
+        self.assertEqual(len(self.not_copied), len(set(self.not_copied)))
+
+    def test_every_copy_is_a_class_b_file_of_the_kit(self):
+        entries = s.kit_b_entries()
+        outside = [rel for rel in self.copies if not any(s.kit_matches(e, rel) for e in entries)]
+        self.assertEqual(outside, [], "a copy that is not class B in os-build/import/manifest.json")
+
+    def test_every_copy_and_every_named_file_is_tracked(self):
+        listing = s.tracked()
+        self.assertEqual([rel for rel in self.copies if rel not in listing], [], "a copy Git does not track")
+        self.assertEqual([rel for rel in self.not_copied if rel not in listing], [], "a not_copied name Git does not track")
+
+    def test_every_b_file_not_copied_is_named_with_a_reason(self):
+        entries = s.kit_b_entries()
+        listing = s.tracked()
+        b_files = {rel for rel in listing if any(s.kit_matches(e, rel) for e in entries)}
+        self.assertEqual(sorted(b_files - set(self.copies) - set(self.not_copied)), [],
+                         "a class B file that is neither copied nor named under not_copied")
+        for group in self.m["not_copied"]["groups"]:
+            self.assertTrue(group["reason"].strip())
+
+    def test_tracked_files_under_each_copied_folder_are_classed(self):
+        listing = s.tracked()
+        named = set(self.copies) | set(self.not_copied)
+        for folder in self.m["copied_folders"]["folders"]:
+            self.assertTrue(folder.endswith("/"))
+            with self.subTest(folder=folder):
+                git = {rel for rel in listing if rel.startswith(folder)}
+                ours = {rel for rel in named if rel.startswith(folder)}
+                self.assertTrue(git, "a copied folder Git tracks nothing in")
+                self.assertEqual(sorted(git - ours), [], "tracked here, but neither a copy nor named under not_copied")
+                self.assertEqual(sorted(ours - git), [], "named here, but not tracked")
+
+    def test_copied_executables_keep_their_mode_in_the_source(self):
+        listing = s.tracked()
+        for rel in self.copies:
+            with self.subTest(rel=rel):
+                self.assertEqual(listing[rel][0] == "100755", bool(os.stat(s.ROOT / rel).st_mode & 0o100))
+
+
+class EntryCheckTest(unittest.TestCase):
+    """The builder reads only its own source: each refused entry, and the layout rule."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="template-entries-"))
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.src = s.make_source(self.tmp)
+        self.script = self.src / s.SCRIPT_REL
+
+    def plan(self):
+        module = s.load_module(self.script, f"new_workspace_{id(self)}")
+        return module, module.read_plan(self.script)
+
+    def refused(self, change=None, setup=None):
+        if change:
+            s.edit_manifest(self.src, change)
+        if setup:
+            setup()
+        module = s.load_module(self.script, f"new_workspace_{id(self)}")
+        with self.assertRaises(module.Refused) as caught:
+            module.read_plan(self.script)
+        return caught.exception.reason, caught.exception.detail
+
+    def swap_copy(self, old, new):
+        def change(data):
+            files = data["copies"]["files"]
+            files[files.index(old)] = new
+        return change
+
+    def test_the_source_as_given_is_accepted(self):
+        _, plan = self.plan()
+        self.assertEqual(plan.root, self.src.resolve())
+        self.assertEqual(len(plan.copies), len(s.manifest()["copies"]["files"]))
+
+    def test_an_absolute_entry_is_refused(self):
+        inside = str(self.src.resolve() / "os-harness" / "core.py")  # inside the source, so only this rule refuses it
+        reason, detail = self.refused(self.swap_copy("os-harness/core.py", inside))
+        self.assertEqual((reason, detail["rule"]), ("bad-manifest", "absolute"))
+
+    def test_an_entry_with_dotdot_is_refused(self):
+        reason, detail = self.refused(self.swap_copy("os-harness/core.py", "os-harness/../os-harness/core.py"))
+        self.assertEqual((reason, detail["rule"]), ("bad-manifest", "dotdot"))
+
+    def test_an_entry_resolving_outside_the_source_is_refused(self):
+        def setup():
+            outside = self.tmp / "elsewhere"
+            shutil.move(str(self.src / "os-harness"), outside)
+            os.symlink(outside, self.src / "os-harness")  # a folder link: no entry is itself a link
+        reason, detail = self.refused(setup=setup)
+        self.assertEqual((reason, detail["rule"]), ("bad-manifest", "outside"))
+        self.assertTrue(detail["entry"].startswith("os-harness/"))
+
+    def test_an_entry_that_is_a_link_is_refused(self):
+        def setup():
+            path = self.src / "os-harness" / "core.py"
+            path.unlink()
+            os.symlink("harness.py", path)  # inside the source, so only this rule refuses it
+        reason, detail = self.refused(setup=setup)
+        self.assertEqual((reason, detail["rule"], detail["entry"]), ("bad-manifest", "link", "os-harness/core.py"))
+
+    def test_a_missing_copy_is_refused(self):
+        reason, detail = self.refused(setup=lambda: (self.src / "os-harness" / "core.py").unlink())
+        self.assertEqual((reason, detail["rule"]), ("bad-manifest", "missing"))
+
+    def test_a_stub_source_outside_the_template_is_refused(self):
+        def change(data):
+            data["stubs"]["files"]["inbox/index.md"] = "../../os-harness/core.py"
+        reason, detail = self.refused(change)
+        self.assertEqual((reason, detail["rule"]), ("bad-manifest", "dotdot"))
+
+    def test_a_git_path_is_refused_as_source_and_as_destination(self):
+        for change in (self.swap_copy("os-harness/core.py", ".git/config"),
+                       lambda data: data["stubs"]["files"].update({"os-harness/.Git/hooks/post-commit": "stubs/gitignore"})):
+            with self.subTest(change=change):
+                shutil.copy2(s.TEMPLATE / "manifest.json", self.src / s.TEMPLATE_REL / "manifest.json")
+                reason, detail = self.refused(change)
+                self.assertEqual((reason, detail["rule"]), ("bad-manifest", "git-path"))
+
+    def test_a_destination_leaving_the_workspace_is_refused(self):
+        reason, detail = self.refused(lambda data: data["stubs"]["files"].update({"../escape.md": "stubs/gitignore"}))
+        self.assertEqual((reason, detail["rule"]), ("bad-manifest", "dotdot"))
+
+    def test_a_destination_written_twice_is_refused(self):
+        reason, detail = self.refused(lambda data: data["stubs"]["files"].update({"os-harness/core.py": "stubs/gitignore"}))
+        self.assertEqual((reason, detail["rule"]), ("bad-manifest", "duplicate"))
+
+    def test_a_file_inside_a_link_is_refused(self):
+        def change(data):
+            data["stubs"]["files"][".claude/skills/paper-search/extra.md"] = "stubs/gitignore"
+        reason, detail = self.refused(change)
+        self.assertEqual((reason, detail["rule"], detail["entry"]), ("bad-manifest", "file-and-folder", ".claude/skills/paper-search"))
+
+    def test_a_link_to_anything_but_a_folder_of_copies_is_refused(self):
+        for target in ("../../../../outside", "/etc", "../../memory", "../../research-skills-hub/open-paper-skills/../x"):
+            with self.subTest(target=target):
+                shutil.copy2(s.TEMPLATE / "manifest.json", self.src / s.TEMPLATE_REL / "manifest.json")
+                reason, detail = self.refused(lambda data: data["links"]["files"].update({".claude/skills/paper-search": target}))
+                self.assertEqual((reason, detail["rule"]), ("bad-manifest", "link-target"))
+
+    def test_a_manifest_naming_the_example_is_refused_in_this_stage(self):
+        reason, detail = self.refused(lambda data: data["example"].update({"path": "projects-folder/nanochat_cpu"}))
+        self.assertEqual((reason, detail["rule"]), ("bad-manifest", "not-in-this-stage"))
+
+    def test_a_script_outside_os_ui_workspace_template_refuses(self):
+        moved = self.tmp / "elsewhere" / "workspace-template"
+        moved.parent.mkdir()
+        shutil.copytree(self.src / s.TEMPLATE_REL, moved)
+        module = s.load_module(moved / "new_workspace.py", f"new_workspace_moved_{id(self)}")
+        with self.assertRaises(module.Refused) as caught:
+            module.read_plan(moved / "new_workspace.py")
+        self.assertEqual((caught.exception.reason, caught.exception.detail["rule"]), ("bad-source", "layout"))
+
+
+class StubTest(unittest.TestCase):
+    def setUp(self):
+        self.m = s.manifest()
+        self.stubs = {dest: (s.TEMPLATE / src).read_bytes() for dest, src in self.m["stubs"]["files"].items()}
+
+    def test_every_stub_file_is_named_and_every_named_stub_exists(self):
+        on_disk = {p.relative_to(s.TEMPLATE).as_posix() for p in (s.TEMPLATE / "stubs").rglob("*") if p.is_file()}
+        self.assertEqual(on_disk, set(self.m["stubs"]["files"].values()))
+
+    def test_no_stub_has_the_content_of_a_file_tracked_outside_this_folder(self):
+        listing = s.tracked()
+        theirs = {}
+        for rel, (_mode, oid) in listing.items():
+            if not rel.startswith(s.TEMPLATE_REL + "/"):
+                theirs.setdefault(oid, rel)
+        for dest, data in self.stubs.items():
+            with self.subTest(stub=dest):
+                self.assertNotIn(s.blob_id(data), theirs, f"same content as {theirs.get(s.blob_id(data))}")
+
+    def test_stub_links_resolve_inside_the_new_workspace(self):
+        paths = s.workspace_paths(self.m)
+        for dest, data in self.stubs.items():
+            if dest.endswith(".md"):
+                with self.subTest(stub=dest):
+                    self.assertEqual(s.dangling(dest, data.decode("utf-8"), paths), [])
+
+    def test_stubs_name_nothing_a_new_workspace_lacks(self):
+        forbidden = ["human/", "HANDOFF.md", "FILETREE.md", "verify.sh", "os-build/", "docs/", "CONTEXT.md"]
+        hub = s.ROOT / "research-skills-hub"
+        others = sorted({p.parent.name for p in hub.glob("*/*/SKILL.md")} - set(s.FIVE) - {"uv"}) if hub.is_dir() else []
+        for dest, data in self.stubs.items():
+            text = data.decode("utf-8")
+            with self.subTest(stub=dest):
+                self.assertEqual([word for word in forbidden if word in text], [])
+                self.assertEqual([name for name in others if re.search(rf"`{re.escape(name)}`|/{re.escape(name)}/", text)], [])
+
+    def test_the_kit_rehearsal_stubs_have_the_same_shape(self):
+        """The template's stubs are the source of truth for a workspace's shape; the import kit's rehearsal
+        stubs (a placeholder workspace with the example) must keep the same headings, tables, and defaults."""
+        kit = s.KIT / "rehearsal-workspace"
+        if not kit.is_dir():
+            self.skipTest("os-build/import/rehearsal-workspace/ is absent (the import kit stays in the workspace repository)")
+        kit_stubs = {p.relative_to(kit).as_posix(): p.read_text(encoding="utf-8") for p in kit.rglob("*") if p.is_file()}
+        ours = {dest: data.decode("utf-8") for dest, data in self.stubs.items()}
+        self.assertEqual(sorted(set(kit_stubs) - set(ours)), [], "a kit stub with no template stub")
+
+        def headings(text, marks="#"):
+            return [line for line in text.splitlines() if re.match(rf"^{marks} ", line)]
+
+        def table_heads(text):
+            lines = text.splitlines()
+            return [(lines[i], lines[i + 1]) for i in range(len(lines) - 1)
+                    if lines[i].startswith("|") and re.match(r"^\|(---\|)+$", lines[i + 1])]
+
+        def policy(text):
+            section = text.split("## Research Policy", 1)[1].split("\n## ", 1)[0]
+            return [tuple(cell.strip() for cell in line.split("|")[1:3]) for line in section.splitlines()[4:] if line.startswith("|")]
+
+        mem_kit, mem_ours = kit_stubs["memory/MEMORY.md"], ours["memory/MEMORY.md"]
+        self.assertEqual(headings(mem_ours, "##"), headings(mem_kit, "##"))
+        self.assertEqual(table_heads(mem_ours), table_heads(mem_kit))
+        self.assertEqual(policy(mem_ours), policy(mem_kit))
+        self.assertEqual(json.loads(ours["memory/paper-sources.json"]), json.loads(kit_stubs["memory/paper-sources.json"]))
+        self.assertEqual(headings(ours["projects-folder/index.md"]), headings(kit_stubs["projects-folder/index.md"]))
+        for rel in kit_stubs:
+            if rel.startswith("paper-wiki/"):
+                with self.subTest(stub=rel):
+                    self.assertEqual(headings(ours[rel], "#{1,2}"), headings(kit_stubs[rel], "#{1,2}"))
+                    self.assertEqual(s.relative_links(ours[rel]), s.relative_links(kit_stubs[rel]))
+
+
+if __name__ == "__main__":
+    unittest.main()
