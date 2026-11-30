@@ -486,11 +486,16 @@ uv run --no-project --python 3.12 -- python -I -B os-ui/workspace-template/check
   the network.
 - Each check prints `OK`, `FAIL`, `SKIP` with its reason, or `REPORT`, which
   never fails. The exit status is 0 when nothing failed.
-- A program the check starts that passes its deadline (180 s for a Python,
-  `project_git.py`'s 10 s for a Git) fails the check that started it, with
-  the command and the deadline named; no check after it runs, and the run
-  ends `check: FAILED`. The program is killed, but a child of a timed-out
-  Git may outlive it.
+- **Deadlines, two cases.**
+  - A program the check itself times out (`subprocess.run`'s deadline: 180 s
+    for a Python, `project_git.py`'s 10 s for a Git command) fails the check
+    that started it, with the command and the deadline named. No check after
+    it runs, and the run ends `check: FAILED`. The program is killed, but a
+    child of a timed-out Git may outlive it.
+  - A Git that `project_git.py`'s rule cannot give (none found, too old, or
+    its own `--version` run past the rule's deadline) fails each check that
+    asks for it, with the rule's reason in the line. The run goes on to the
+    checks that need no Git.
 
 The checks:
 
@@ -509,10 +514,12 @@ The checks:
 
    So a copy swapped during the build fails.
 4. The `.git` is what `project_git.py`'s clean-init check accepts.
-5. Nothing of the source came along. This runs where the source is a Git
-   checkout. No non-empty file other than a copy may have the content of a
-   file the source tracks outside this folder. This folder's stubs are the
-   workspace's by design, so they are not compared with themselves.
+5. Nothing of the source came along. No non-empty file other than a copy may
+   have the content of a file the source tracks outside this folder. This
+   folder's stubs are the workspace's by design, so they are not compared
+   with themselves. It is skipped for one reason only: a source that is not
+   a Git checkout (`SKIP`, saying so). No Git by `project_git.py`'s rule,
+   with the rule's reason, or `git ls-files` failing, fails it.
 6. The stubs, `AGENTS.md` included, have no relative link the workspace
    lacks. The copies' links that lead nowhere are reported, without failing.
 7. The workspace's own `os-harness/git_state.py` reads it as a repository on

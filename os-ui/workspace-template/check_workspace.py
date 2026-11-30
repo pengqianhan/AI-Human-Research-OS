@@ -13,9 +13,14 @@ CLAUDE_CONFIG_DIR, and OS_HARNESS_SESSIONS unset, and with bytecode off. None of
 The check is not built against another process writing <folder> while it runs: it reads the workspace by
 path, following links, and runs Git (the bundle's clone, fsck, count-objects, rev-parse) and the real adopt
 there, so such a process can make Git run its program, or move the clone's writes elsewhere, while the check
-still passes (README.md, Limits). A `passed` is evidence only for a folder of the person's own. A program that
-passes its deadline fails the check that started it, and no check after it runs; that program is killed, but
-a child of it may outlive it.
+still passes (README.md, Limits). A `passed` is evidence only for a folder of the person's own.
+
+Deadlines, two cases. A program the check itself times out (subprocess.run's deadline: 180 s for a Python,
+project_git's 10 s for a Git command) fails the check that started it, with the command and the deadline named;
+no check after it runs, and the run ends `check: FAILED`; that program is killed, but a child of it may outlive
+it. A Git that project_git's rule cannot give (none found, too old, or its own --version run past the rule's
+deadline) fails each check that asks for it, with the rule's reason in the line, and the run goes on to the
+checks that need no Git.
 
 The checks, each printed as OK, FAIL, REPORT (never fails), or SKIP with its reason:
   build          new_workspace.py --json exits 0; its steps are the documented ones in order; one done, no failed
@@ -26,8 +31,9 @@ The checks, each printed as OK, FAIL, REPORT (never fails), or SKIP with its rea
                  and each stub has its source's bytes and executable bit, each link its target, and viz.html
                  the bytes generate_visualization writes for the template's wiki stubs
   git-clean      the finished .git is what project_git's clean-init check accepts
-  own-content    where the source is a Git checkout: no non-empty file of the workspace other than a copy
-                 has the content of a file the source tracks outside this template folder
+  own-content    no non-empty file of the workspace other than a copy has the content of a file the source
+                 tracks outside this template folder; skipped for one reason only, a source that is not a Git
+                 checkout (NotACheckout); no Git by project_git's rule, or `git ls-files` failing, fails it
   stub-links     the stubs, AGENTS.md included, have no relative link the workspace lacks
   copy-links     the copies' relative links the workspace lacks (REPORT)
   git-state      the workspace's own os-harness/git_state.py reads it as a repository on main, no commit yet
@@ -204,11 +210,17 @@ def blob_id(data: bytes) -> str:
     return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
 
 
-def tracked_outside_template() -> Optional[Dict[str, str]]:
+class NotACheckout(Exception):
+    """The one reason own-content is skipped: the source is not a Git checkout. It is no LookupError, so no
+    handler of a Git that cannot be had or read catches it, and no other reason becomes a skip."""
+
+
+def tracked_outside_template() -> Dict[str, str]:
     """Blob id -> path of each file the source's Git tracks outside this template folder, read-only, by
-    research-project-manager's rule for which Git; None (with the reason printed by the caller) otherwise."""
+    research-project-manager's rule for which Git. NotACheckout where the source is not a Git checkout;
+    LookupError, with the reason, where the rule gives no Git or `git ls-files` fails."""
     if not os.path.lexists(ROOT / ".git"):
-        raise LookupError("the source is not a Git checkout")
+        raise NotACheckout("the source is not a Git checkout")
     pg = load(ROOT / HUB / "research-project-manager/scripts/project_git.py", "project_git_for_check")
     command, reason = pg.locate(ROOT)
     if command is None:
@@ -404,7 +416,10 @@ def checks(argv: Optional[List[str]], report: Report) -> int:
         if from_bundle is not None and from_bundle != computed:
             problems.append(f"the bundle's files give commit {from_bundle}, the workspace's {computed}")
         if out.is_file():  # Git as a second judge, reading the pack itself, whatever the first found
-            problems += bundle_judge(pg, out, folder / "bundle-clone", computed, tree)
+            try:
+                problems += bundle_judge(pg, out, folder / "bundle-clone", computed, tree)
+            except LookupError as why:  # no Git by the rule for its fsck or rev-parse, after the clone: a failure
+                problems.append(str(why))
         report.check("bundle", problems, f"{out.stat().st_size if out.is_file() else 0} bytes; its files give commit "
                      f"{(from_bundle or '')[:12]}; a guarded clone of it passes git fsck --strict --full")
 
@@ -503,8 +518,10 @@ def checks(argv: Optional[List[str]], report: Report) -> int:
     exception = {f"{ex.path}/{rel}" for rel in listing} if ex is not None else set()
     try:
         theirs = tracked_outside_template()
-    except LookupError as why:
+    except NotACheckout as why:  # the one reason this check is skipped
         report.line("SKIP", "own-content", str(why))
+    except LookupError as why:  # no Git by the rule (its reason named) or ls-files failing: a failure, never a skip
+        report.check("own-content", [str(why)])
     else:
         clashes = []
         for rel, path in sorted(workspace_files(ws).items()):

@@ -286,6 +286,23 @@ class ExampleCheckTest(unittest.TestCase):
                 self.assertEqual((code, lines.get(name)), (1, "FAIL"), out)
                 self.assertIn(said, out)
 
+    def test_a_git_the_rule_cannot_give_the_bundle_judge_fails_bundle_and_the_run_goes_on(self):
+        """bundle_judge's fsck and rev-parse go through guarded_git, which raises LookupError when the rule gives
+        no Git: that fails bundle, with the reason, and every later check still runs."""
+        self.real()
+        cw = s.load_module(s.TEMPLATE / "check_workspace.py", f"check_workspace_judge_rule_{id(self)}")
+        printed = io.StringIO()
+        with mock.patch.object(cw, "bundle_judge", side_effect=LookupError("no Git by project_git's rule (timed-out)")), \
+                redirect_stdout(printed):
+            code = cw.main([str(self.tmp / "run"), "--example", "nanochat_cpu"])
+        lines = printed.getvalue().splitlines()
+        failed = [line for line in lines if line.startswith("FAIL")]
+        self.assertEqual((code, lines[-1]), (1, "check: FAILED (1)"), printed.getvalue())
+        self.assertEqual(len(failed), 1, printed.getvalue())
+        self.assertTrue(failed[0].startswith("FAIL   bundle: ") and failed[0].endswith("no Git by project_git's rule (timed-out)"),
+                        failed[0])
+        self.assertEqual([line.split()[1].rstrip(":") for line in lines[:-1]], EXAMPLE_NAMES)
+
     def test_neither_a_repository_nor_a_bundle_fails_and_is_never_skipped(self):
         src = s.make_source(self.tmp, extra=(CHECK_REL,))
         code, lines, text = check(src, self.tmp / "run", "--example", "nanochat_cpu")
@@ -324,6 +341,58 @@ class TimeoutTest(unittest.TestCase):
         self.assertTrue(failed[0].startswith("FAIL   own-content: "), failed[0])
         self.assertIn("ls-files -z --stage -- . passed its 1 s deadline; no check after it ran", failed[0])
         self.assertEqual([line.split()[1].rstrip(":") for line in lines[:-1]], ["build", "markers", "tree", "git-clean", "own-content"])
+
+
+class GitRuleTest(unittest.TestCase):
+    """A Git project_git's rule cannot give fails each check that asks for it, with the rule's reason, and the run
+    goes on; own-content is skipped for one reason only, a source that is not a Git checkout."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="template-check-rule-")).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def test_a_git_the_rule_cannot_give_fails_own_content_and_the_run_goes_on(self):
+        """The reviewer's case, in this process: the fake Git first on PATH runs the real one, except that its
+        --version sleeps in the source root only, and the check's project_git gives locate a 1 s deadline. So
+        locate(ROOT) answers timed-out while the build's own Git works."""
+        if not os.path.lexists(s.ROOT / ".git"):
+            self.skipTest("the source is not a Git checkout: own-content is skipped there, by design")
+        pg = s.project_git()
+        real, reason = pg.locate(s.ROOT)
+        if real is None:
+            self.skipTest(f"no Git by project_git's rule ({reason})")
+        fake = s.fake_git(self.tmp / "bin")
+        cw = s.load_module(s.TEMPLATE / "check_workspace.py", f"check_workspace_rule_{id(self)}")
+        real_load = cw.load
+
+        def short(path, name):
+            module = real_load(path, name)
+            if name.startswith("project_git"):
+                locate = module.locate
+                module.locate = lambda workspace, *args, **kwargs: locate(workspace, *args, **{**kwargs, "deadline": 1.0})
+            return module
+
+        printed = io.StringIO()
+        env = {"PATH": f"{fake}{os.pathsep}{os.environ.get('PATH', '')}", "FAKE_GIT_MODE": "hang-version-at",
+               "FAKE_GIT_AT": str(s.ROOT), "FAKE_GIT_REAL": real[0]}
+        with mock.patch.dict(os.environ, env), mock.patch.object(cw, "load", side_effect=short), redirect_stdout(printed):
+            code = cw.main([str(self.tmp / "run")])
+        text = printed.getvalue()
+        lines = text.splitlines()
+        self.assertEqual(code, 1, text)
+        self.assertIn("FAIL   own-content: no Git by project_git's rule (timed-out)", lines, text)
+        self.assertFalse([line for line in lines if line.startswith("SKIP") and "own-content" in line], text)
+        self.assertEqual([line for line in lines if line.startswith("FAIL")], ["FAIL   own-content: no Git by project_git's rule (timed-out)"])
+        self.assertEqual(lines[-1], "check: FAILED (1)")
+        self.assertIn("read-only", lines[-2], "the run did not go on to the checks that need no Git")
+
+    def test_a_source_that_is_not_a_checkout_skips_own_content_and_can_pass(self):
+        src = s.make_source(self.tmp, extra=(CHECK_REL,))
+        self.assertFalse(os.path.lexists(src / ".git"))
+        code, lines, text = check(src, self.tmp / "run")
+        self.assertEqual((code, lines.get("own-content")), (0, "SKIP"), text)
+        self.assertIn("SKIP   own-content: the source is not a Git checkout", text)
+        self.assertIn("check: passed", text)
 
 
 class BundleJudgeTest(unittest.TestCase):
