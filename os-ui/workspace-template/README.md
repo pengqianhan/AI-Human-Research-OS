@@ -67,10 +67,11 @@ example existed, and reads none of the example's files.
   no link. With the example, it is also the example's check, which reads its
   `.git` and its files back ([The example](#the-example), step 5). What is
   read back decides only whether the build goes on.
-  - Git is the only program the command starts, and `git init` is its one
-    run in the build folder: once for the workspace, as always, and once
-    more for the example. What Git itself reads there, and can be made to
-    start, is in Limits. On macOS, when PATH's first `git` is the
+  - Git is the only program the command starts, and `git init` is the one
+    Git command run on the build folder: once for the workspace, as always,
+    and once more for the example. (`git --version`, the floor's check, has
+    the build folder as its working folder too.) What Git itself reads
+    there, and can be made to start, is in Limits. On macOS, when PATH's first `git` is the
     `/usr/bin/git` shim, `project_git.py` also runs
     `/usr/bin/xcode-select -p` to find the developer folder's Git.
   - With the example, Git also runs two read-only commands in the source.
@@ -526,9 +527,11 @@ With `--example`, these change or are added:
   guarded Git reads the pack too, whatever the check's own reading found: it
   clones the bundle into the check's folder (only the file transport, no
   hook, no template, objects checked as they arrive, nothing checked out),
-  `fsck --strict --full` exits 0 there, and the clone's `HEAD` and
-  `HEAD^{tree}` are the workspace's commit and tree. (`git bundle verify`
-  reads only the header: it accepts a bundle whose pack is damaged.)
+  `fsck --strict --full` exits 0 there, the clone's `HEAD` is the
+  workspace's commit, and its `HEAD^{tree}` is the tree the check's own
+  reading of the bundle gave, when that reading succeeded. (`git bundle
+  verify` reads only the header: it accepts a bundle whose pack is
+  damaged.)
 - **tree:** the editions take the place of their stubs, and the idea's copy
   is there. The example's files are there, each with the bytes and mode
   100644 of the blob its commit lists: from the source's `HEAD` where the
@@ -636,9 +639,9 @@ A build needs Git, so without one the build tests fail with `no-git`.
 
   Mode 0700 on the build folder does not stop a process of the same user.
   Choose a target whose parent only the person writes.
-- **With `--example`, in that same case.** In the build folder Git runs
-  `init` and nothing else, so what Git reads there is its own init's folder,
-  `.git`. The bundle never touches the build folder: Python writes it, keeps
+- **With `--example`, in that same case.** The one Git command run on the
+  build folder is `init` (`--version` has it as its working folder too), so
+  the repository Git reads there is its own init's `.git`. The bundle never touches the build folder: Python writes it, keeps
   it in memory, and is its only reader. Python writes the example's objects,
   ref, files, and index.
   - **What remains.** The example's init meets the same plant as the
@@ -700,7 +703,7 @@ A build needs Git, so without one the build tests fail with `no-git`.
   - Git 2.45, the floor, and CI's Linux Git did not.
   - Each command of a build took under 0.06 s, `rev-parse` included,
     against `project_git.py`'s 10 s deadline. The check's clone, `fsck`
-    and `rev-parse` of the bundle took 0.2 to 0.4 s together.
+    and `rev-parse` of the bundle took under 0.4 s together.
 - **Windows is unrun.**
   - A rename there cannot replace a folder, so an existing empty target is
     removed just before the rename and made again if the rename fails. That

@@ -15,8 +15,9 @@ This code starts no program from the build folder and no child Python, and reads
 but its own state (the folder's stat as it is made, renamed, or removed, the clean-init check of its
 .git, which follows no link, and, with --example, the example's .git and files, read back without following
 a link to be checked). Git is the only program the command starts, and on macOS, when PATH's first git is the
-/usr/bin/git shim, /usr/bin/xcode-select -p, which project_git.py runs to find the developer folder's Git. In
-the build folder Git runs `init` and nothing else: once, and twice with --example. Git itself can be made to
+/usr/bin/git shim, /usr/bin/xcode-select -p, which project_git.py runs to find the developer folder's Git. The
+one Git command run on the build folder is `init`: once, and twice with --example (`git --version` has the
+build folder as its working folder too). Git itself can be made to
 start a program there: a process that can write the target's parent can plant a .git holding only a config
 before either init, and from Git 2.54 a hook that config names for reference-transaction then runs as the
 user (core.hooksPath=/dev/null does not stop it). The build is refused afterwards (git-not-clean, or

@@ -320,6 +320,21 @@ class BundleJudgeTest(unittest.TestCase):
         problems = self.judge(self.nw.bundle_header(self.commit) + damaged + hashlib.sha1(damaged).digest())
         self.assertTrue(problems and problems[0].startswith("git clone of the bundle exit"), problems)
 
+    def test_a_pack_git_stores_but_fsck_refuses_fails(self):
+        """A tree out of Git's order: index-pack stores it, and only the fsck checks refuse it (the clone's
+        transfer.fsckObjects and the fsck --strict --full after it, each a second layer to the other)."""
+        ex = self.nw.read_example(s.manifest())
+        blobs = {name: b"%s\n" % name for name in (b"a.md", b"b.md")}
+        ids = {name: hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest() for name, data in blobs.items()}
+        body = b"".join(b"100644 " + name + b"\0" + bytes.fromhex(ids[name]) for name in (b"b.md", b"a.md"))
+        tree = hashlib.sha1(b"tree %d\0" % len(body) + body).hexdigest()
+        commit_body = self.nw.commit_body(tree, ex)
+        commit = hashlib.sha1(b"commit %d\0" % len(commit_body) + commit_body).hexdigest()
+        objects = {ids[name]: (b"blob", data) for name, data in blobs.items()}
+        objects.update({tree: (b"tree", body), commit: (b"commit", commit_body)})
+        problems = self.judge(self.nw.write_bundle(commit, objects), commit, tree)
+        self.assertTrue(problems, "a tree out of Git's order passed the judge")
+
     def test_another_commit_or_tree_fails(self):
         self.assertIn("the bundle's clone is at", " ".join(self.judge(self.good, commit="1" * 40)))
         self.assertIn("the bundle's clone is at", " ".join(self.judge(self.good, tree="1" * 40)))
