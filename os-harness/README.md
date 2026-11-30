@@ -42,7 +42,11 @@ in the working folder or a folder above it, the environment `VIRTUAL_ENV` or
 `CONDA_PREFIX` names, or what `UV_PYTHON_INSTALL_DIR` holds: uv runs those
 interpreters whatever they link to. With the switch uv uses no Python it did
 not install: where none matches and it cannot download one, it fails where a
-system Python would have run. `project-dispatch` documents the plain form.
+system Python would have run. Installing a Python is itself not shim-free:
+whether uv does it by itself or through `uv python install`, it starts
+`install_name_tool` by bare name, which in `/usr/bin` is the same shim, once
+per install (observed with uv 0.12.13). `project-dispatch` documents the plain
+form.
 
 ```bash
 python os-harness/harness.py check

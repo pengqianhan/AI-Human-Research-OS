@@ -420,8 +420,13 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       the switch costs, by its meaning: where no uv-installed Python matches
       and uv cannot download one, a run a system Python served before now
       fails. Observed with uv 0.12.13, not closed
-      by construction. Not established: a run with a real download, so the
-      first launch on a Mac without a uv-installed pin has no evidence.
+      by construction. **Found in the one real download run (2026-11-30): when uv
+      installs a Python it starts the shim itself**, as `install_name_tool`
+      by bare name, once per install, with or without the switch; the
+      switch makes an install happen on one more kind of Mac (a system
+      Python earlier on `PATH` matched the pin). Whether the switch stays is
+      back with the Human Owner; the pull request is a draft until they say.
+      That run took 5.84 s to the script's first output.
       Stated, not fixed: the client runs Python files that live in
       the workspace (`os-harness/harness.py`, the generator, the skill
       scripts), so whoever can write the workspace root chooses the code it

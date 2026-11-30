@@ -635,9 +635,28 @@ Known limits of the channel, not yet handled:
   `UV_PYTHON_PREFERENCE`, `UV_NO_MANAGED_PYTHON`) is overridden for the
   client's uv runs; so where no uv-installed Python matches and uv cannot
   download one (offline, or downloads set to never), a run that a system
-  Python served before now fails. Still
-  open: no run with a real download, and the first launch on a Mac without a
-  uv-installed match for the pin has no evidence.
+  Python served before now fails.
+  **When uv installs a Python it starts another shim, and the switch does not
+  change that:** uv 0.12.13 runs `install_name_tool` by bare name
+  (`crates/uv-python/src/macos_dylib.rs:9` at that tag), which with `/usr/bin`
+  on `PATH` is the same shim. Observed once, in the one real download run
+  (2026-11-30, the client's prefix, scratch folders, a scratch cache named in
+  `xcrun_db`): the cache gained an `install_name_tool` entry during the
+  install. That a planted entry would run is inferred, not run. It happens
+  once per install (the first launch on a Mac without a uv-installed match, a
+  changed pin, a removed uv Python), with or without the switch, and in any
+  `uv python install`; the switch makes an install happen on one more kind of
+  Mac, the one where a system Python earlier on `PATH` matched the pin and uv
+  needed neither the shim nor a download. Open: the lookup is by `PATH`, and a
+  `PATH` changed for uv would reach the harness and the agents it starts. That
+  run otherwise: 23.8 MiB from `releases.astral.sh`, the script's output 5.84 s
+  after the start at about 5 MiB/s (the client's deadlines are 120 s and
+  150 s), 0.14 s on the next launch; a uv stopped as the client stops a child
+  (SIGTERM) before any bytes arrived left an empty temporary folder that the
+  retry ignored and did not remove. Not established: a stop part-way through
+  the transfer; two uv children starting an install together; the app itself
+  on such a Mac; a Mac without the Command Line Tools, where
+  `install_name_tool` is the stub that opens an install dialog.
 - **The macOS shim.** On macOS 78 files in `/usr/bin` (`git`, `python3`,
   `make`, `clang`, …) are one file, a shim that runs the program an xcrun
   cache names: a file in the per-user temporary folder, which a project agent
