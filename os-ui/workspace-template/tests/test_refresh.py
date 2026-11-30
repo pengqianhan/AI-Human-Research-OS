@@ -270,6 +270,8 @@ class BlockedTest(Base):
 
     def assertBlocked(self, path: str, rule: str):
         (self.ws / DELETED).unlink()  # a copy the refresh would otherwise write
+        if os.path.lexists(self.ws / ".python-version"):
+            (self.ws / ".python-version").unlink()  # and one before every blocked place: the look ends before any write
         before = snapshot(self.tmp)
         code, events, stderr = self.refresh()
         self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "refresh-blocked", "path": path, "rule": rule}), stderr)
@@ -358,43 +360,81 @@ class CommandTest(Base):
         self.assertEqual(leftovers(self.ws), [])
 
 
+class NewFileTest(Base):
+    """The new file beside a copy's name is created exclusively and never through a link: a file or a link already
+    at that name (a leftover, or planted) is never written through, and the run ends cannot-write."""
+
+    def test_something_at_the_new_files_name_is_never_written_through(self):
+        (self.tmp / "outside").mkdir()
+        outside = self.tmp / "outside" / "target"
+        outside.write_text("the place a link points to\n")
+        name = ".new-workspace-refresh-00000000feedface"
+        for case in ("a file", "a link"):
+            with self.subTest(case=case):
+                planted = self.ws / "os-harness" / name
+                if case == "a file":
+                    planted.write_bytes(b"x" * (len((self.src / CHANGED).read_bytes()) + 100))  # longer than the source
+                else:
+                    os.symlink(outside, planted)
+                (self.ws / CHANGED).write_text("changed\n")
+                module = self.module()
+                before = {"ws": snapshot(self.ws), "outside": snapshot(self.tmp / "outside")}
+                with mock.patch.object(module.secrets, "token_hex", return_value="00000000feedface"):
+                    code, events = self.in_process(module)
+                self.assertEqual((code, self.files(events), events[-1]["reason"]), (1, [], "cannot-write"))
+                self.assertEqual({"ws": snapshot(self.ws), "outside": snapshot(self.tmp / "outside")}, before)
+                os.unlink(planted)
+
+
 class StopTest(Base):
-    """SIGTERM sent to the command itself while it looks, and while it writes a copy: the look ends with nothing
-    written; a write is finished and reported before the stop takes effect, and no new file is left beside it."""
+    """Each of the four handled stops, sent to the command itself while it looks, and while it writes a copy: the
+    look ends with nothing written; a write is finished and reported before the stop takes effect, and no new file
+    is left beside it."""
+
+    def each_stop(self):
+        """(signal, a fresh workspace with two copies to write) for each handled stop."""
+        module = self.module()
+        for number, sig in enumerate(module.STOP_SIGNALS):
+            with self.subTest(signal=signal.Signals(sig).name):
+                self.ws = self.tmp / f"ws-{number}"
+                code, events, stderr = s.run(self.src, str(self.ws))
+                self.assertEqual(code, 0, stderr)
+                self.change_two()
+                yield sig
 
     def test_a_stop_during_the_look_writes_nothing(self):
-        self.change_two()
-        module = self.module()
-        real = module.look
-        before = snapshot(self.ws)
+        for sig in self.each_stop():
+            module = self.module()
+            real = module.look
+            before = snapshot(self.ws)
 
-        def stop_then_look(*args, **kwargs):
-            os.kill(os.getpid(), signal.SIGTERM)
-            return real(*args, **kwargs)
+            def stop_then_look(*args, **kwargs):
+                os.kill(os.getpid(), sig)
+                return real(*args, **kwargs)
 
-        with mock.patch.object(module, "look", side_effect=stop_then_look):
-            code, events = self.in_process(module)
-        self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "interrupted"}))
-        self.assertEqual(snapshot(self.ws), before)
+            with mock.patch.object(module, "look", side_effect=stop_then_look):
+                code, events = self.in_process(module)
+            self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "interrupted"}))
+            self.assertEqual(snapshot(self.ws), before)
 
     def test_a_stop_during_a_write_lets_that_copy_land_whole(self):
-        self.change_two()
-        module = self.module()
-        real = os.write
-        sent = []
+        for sig in self.each_stop():
+            module = self.module()
+            real = os.write
+            sent = []
 
-        def stop_then_write(fd, data):
-            if not sent:
-                sent.append(True)
-                os.kill(os.getpid(), signal.SIGTERM)
-            return real(fd, data)
+            def stop_then_write(fd, data):
+                if not sent:
+                    sent.append(True)
+                    os.kill(os.getpid(), sig)
+                return real(fd, data)
 
-        with mock.patch.object(os, "write", side_effect=stop_then_write):
-            code, events = self.in_process(module)
-        self.assertEqual((code, self.files(events), events[-1]), (1, [("changed", CHANGED)], {"event": "failed", "reason": "interrupted"}))
-        self.assertEqual(self.held(CHANGED), self.source(CHANGED))
-        self.assertFalse(os.path.lexists(self.ws / DELETED))
-        self.assertEqual(leftovers(self.ws), [])
+            with mock.patch.object(os, "write", side_effect=stop_then_write):
+                code, events = self.in_process(module)
+            self.assertEqual((code, self.files(events), events[-1]), (1, [("changed", CHANGED)], {"event": "failed", "reason": "interrupted"}))
+            self.assertEqual(self.held(CHANGED), self.source(CHANGED))
+            self.assertFalse(os.path.lexists(self.ws / DELETED))
+            self.assertEqual(leftovers(self.ws), [])
 
 
 if __name__ == "__main__":

@@ -207,10 +207,12 @@ from it beyond what decides it, and nothing is ever made:
    unchanged copy is never written, so its modification time stays. Each
    changed or missing copy is written as a new file beside its name, named
    `.new-workspace-refresh-` plus random hex, created exclusively and never
-   through a link, then renamed onto the name. So the name holds the old
-   file or the new one. A missing folder on the way is made, never through a
-   link. The new file's mode is `755` or `644`, filtered by the umask, as in
-   a build.
+   through a link, then renamed onto the name. So, whenever the process is
+   stopped or killed, the name holds the old file or the new one. Nothing is
+   claimed about a power loss. Something already at the new file's name, a
+   link included, is never written through: the run ends `cannot-write`. A
+   missing folder on the way is made, never through a link. The new file's
+   mode is `755` or `644`, filtered by the umask, as in a build.
 3. **The stops.** SIGINT, SIGTERM, SIGHUP and SIGQUIT are held across each
    copy's write: a stop takes effect once that copy is whole and reported,
    and no new file is left beside it. A stop during the look writes nothing.

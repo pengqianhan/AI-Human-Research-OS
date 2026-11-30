@@ -79,8 +79,9 @@ workspace"). It starts no program and executes no source file. The workspace is 
 writing it while the refresh runs is outside the claim. Against what is in it when the refresh starts, nothing
 is written outside it: a link at a copy's name or at a folder on the way is refused, never followed. A look
 pass reads every source and looks at every copy's place before anything is written; then each changed or
-missing copy is written as a new file beside its name and renamed onto it, so the name holds the old file or
-the new one, and each is reported as it lands. An unchanged copy is never written. --dry-run is the look pass
+missing copy is written as a new file beside its name and renamed onto it, so a stop or a kill of the process
+leaves the name holding the old file or the new one (nothing is claimed about a power loss), and each is
+reported as it lands. An unchanged copy is never written. --dry-run is the look pass
 alone.
 
 Output is data, not sentences (the screen's words belong to the app): one event per line, JSON with
@@ -1937,8 +1938,9 @@ def look(top: _Folder, rel: str, data: bytes, executable: bool) -> str:
 
 def write_copy(top: _Folder, rel: str, data: bytes, executable: bool, out: Output, event: str) -> None:
     """The copy at `rel` written as a new file beside its name (created exclusively, never through a link) and
-    renamed onto the name, so the name holds the old file or the new one; missing folders on the way made, never
-    through a link. The stops are held across it, and its event is printed before they are let through: after a
+    renamed onto the name, so a stop or a kill of the process leaves the name holding the old file or the new one
+    (nothing is claimed about a power loss); missing folders on the way made, never through a link. Only a new
+    file this call created is removed on a failure. The stops are held across it, and its event is printed before they are let through: after a
     stop, the copy is whole and reported, and no new file is left beside it."""
     with signals_held(defer=True):
         folder, name = _walk_to(top, rel, make=True)
