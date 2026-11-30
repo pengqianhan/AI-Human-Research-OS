@@ -1998,7 +1998,10 @@ def refresh(raw_target: str, out: Output, script: Path, dry_run: bool = False) -
             if dry_run:
                 out.emit({"event": "would-change" if state == "changed" else "would-create", "path": rel})
             else:
-                write_copy(top, rel, data, executable, out, "changed" if state == "changed" else "created")
+                try:
+                    write_copy(top, rel, data, executable, out, "changed" if state == "changed" else "created")
+                except OSError as exc:  # the copy being written is named: the copies before it were each reported
+                    raise Refused("cannot-write", path=rel, **cannot_write(exc).detail)
         out.end({"event": "done", "target": str(target), "changed": counts["changed"], "created": counts["missing"],
                  "unchanged": counts["unchanged"], "dry_run": dry_run, "notes": notes})
     except OSError as exc:

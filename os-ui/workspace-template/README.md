@@ -227,16 +227,23 @@ run `--dry-run`, refresh, and read `git diff` after.
 
 **What a refresh leaves.**
 
-- A failure after the look, such as a full disk, ends the run with
-  `failed`. The copies already written were each reported before it, and
-  the rest are as they were.
+- A failure after the look ends the run with `failed` `cannot-write`,
+  naming in `path` the copy being written. The copies already written were
+  each reported before it. The look does not examine whether each folder
+  can be written, nor the caller's umask. So a folder that cannot be
+  written, a full disk, or a umask that removes the owner's write or search
+  bit from new folders ends the run after some copies have been written.
+  Folders made for a copy whose write then failed are left, and under such
+  a umask they cannot be used. The copies after it are as they were.
 - A copy the manifest no longer names stays in the workspace: the command
   keeps no record of what an earlier source named.
 - A skill link that holds the skill's copies instead, which a build writes
   where links cannot be made, is noted (`link-holds-copies`) and not
   refreshed.
 - A file at a copy's name with a second name is replaced by the rename; the
-  other name keeps the old bytes.
+  other name keeps the old bytes, though its link count drops by one and its
+  change time moves. "No byte outside" does not mean "nothing outside
+  touched".
 - After a kill, or a power loss, run the refresh again. A
   `.new-workspace-refresh-` file may be left beside a copy; a later refresh
   neither looks for it nor removes it.
@@ -287,7 +294,7 @@ a screen shows belong to the app.
 | `target-inside-source` | The target, or the refresh's workspace, is the source or lies inside it, compared by file identity, so a spelling in another case on a case-folding volume counts too | |
 | `not-a-folder` | The target is a file or a link, or became one during the build; the refresh's workspace is a file or a link | |
 | `not-empty` | The target holds anything, hidden files counted. It is checked first, and the final rename fails if something arrived during the build | |
-| `cannot-write` | The OS refused a write: making the build folder, a file, a link or a link's folder, or the rename. Writing `viz.html` where something already is, a link planted there included, is one too. For the refresh, also a look the OS refused, at the workspace or a copy's place | `os_reason`, the OS's message, and `errno`, its symbolic name |
+| `cannot-write` | The OS refused a write: making the build folder, a file, a link or a link's folder, or the rename. Writing `viz.html` where something already is, a link planted there included, is one too. For the refresh, also a look the OS refused, at the workspace or a copy's place | `os_reason`, the OS's message, and `errno`, its symbolic name; for a refresh's write, also `path`, the copy being written |
 | `no-git` | No Git by `project_git.py`'s rule: none in an absolute PATH entry, and on macOS none behind the `/usr/bin/git` shim (the Command Line Tools stub does not count). Nothing is written | |
 | `git-too-old` | The Git found is older than the floor | `floor` |
 | `git-failed` | `git --version`, an init, or one of the example's two reads of the source (`git rev-parse`, `git archive`) failed, a source whose `HEAD` has no folder at the example's source path included; the archive passed 64 MiB; or `rev-parse` answered with something other than one SHA-1 id, as a SHA-256 repository does. Git's stderr goes to stderr, for the log only | |
@@ -852,6 +859,14 @@ A build needs Git, so without one the build tests fail with `no-git`.
   - a umask that removes the owner's execute bit, such as `177`, leaves the
     executable copy without it, so every refresh rewrites it again (seen
     with umask `177`; `077` keeps the bit);
+  - the look does not examine whether each folder can be written, nor the
+    caller's umask: a folder that cannot be written, or a umask that removes
+    the owner's write or search bit from new folders, ends the run after
+    some copies have been written (each reported, and the failure naming the
+    copy being written). Folders made for a copy whose write then failed are
+    left, unusable under such a umask;
+  - a copy with a second name outside the workspace keeps its bytes there,
+    but its link count drops and its change time moves;
   - after a kill or a power loss the person runs it again; a
     `.new-workspace-refresh-` file may be left beside a copy.
 - **Where the example's route has run.**

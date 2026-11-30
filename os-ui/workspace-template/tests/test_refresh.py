@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -262,6 +262,15 @@ class TargetTest(Base):
         os.rename(self.ws, self.tmp / "x" / ".GIT" / "ws")
         self.assertRefused(self.tmp / "x" / ".GIT" / "ws", "target-in-git")
 
+    def test_a_folder_named_git_reached_through_a_linked_parent_is_refused(self):
+        """The target's parent is taken by its real path: `link-to-git/inner/ws`, the link pointing at `repo/.GIT`,
+        is inside a folder named .git, and nothing is written there."""
+        (self.tmp / "repo" / ".GIT" / "inner").mkdir(parents=True)
+        os.rename(self.ws, self.tmp / "repo" / ".GIT" / "inner" / "ws")
+        os.symlink(self.tmp / "repo" / ".GIT", self.tmp / "link-to-git")
+        (self.tmp / "repo" / ".GIT" / "inner" / "ws" / CHANGED).write_text("a copy a refresh would rewrite\n")
+        self.assertRefused(self.tmp / "link-to-git" / "inner" / "ws", "target-in-git")
+
 
 class BlockedTest(Base):
     """A link at a copy's name or at a folder on the way, anything but a regular file at a copy's name, and a file
@@ -313,9 +322,11 @@ class CommandTest(Base):
         self.change_two()
         module = self.module()
         stop = AssertionError("refresh started a program or executed a source file")
-        with mock.patch.object(module, "load_git", side_effect=stop), mock.patch.object(module, "load_renderer", side_effect=stop), \
-                mock.patch.object(module, "exec_source", side_effect=stop), mock.patch.object(subprocess, "Popen", side_effect=stop), \
-                mock.patch.object(os, "posix_spawn", side_effect=stop), mock.patch.object(os, "fork", side_effect=stop):
+        starts = ["system", "popen", "fork", "posix_spawn", "posix_spawnp", *(n for n in dir(os) if n.startswith(("exec", "spawn")))]
+        with ExitStack() as patched:
+            for target, name in [(module, "load_git"), (module, "load_renderer"), (module, "exec_source"), (subprocess, "Popen"),
+                                 *((os, n) for n in starts if hasattr(os, n))]:
+                patched.enter_context(mock.patch.object(target, name, side_effect=stop))
             code, events = self.in_process(module)
         self.assertEqual((code, self.files(events)), (0, [("changed", CHANGED), ("created", DELETED)]))
 
@@ -354,7 +365,8 @@ class CommandTest(Base):
         with mock.patch.object(os, "rename", side_effect=second_fails):
             code, events = self.in_process(module)
         self.assertEqual((code, self.files(events)), (1, [("changed", CHANGED)]))
-        self.assertEqual((events[-1]["event"], events[-1]["reason"], events[-1]["errno"]), ("failed", "cannot-write", "ENOSPC"))
+        self.assertEqual((events[-1]["event"], events[-1]["reason"], events[-1]["path"], events[-1]["errno"]),
+                         ("failed", "cannot-write", DELETED, "ENOSPC"))  # the copy being written is named
         self.assertEqual(self.held(CHANGED), self.source(CHANGED))
         self.assertFalse(os.path.lexists(self.ws / DELETED))
         self.assertEqual(leftovers(self.ws), [])
