@@ -29,13 +29,17 @@ The checks, each printed as OK, FAIL, REPORT (never fails), or SKIP with its rea
   skills         the installer's read-only status shows the five skills installed in both agents' folders
   read-only      harness sessions, installer list, project manager status, paper-search sources: each exits 0
 With --example the workspace is built with the example, and the checks change or are added so:
-  build          the example's steps; the done event's example commit is the manifest's pin
-  bundle         --build-example-bundle <folder>/bundle/<name>.bundle exits 0 with the same pinned commit
+  build          the example's steps; the commit its files give, computed here from the bytes on disk, is the
+                 manifest's pin and the one the done event names
+  bundle         --build-example-bundle <folder>/bundle/<name>.bundle exits 0; the commit its bytes give, read
+                 here, is the workspace's; `git bundle verify`, in the example's repository, accepts it
   tree           the stub editions in place of their stubs, the idea's copy, and the example's files, each with
                  the bytes of the blob its commit lists (from the source's HEAD where the source is a checkout,
                  else from the example's own repository); the example's .git is example-git's
-  example-git    the example's .git is exactly what new_workspace.py's allowlist names, and its files are the
-                 pinned commit's, recomputed from the bytes on disk
+  example-git    the example's .git is exactly what new_workspace.py's allowlist names, every object file read,
+                 inflated, and hashed again, the objects exactly those the pinned commit reaches, found from them,
+                 its files the pinned commit's; and a guarded Git: `fsck --strict --full` exits 0, its object count
+                 is the files', and HEAD^{tree} is the source's HEAD:<source> where the source is a checkout
   own-content    one named exception: exactly the example's files and its idea's copy
   stub-links     the editions and the idea's copy too
   git-state      also: git_state.py reads the example as on main at the pin, nothing changed or untracked
@@ -319,24 +323,39 @@ def main(argv: Optional[List[str]] = None) -> int:
         problems.append(f"steps {steps}, documented {documented}")
     if [e["event"] for e in ends] != ["done"] or (events and events[-1] is not ends[-1]):
         problems.append(f"result events {[e.get('event') for e in ends]}, not exactly one done, last")
-    elif ex is not None and (ends[-1].get("example") or {}).get("commit") != ex.commit:
-        problems.append(f"the example's commit is {(ends[-1].get('example') or {}).get('commit')}, the manifest pins {ex.commit}")
-    report.check("build", problems, str(ws))
+    computed = None
+    if ex is not None and not problems:  # the commit, computed here from the example's files as they are on disk
+        place = ws.joinpath(*ex.path.split("/"))
+        computed, why = nw.work_tree_commit(place, ex)
+        said = (ends[-1].get("example") or {}).get("commit")
+        if why or computed != ex.commit or said != computed:
+            problems.append(f"the example's files give commit {computed} ({why or 'read'}), the event says {said}, the manifest pins {ex.commit}")
+    report.check("build", problems, str(ws) + (f"; the example's files give commit {computed[:12]}" if computed else ""))
     if problems:
         return 1
 
-    if ex is not None:  # the bundle-building command, into this folder: the same pinned commit
+    if ex is not None:  # the bundle-building command, into this folder: its bytes give the same commit
         out = folder / "bundle" / f"{ex.name}.bundle"
         out.parent.mkdir()
         made = run([str(TEMPLATE / "new_workspace.py"), "--build-example-bundle", str(out), "--json"], folder, env, direct=True)
-        try:
-            last = json.loads(made.stdout.splitlines()[-1])
-        except (ValueError, IndexError):
-            last = {}
         problems = [] if made.returncode == 0 else [tail(made)]
-        if last.get("event") != "done" or last.get("commit") != ex.commit or not out.is_file():
-            problems.append(f"last event {json.dumps(last)[:300]}")
-        report.check("bundle", problems, f"{out.stat().st_size if out.is_file() else 0} bytes, commit {ex.commit[:12]}")
+        try:
+            data = out.read_bytes()
+            files = dict(nw.example_files(nw.read_bundle(data, ex), ex))
+            from_bundle, _ = nw.objects_for(files, ex)
+        except (OSError, nw.Refused) as exc:
+            from_bundle = None
+            problems.append(f"the bundle: {getattr(exc, 'reason', exc)} {getattr(exc, 'detail', '')}")
+        if from_bundle is not None and from_bundle != computed:
+            problems.append(f"the bundle's files give commit {from_bundle}, the workspace's {computed}")
+        try:  # Git as a second judge: it verifies the bundle inside the finished example's repository
+            verified = guarded_git(pg, ws.joinpath(*ex.path.split("/")), ["bundle", "verify", str(out)])
+            if verified.returncode != 0 or f"{computed} refs/heads/main".encode() not in verified.stdout:
+                problems.append(f"git bundle verify exit {verified.returncode}: {verified.stdout[-200:]!r} {verified.stderr[-200:]!r}")
+        except LookupError as why:
+            problems.append(str(why))
+        report.check("bundle", problems, f"{out.stat().st_size if out.is_file() else 0} bytes; its files give commit "
+                     f"{(from_bundle or '')[:12]}; git bundle verify accepts it")
 
     report.check("markers", [m for m in MARKERS if not (ws / m).is_file()])
 
@@ -400,15 +419,31 @@ def main(argv: Optional[List[str]] = None) -> int:
     problem = pg_check.clean_init_problem_at(ws / ".git")
     report.check("git-clean", [problem] if problem else [], "the .git of a clean init, no commit")
 
-    # example-git: the example's .git by the builder's allowlist, its files by the pinned commit
+    # example-git: the example's .git by the allowlist, every object read and hashed again and the reachable set
+    # found from them, with no state of the build's; its files by the pinned commit; then a real Git as a judge
     if ex is not None:
         place = ws.joinpath(*ex.path.split("/"))
         config = (place / ".git" / "config").read_bytes() if (place / ".git" / "config").is_file() else b""
         problems = [f"config: {pg_check._config_problem(config)}"] if pg_check._config_problem(config) else []
-        state = nw.ExampleState(config, nw.index_bytes([(rel, oid) for rel, (_mode, oid) in listing.items()]))
-        problem = nw.git_dir_problem(place, ex, state, record=True) or nw.work_tree_problem(place, ex)
-        report.check("example-git", problems + ([problem] if problem else []),
-                     f"one commit, {ex.commit[:12]}, its {len(listing)} files, and nothing else")
+        problem = nw.git_dir_problem(place, ex) or nw.work_tree_problem(place, ex)
+        problems += [problem] if problem else []
+        loose = [p for p in (place / ".git" / "objects").glob("??/*") if p.is_file()]
+        try:
+            fsck = guarded_git(pg, place, ["fsck", "--strict", "--full", "--no-progress"])
+            if fsck.returncode != 0:
+                problems.append(f"git fsck --strict --full exit {fsck.returncode}: {fsck.stderr.decode(errors='replace')[-300:]}")
+            counted = dict(line.split(": ", 1) for line in guarded_git(pg, place, ["count-objects", "-v"]).stdout.decode().splitlines())
+            if counted.get("count") != str(len(loose)) or counted.get("in-pack") != "0":
+                problems.append(f"git count-objects: {counted}, {len(loose)} object files")
+            tree = guarded_git(pg, place, ["rev-parse", "HEAD^{tree}"]).stdout.decode().strip()
+            if os.path.lexists(ROOT / ".git"):
+                source = guarded_git(pg, ROOT, ["rev-parse", f"HEAD:{ex.source}"]).stdout.decode().strip()
+                if tree != source:
+                    problems.append(f"the example's tree is {tree}, the source's HEAD:{ex.source} is {source}")
+        except (LookupError, ValueError) as why:
+            problems.append(str(why))
+        report.check("example-git", problems, f"one commit, {ex.commit[:12]}, {len(loose)} objects, its {len(listing)} files, "
+                     "and nothing else; git fsck --strict --full passes")
 
     # own-content: before any program writes into the workspace
     exception = {f"{ex.path}/{rel}" for rel in listing} if ex is not None else set()

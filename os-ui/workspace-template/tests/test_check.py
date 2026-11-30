@@ -215,6 +215,39 @@ class ExampleCheckTest(unittest.TestCase):
                 self.assertEqual((code, lines.get("adopt")), (1, "FAIL"), text)
                 self.assertIn("adopt wrote .gitignore other than its edition", text)
 
+    def test_the_check_judges_by_what_it_computes_itself(self):
+        """A done event naming another commit fails build; an object more, let past the builder's own checks,
+        fails example-git (its own reading of the objects, and Git's fsck and count)."""
+        self.real()
+        plant = ('\n\ndef _plant(place):\n'
+                 '    body = b"blob 6\\0stray\\n"\n'
+                 '    name = hashlib.sha1(body).hexdigest()\n'
+                 '    (place / ".git" / "objects" / name[:2]).mkdir(exist_ok=True)\n'
+                 '    path = place / ".git" / "objects" / name[:2] / name[2:]\n'
+                 '    if not path.exists():\n'
+                 '        path.write_bytes(zlib.compress(body))\n\n\n')
+        cases = {
+            "a done event naming another commit": (
+                [('done["example"] = {"name": plan.example.name, "commit": plan.example.commit,',
+                  'done["example"] = {"name": plan.example.name, "commit": "0" * 40,')], "build"),
+            "an object more": (
+                [("def check_example(place: Path, ex: Example, state: ExampleState) -> None:\n",
+                  "def check_example(place: Path, ex: Example, state: ExampleState) -> None:\n    _plant(place)\n    return\n"),
+                 ('if __name__ == "__main__":', plant + 'if __name__ == "__main__":')], "example-git"),
+        }
+        for case, (edits, name) in cases.items():
+            with self.subTest(case=case):
+                base = self.tmp / case.replace(" ", "-")
+                src = self.bundled_source(base)
+                script = src / s.SCRIPT_REL
+                text = script.read_text(encoding="utf-8")
+                for old, new in edits:
+                    self.assertEqual(text.count(old), 1, old)
+                    text = text.replace(old, new)
+                script.write_text(text, encoding="utf-8")
+                code, lines, out = check(src, base / "run", "--example", "nanochat_cpu")
+                self.assertEqual((code, lines.get(name)), (1, "FAIL"), out)
+
     def test_neither_a_repository_nor_a_bundle_fails_and_is_never_skipped(self):
         src = s.make_source(self.tmp, extra=(CHECK_REL,))
         code, lines, text = check(src, self.tmp / "run", "--example", "nanochat_cpu")
