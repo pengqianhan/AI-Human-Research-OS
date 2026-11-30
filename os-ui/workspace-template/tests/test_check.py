@@ -109,6 +109,28 @@ class CheckTest(unittest.TestCase):
         self.assertEqual((code, lines.get("tree")), (1, "FAIL"), out)
         self.assertIn(".claude/skills/paper-search links to", out)
 
+    def test_an_unnamed_empty_folder_or_a_changed_executable_bit_fails(self):
+        cases = {
+            "an empty folder": ("    (folder / 'empty-unnamed').mkdir()\n", "unnamed folder empty-unnamed"),
+            "an executable bit": ("    (folder / 'os-harness' / 'core.py').chmod(0o755)\n",
+                                  "os-harness/core.py's executable bit differs"),
+        }
+        for name, (line, expected) in cases.items():
+            with self.subTest(case=name):
+                base = self.tmp / name.replace(" ", "-")
+                base.mkdir()
+                src = s.make_source(base, extra=(CHECK_REL,))
+                script = src / s.SCRIPT_REL
+                text = script.read_text(encoding="utf-8")
+                guard = 'if __name__ == "__main__":'
+                script.write_text(text.replace(guard, (
+                    "_real_render = render\n\n\n"
+                    "def render(plan, viz, folder):\n"
+                    "    _real_render(plan, viz, folder)\n" + line + "\n\n" + guard), 1), encoding="utf-8")
+                code, lines, out = check(src, base / "run")
+                self.assertEqual((code, lines.get("tree")), (1, "FAIL"), out)
+                self.assertIn(expected, out)
+
     def test_a_git_that_is_not_a_clean_init_fails(self):
         src = s.make_source(self.tmp, extra=(CHECK_REL,))
         script = src / s.SCRIPT_REL

@@ -167,6 +167,17 @@ class EntryCheckTest(unittest.TestCase):
                 reason, detail = self.refused(change)
                 self.assertEqual((reason, detail["rule"]), ("bad-manifest", "not-a-name"))
 
+    def test_a_windows_device_name_is_refused_in_any_case_with_any_extension(self):
+        for name in ("con.md", "NUL", "aux.txt", "com1", "lpt9.json", "COM0", "Prn.tar.gz"):
+            with self.subTest(name=name):
+                shutil.copy2(s.TEMPLATE / "manifest.json", self.src / s.TEMPLATE_REL / "manifest.json")
+                reason, detail = self.refused(lambda data: data["stubs"]["files"].update({f"ideas/{name}": "stubs/ideas/log.md"}))
+                self.assertEqual((reason, detail["rule"]), ("bad-manifest", "not-a-name"))
+        module = s.load_module(s.TEMPLATE / "new_workspace.py", "new_workspace_devices")
+        for fine in ("console.md", "nullable.json", "com10", "lpt.md", "auxiliary"):
+            with self.subTest(fine=fine):
+                self.assertIsNone(module.path_problem(f"ideas/{fine}"))
+
     def test_a_link_target_outside_the_ascii_set_is_refused(self):
         reason, detail = self.refused(lambda data: data["links"]["files"].update(
             {".claude/skills/paper-search": "../../research-skills-hub/open-paper-skills/paper-se\u0430rch"}))

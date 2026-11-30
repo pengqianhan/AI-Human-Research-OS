@@ -86,8 +86,10 @@ class Base(unittest.TestCase):
     def in_process(self, module, target, env=None):
         buffer = io.StringIO()
         env = {"PATH": f"{self.fake}{os.pathsep}{os.environ['PATH']}", **(env or {})}
+        before = s.signal_state(module)
         with redirect_stdout(buffer), mock.patch.dict(os.environ, env):
             code = module.main([str(target), "--json"], script=self.src / s.SCRIPT_REL)
+        self.assertEqual(s.signal_state(module), before, "main left the signal mask or a stop handler changed")
         return code, [json.loads(line) for line in buffer.getvalue().splitlines()]
 
     def leftovers(self):

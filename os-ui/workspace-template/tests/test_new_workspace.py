@@ -10,6 +10,7 @@ import json
 import os
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -48,10 +49,13 @@ class Base(unittest.TestCase):
         return s.load_module(self.src / s.SCRIPT_REL, f"new_workspace_{id(self)}_{len(os.listdir(self.tmp))}")
 
     def run_in_process(self, module, target, *args):
-        """main() in this process (for patching), its events parsed."""
+        """main() in this process (for patching), its events parsed; it must leave the signal mask and the stop
+        handlers as it found them."""
         buffer = io.StringIO()
+        before = s.signal_state(module)
         with redirect_stdout(buffer):
             code = module.main([str(target), "--json", *args], script=self.src / s.SCRIPT_REL)
+        self.assertEqual(s.signal_state(module), before, "main left the signal mask or a stop handler changed")
         return code, [json.loads(line) for line in buffer.getvalue().splitlines()]
 
     def leftovers(self, folder: Path):
@@ -462,7 +466,7 @@ class FailureTest(Base):
                 target = self.out / f"ws-{name}"
                 proc = subprocess.Popen([sys.executable, "-I", "-B", str(self.src / s.SCRIPT_REL), str(target), "--json"],
                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                                        env=s.env_with(fake, FAKE_GIT_MODE="hang"))
+                                        env=s.env_with(fake, FAKE_GIT_MODE="slow", FAKE_GIT_SLEEP="1"))
                 try:
                     for line in proc.stdout:
                         if json.loads(line).get("step") == "git-init":
@@ -487,7 +491,7 @@ class FailureTest(Base):
             target = self.out / f"ws-{run}"
             proc = subprocess.Popen([sys.executable, "-I", "-B", str(self.src / s.SCRIPT_REL), str(target), "--json"],
                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
-                                    env=s.env_with(fake, FAKE_GIT_MODE="hang"))
+                                    env=s.env_with(fake, FAKE_GIT_MODE="slow", FAKE_GIT_SLEEP="1"))
             try:
                 for line in proc.stdout:
                     if json.loads(line).get("step") == "git-init":
@@ -523,6 +527,224 @@ class FailureTest(Base):
                 mock.patch.object(module, "render", side_effect=lambda *a: os.kill(os.getpid(), signal.SIGTERM)):
             code, events = self.run_in_process(module, self.out / "ws")  # raises here if the stop came late
         self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "interrupted"}))
+        self.assertEqual(self.leftovers(self.out), [])
+
+    def started(self, fake, target, **env):
+        return subprocess.Popen([sys.executable, "-I", "-B", str(self.src / s.SCRIPT_REL), str(target), "--json"],
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env=s.env_with(fake, **env))
+
+    def test_a_stop_the_moment_done_is_read_changes_nothing(self):
+        fake = s.fake_git(self.tmp / "fake-bin")
+        codes = []
+        for run in range(12):
+            target = self.out / f"done-{run}"
+            proc = self.started(fake, target)
+            try:
+                for line in proc.stdout:
+                    if json.loads(line)["event"] == "done":
+                        proc.send_signal(signal.SIGTERM)
+                        break
+                proc.stdout.read()
+                codes.append(proc.wait(timeout=30))
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
+                proc.stdout.close()
+            self.assertTrue((target / "AGENTS.md").is_file())
+        self.assertEqual(codes, [0] * 12, "the exit status disagreed with done")
+
+    def test_a_stop_as_failed_is_about_to_print_still_prints_it(self):
+        """Once build has ended the stops are blocked: a stop sent just before the failed event is printed is
+        dropped, never raised from main without an event."""
+        module = self.module()
+        fake = s.fake_git(self.tmp / "fake-bin")
+        real = module.Output.end
+
+        def end_while_signalled(out, event):
+            os.kill(os.getpid(), signal.SIGTERM)
+            return real(out, event)
+
+        with mock.patch.object(module.Output, "end", end_while_signalled), mock.patch.object(sys, "stderr", io.StringIO()), \
+                mock.patch.dict(os.environ, {"PATH": f"{fake}{os.pathsep}{os.environ['PATH']}", "FAKE_GIT_MODE": "fail"}):
+            code, events = self.run_in_process(module, self.out / "ws")
+        self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "git-failed"}))
+        self.assertEqual(self.leftovers(self.out), [])
+
+    def test_a_storm_after_failed_still_exits_1(self):
+        fake = s.fake_git(self.tmp / "fake-bin")
+        codes = []
+        for run in range(5):
+            proc = self.started(fake, self.out / f"failed-{run}", FAKE_GIT_MODE="fail")
+            try:
+                for line in proc.stdout:
+                    if json.loads(line)["event"] == "failed":
+                        break
+                while proc.poll() is None:
+                    try:
+                        proc.send_signal(signal.SIGTERM)
+                        proc.send_signal(signal.SIGINT)
+                    except ProcessLookupError:
+                        break
+                proc.stdout.read()
+                codes.append(proc.wait(timeout=30))
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
+                proc.stdout.close()
+        self.assertEqual(codes, [1] * 5, "the exit status disagreed with failed")
+        self.assertEqual(self.leftovers(self.out), [])
+
+    def test_a_removal_that_fails_is_named_in_the_failed_event(self):
+        module = self.module()
+        fake = s.fake_git(self.tmp / "fake-bin")
+        log = io.StringIO()
+
+        def no_removal(*args, **kwargs):  # a removal that fails without a word, as rmtree(ignore_errors=True) can
+            return None
+
+        no_removal.avoids_symlink_attacks = True  # project_git.py reads this of rmtree when it loads
+        with mock.patch.object(module.shutil, "rmtree", no_removal), mock.patch.object(sys, "stderr", log), \
+                mock.patch.dict(os.environ, {"PATH": f"{fake}{os.pathsep}{os.environ['PATH']}", "FAKE_GIT_MODE": "fail"}):
+            code, events = self.run_in_process(module, self.out / "ws")
+        left = self.leftovers(self.out)
+        self.assertEqual(len(left), 1)
+        self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "git-failed", "left": str(self.out / left[0])}))
+        self.assertIn(f"could not be removed: {self.out / left[0]}", log.getvalue())
+        shutil.rmtree(self.out / left[0])
+
+    @unittest.skipUnless(hasattr(os, "chflags") and hasattr(stat, "UF_IMMUTABLE"), "no immutable flag here (macOS has one)")
+    def test_an_immutable_file_in_the_build_folder_is_named_when_it_stays(self):
+        """The reviewer's case: a file made immutable, then the target filled."""
+        module = self.module()
+        target = self.out / "ws"
+        target.mkdir()
+        real = module.render
+        locked = []
+
+        def render_then_lock(plan, viz, folder):
+            real(plan, viz, folder)
+            os.chflags(folder / "AGENTS.md", stat.UF_IMMUTABLE)
+            locked.append(folder / "AGENTS.md")
+            (target / "arrived.txt").write_text("someone else's")
+
+        try:
+            with mock.patch.object(module, "render", side_effect=render_then_lock), mock.patch.object(sys, "stderr", io.StringIO()):
+                code, events = self.run_in_process(module, target)
+            self.assertEqual((code, events[-1]["reason"]), (1, "not-empty"))
+            self.assertEqual(events[-1]["left"], str(locked[0].parent))
+        finally:
+            for path in locked:
+                os.chflags(path, 0)
+
+    def test_a_stop_right_after_git_is_forked_leaves_no_git_running(self):
+        """The reviewer's injection: the stop arrives inside Popen, after the fork, before the runner holds the
+        process; for --version and for the init."""
+        fake = s.fake_git(self.tmp / "fake-bin")
+        for run in ("--version", "init"):
+            with self.subTest(run=run):
+                module = self.module()
+                real_load, real_popen = module.load_git, subprocess.Popen
+                pids = []
+
+                def short_deadline(plan):
+                    pg = real_load(plan)
+                    pg.DEADLINE = 1.0
+                    return pg
+
+                def popen(args, *rest, **kwargs):
+                    proc = real_popen(args, *rest, **kwargs)
+                    if run in list(args):
+                        pids.append(proc.pid)
+                        os.kill(os.getpid(), signal.SIGTERM)
+                    return proc
+
+                try:
+                    with mock.patch.object(module, "load_git", side_effect=short_deadline), \
+                            mock.patch.object(subprocess, "Popen", side_effect=popen), \
+                            mock.patch.dict(os.environ, {"PATH": f"{fake}{os.pathsep}{os.environ['PATH']}", "FAKE_GIT_MODE": "hang"}):
+                        code, events = self.run_in_process(module, self.out / f"ws{run}")
+                    self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "interrupted"}))
+                    self.assertEqual(len(pids), 1)
+                    with self.assertRaises(ProcessLookupError, msg="Git outlived the build"):
+                        os.kill(pids[0], 0)
+                    self.assertEqual(self.leftovers(self.out), [])
+                finally:
+                    for pid in pids:
+                        try:
+                            os.killpg(pid, signal.SIGKILL)
+                        except (ProcessLookupError, PermissionError):
+                            pass
+
+    @unittest.skipUnless(hasattr(signal, "pthread_sigmask"), "no signal mask here")
+    def test_started_with_sigterm_blocked_it_can_still_be_stopped_and_git_inherits_no_block(self):
+        fake = s.fake_git(self.tmp / "fake-bin")
+        log = self.tmp / "git.log"
+        target = self.out / "ws"
+        proc = subprocess.Popen([sys.executable, "-I", "-B", str(self.src / s.SCRIPT_REL), str(target), "--json"],
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                                env=s.env_with(fake, FAKE_GIT_MODE="slow", FAKE_GIT_SLEEP="1", FAKE_GIT_LOG=str(log)),
+                                preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGTERM]))
+        try:
+            for line in proc.stdout:
+                if json.loads(line).get("step") == "git-init":
+                    break
+            time.sleep(0.3)
+            proc.send_signal(signal.SIGTERM)
+            out = proc.stdout.read()
+            code = proc.wait(timeout=30)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            proc.stdout.close()
+        self.assertEqual((code, json.loads(out.splitlines()[-1])), (1, {"event": "failed", "reason": "interrupted"}))
+        self.assertEqual(self.leftovers(self.out), [])
+        self.assertTrue(s.fake_log(log))
+        self.assertEqual([r["mask"] for r in s.fake_log(log)], [[]] * len(s.fake_log(log)))
+
+    @unittest.skipUnless(hasattr(signal, "pthread_sigmask"), "no signal mask here")
+    def test_called_in_process_main_restores_the_mask_and_handlers_it_found(self):
+        module = self.module()
+        fake = s.fake_git(self.tmp / "fake-bin")
+        log = self.tmp / "git.log"
+        before = signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGTERM])
+        handler = signal.getsignal(signal.SIGTERM)
+        try:
+            with mock.patch.dict(os.environ, {"PATH": f"{fake}{os.pathsep}{os.environ['PATH']}", "FAKE_GIT_LOG": str(log)}):
+                code, events = self.run_in_process(module, self.out / "ws")
+            self.assertEqual(code, 0, events)
+            self.assertIn(signal.SIGTERM, signal.pthread_sigmask(signal.SIG_BLOCK, []))
+            self.assertIs(signal.getsignal(signal.SIGTERM), handler)
+            self.assertEqual([r["mask"] for r in s.fake_log(log)], [[], []], "Git inherited a blocked signal")
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, before)
+
+    def test_a_fifo_swapped_in_for_a_source_after_the_checks_does_not_hang(self):
+        module = self.module()
+        real = module.check_target
+
+        def check_then_swap(raw, root):
+            result = real(raw, root)
+            path = self.src / "os-harness" / "core.py"
+            path.unlink()
+            os.mkfifo(path)
+            return result
+
+        def too_long(signum, frame):
+            raise TimeoutError("reading a FIFO hung the build")
+
+        previous = signal.signal(signal.SIGALRM, too_long)
+        signal.alarm(20)
+        try:
+            with mock.patch.object(module, "check_target", side_effect=check_then_swap):
+                code, events = self.run_in_process(module, self.out / "ws")
+        finally:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, previous)
+        self.assertEqual((code, events[-1]["reason"], events[-1]["rule"], events[-1]["entry"]),
+                         (1, "bad-manifest", "not-a-file", "os-harness/core.py"))
         self.assertEqual(self.leftovers(self.out), [])
 
     def test_a_failure_right_after_the_build_folder_is_made_removes_it(self):

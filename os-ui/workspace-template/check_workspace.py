@@ -12,11 +12,11 @@ CLAUDE_CONFIG_DIR, and OS_HARNESS_SESSIONS unset, and with bytecode off. None of
 The checks, each printed as OK, FAIL, REPORT (never fails), or SKIP with its reason:
   build          new_workspace.py --json exits 0; its steps are the documented ones in order; one done, no failed
   markers        the client's three markers (AGENTS.md, os-harness/harness.py, os-ui/generator/generate.py)
-  tree           right after the build, before any program runs on it: the workspace's files and links are
-                 exactly the manifest's (with the links' copies where a link was copied) plus .git/HEAD and
-                 .git/config, so a file the manifest does not name fails; each copy and each stub has its
-                 source's bytes, each link its target, and viz.html the bytes generate_visualization writes
-                 for the template's wiki stubs
+  tree           right after the build, before any program runs on it: the workspace's files, links, and
+                 folders are exactly the manifest's (with the links' copies where a link was copied) plus
+                 .git's clean-init files and folders, so anything the manifest does not name fails; each copy
+                 and each stub has its source's bytes and executable bit, each link its target, and viz.html
+                 the bytes generate_visualization writes for the template's wiki stubs
   git-clean      the finished .git is what project_git's clean-init check accepts
   own-content    where the source is a Git checkout: no non-empty file of the workspace other than a copy
                  has the content of a file the source tracks outside this template folder
@@ -204,6 +204,18 @@ def workspace_entries(ws: Path) -> Dict[str, str]:
     return found
 
 
+def workspace_folders(ws: Path) -> set:
+    """Every folder in the workspace by relative path, .git's included; a link to a folder is not one."""
+    found = set()
+    for dirpath, dirnames, _ in os.walk(ws, followlinks=False):
+        for name in list(dirnames):
+            if os.path.islink(os.path.join(dirpath, name)):
+                dirnames.remove(name)
+            else:
+                found.add((Path(dirpath) / name).relative_to(ws).as_posix())
+    return found
+
+
 def workspace_files(ws: Path) -> Dict[str, Path]:
     """Every file in the workspace by relative path, .git included; links are neither followed nor listed."""
     found: Dict[str, Path] = {}
@@ -266,9 +278,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         else:
             want[link] = "link"
     got = workspace_entries(ws)
+    want_folders = {"/".join(rel.split("/")[:i]) for rel in want for i in range(1, rel.count("/") + 1)}
+    want_folders |= {".git", ".git/objects", ".git/objects/info", ".git/objects/pack", ".git/refs", ".git/refs/heads",
+                     ".git/refs/tags"}
+    got_folders = workspace_folders(ws)
     problems = ([f"unnamed {rel}" for rel in sorted(set(got) - set(want))]
                 + [f"missing {rel}" for rel in sorted(set(want) - set(got))]
-                + [f"{rel} is a {got[rel]}, not a {want[rel]}" for rel in sorted(set(got) & set(want)) if got[rel] != want[rel]])
+                + [f"{rel} is a {got[rel]}, not a {want[rel]}" for rel in sorted(set(got) & set(want)) if got[rel] != want[rel]]
+                + [f"unnamed folder {rel}" for rel in sorted(got_folders - want_folders)]
+                + [f"missing folder {rel}" for rel in sorted(want_folders - got_folders)])
     sources = {rel: rel for rel in copies} | {dest: f"{TEMPLATE_REL}/{src}" for dest, src in manifest["stubs"]["files"].items()}
     for link, target in manifest["links"]["files"].items():
         if link in copied_links:
@@ -279,6 +297,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     for rel, src in sorted(sources.items()):
         if got.get(rel) == "file" and (ws / rel).read_bytes() != (ROOT / src).read_bytes():
             problems.append(f"{rel} differs from its source {src}")
+        if got.get(rel) == "file" and bool((ws / rel).stat().st_mode & 0o100) != bool((ROOT / src).stat().st_mode & 0o100):
+            problems.append(f"{rel}'s executable bit differs from its source {src}'s")
     viz = load(ROOT / HUB / "paper-wiki-manager/scripts/generate_viz.py", "generate_viz_for_check")
     reference = folder / "viz-reference.html"
     viz.generate_visualization(TEMPLATE / "stubs" / "paper-wiki", reference, bundle_name=nw.BUNDLE_NAME)

@@ -138,12 +138,17 @@ def dangling(rel: str, text: str, paths: set) -> List[str]:
 # --- A fake Git, for the failure cases ---------------------------------------------
 
 FAKE_GIT = '''#!{python} -IB
-import os, sys, time
+import json, os, signal, sys, time
 mode = os.environ.get("FAKE_GIT_MODE", "clean")
 args = sys.argv[1:]
-if os.environ.get("FAKE_GIT_LOG"):  # where this Git process itself runs, as it sees it
+if os.environ.get("FAKE_GIT_LOG"):  # what this Git process itself sees: its folder, pid, mask, dispositions
+    def name(handler):
+        return handler.name if isinstance(handler, signal.Handlers) else getattr(handler, "__name__", str(handler))
+    record = {{"cwd": os.getcwd(), "last": args[-1] if args else "", "pid": os.getpid(),
+               "mask": sorted(int(s) for s in signal.pthread_sigmask(signal.SIG_BLOCK, [])),
+               "dispositions": {{n: name(signal.getsignal(getattr(signal, n))) for n in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT")}}}}
     with open(os.environ["FAKE_GIT_LOG"], "a") as log:
-        log.write(os.getcwd() + "\\t" + " ".join(args[-1:]) + "\\n")
+        log.write(json.dumps(record) + "\\n")
 if "--version" in args:
     print("git version 2.30.0" if mode == "old" else "git version 2.99.0")
     sys.exit(0)
@@ -154,6 +159,8 @@ if mode == "fail":
     sys.exit(1)
 if mode == "hang":
     time.sleep(60)
+if mode == "slow":
+    time.sleep(float(os.environ.get("FAKE_GIT_SLEEP", "1")))
 git_dir = next(a.split("=", 1)[1] for a in args if a.startswith("--git-dir="))
 for sub in ("objects/info", "objects/pack", "refs/heads", "refs/tags"):
     os.makedirs(os.path.join(git_dir, sub))
@@ -168,12 +175,25 @@ if mode == "hooks":
 
 def fake_git(folder: Path) -> Path:
     """A folder holding `git`, a stand-in that answers --version and writes a clean .git on init; the
-    FAKE_GIT_MODE variable (which Git's environment keeps) makes it old, failing, hanging, or unclean."""
+    FAKE_GIT_MODE variable (which Git's environment keeps) makes it old, failing, hanging, slow (FAKE_GIT_SLEEP
+    seconds), or unclean, and FAKE_GIT_LOG names a file it adds one JSON line to per run."""
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / "git"
     path.write_text(FAKE_GIT.format(python=sys.executable))
     os.chmod(path, 0o755)
     return folder
+
+
+def signal_state(module) -> tuple:
+    """The signal mask and the stop handlers: what an in-process main() must leave as it found them."""
+    import signal
+    mask = signal.pthread_sigmask(signal.SIG_BLOCK, []) if hasattr(signal, "pthread_sigmask") else None
+    return mask, {sig: signal.getsignal(sig) for sig in module.STOP_SIGNALS}
+
+
+def fake_log(path: Path) -> List[dict]:
+    """The fake Git's own records, one per run."""
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
 
 def env_with(path_first: Optional[Path] = None, **extra: str) -> Dict[str, str]:

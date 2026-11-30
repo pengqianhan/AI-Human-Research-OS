@@ -9,8 +9,9 @@ beside it names, and nothing else: copies of the source's files (an explicit lis
 folder walk), the stubs kept in stubs/, relative links to the five shipped skills, and paper-wiki/viz.html.
 What lies in the folder after the rename is not guarded (README.md, Limits).
 
-No program is started from the build folder, no child Python, and nothing is read from the build folder.
-Git is the only program the command starts, and on macOS, when PATH's first git is the /usr/bin/git shim,
+No program is started from the build folder, and no child Python; nothing is read from the build folder
+but its own state (the folder's stat as it is made, renamed, or removed, and the clean-init check of its
+.git, which follows no link). Git is the only program the command starts, and on macOS, when PATH's first git is the /usr/bin/git shim,
 /usr/bin/xcode-select -p, which project_git.py runs to find the developer folder's Git. Two files of the
 source are read once each, compiled, and executed in this process, never through an import loader, so no
 bytecode is read or written: research-project-manager's scripts/project_git.py (which Git, its
@@ -31,10 +32,13 @@ os-ui/workspace-template/ refuses to run.
 
 The target may not exist yet; if it exists it must be an empty folder (hidden files count), and it may
 not be the source or lie inside it. Everything is built in a new folder beside the target, named
-BUILD_PREFIX plus random hex, and renamed onto the target at the end. Every failure the command sees, and
-SIGINT, SIGTERM, SIGHUP, and SIGQUIT, remove that folder, so nothing is left at the target; any other
-terminating signal (SIGKILL, SIGUSR1, SIGALRM, ...) and a power loss leave it beside the target. The
-system's temporary folder is never used.
+BUILD_PREFIX plus random hex, and renamed onto the target at the end. After every failure the command
+sees, and after SIGINT, SIGTERM, SIGHUP, or SIGQUIT (even back to back, even when started with them
+blocked), it removes that folder, so nothing is left at the target; if the removal fails, the failed
+event names the folder (`left`). Any other terminating signal (SIGKILL, SIGUSR1, SIGALRM, ...) and a power
+loss leave it beside the target. A stop during a Git run is recorded and takes effect when the run has
+returned, within project_git.py's deadline, so Git is never left running. The system's temporary folder
+is never used.
 
 The workspace is a Git repository with no commit: `git init` on branch main, with an empty template.
 Git is found before anything is written and finding it starts no Git, so `no-git` writes nothing;
@@ -44,8 +48,9 @@ commit, no `git config`, no name or email.
 Output is data, not sentences (the screen's words belong to the app): one event per line, JSON with
 --json (ASCII, every control character escaped), else the same fields as tokens with every character that
 is not printable, and the backslash, escaped. The events, the step names, and the fixed reason codes are
-listed in README.md. Exit 0 after `done`; exit 1 after `failed`, which every failure prints, a fault of
-the command's own included; exit 2 on a usage error (argparse's own message).
+listed in README.md. The exit status agrees with the last event: 0 after `done`, 1 after `failed`, which
+every failure prints, a fault of the command's own included; from the moment the build has ended, a stop
+changes neither. A usage error exits 2 (argparse's own message).
 
 Standard library only, Python 3.12.
 """
@@ -95,10 +100,13 @@ STOP_SIGNALS = tuple(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SI
 CAN_BLOCK = hasattr(signal, "pthread_sigmask")  # POSIX: block all of them in one call
 # A manifest name: each component of these characters, not ending with "." (".." only as a link target's lead).
 NAME = re.compile(r"[A-Za-z0-9._-]+")
+# Windows device names, refused as a component in any case and with any extension ("con.md", "NUL", "com1.txt").
+DEVICES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(10)), *(f"lpt{i}" for i in range(10))}
 # The errors by which the OS says links cannot be made here; only these take the copy fallback.
 NO_LINKS = {errno.EPERM, getattr(errno, "ENOTSUP", -1), getattr(errno, "EOPNOTSUPP", -1), getattr(errno, "ENOSYS", -1)}
 WINDOWS_NO_PRIVILEGE = 1314  # ERROR_PRIVILEGE_NOT_HELD: a link needs Developer Mode or the right
 O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+O_NONBLOCK = getattr(os, "O_NONBLOCK", 0)  # opening a FIFO swapped in returns at once; fstat then refuses it
 O_BINARY = getattr(os, "O_BINARY", 0)
 
 
@@ -149,7 +157,7 @@ def path_problem(rel: object) -> Optional[str]:
         return "dotdot"
     if any(p in ("", ".") for p in parts):
         return "not-a-path"
-    if any(not NAME.fullmatch(p) or p.endswith(".") for p in parts):
+    if any(not NAME.fullmatch(p) or p.endswith(".") or p.split(".")[0].lower() in DEVICES for p in parts):
         return "not-a-name"
     if any(p.lower() == ".git" for p in parts):
         return "git-path"  # nothing is ever read from or written into a .git
@@ -296,7 +304,7 @@ def read_source(root: Path, rel: str) -> Tuple[bytes, bool]:
     """A checked source file's bytes and whether it is executable, opened without following a link."""
     path = root.joinpath(*rel.split("/"))
     try:
-        fd = os.open(path, os.O_RDONLY | O_NOFOLLOW | O_BINARY)
+        fd = os.open(path, os.O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_BINARY)
     except OSError as exc:
         raise Refused("bad-source", rule="unreadable", entry=rel, os_reason=exc.strerror or str(exc))
     try:
@@ -471,6 +479,29 @@ def signals_held(defer: bool = False):
         raise Interrupted()
 
 
+@contextmanager
+def stops_deferred():
+    """A Git run with the stops recorded, not raised, and raised as Interrupted once it has returned. So a stop
+    can never leave Git started but not yet held by project_git's runner, which ends it at its deadline: the
+    stop waits for the run, at most that deadline. Handlers are swapped, the mask is left alone: Git would
+    inherit a blocked or an ignored signal, while a Python handler becomes the default again at exec."""
+    caught: List[int] = []
+    saved = {}
+    try:
+        for sig in STOP_SIGNALS:
+            saved[sig] = signal.signal(sig, lambda signum, frame: caught.append(signum))
+    except ValueError:  # not the main thread
+        pass
+    try:
+        yield
+    finally:
+        for sig, previous in saved.items():
+            signal.signal(sig, previous)
+        if caught:
+            block_stops()
+            raise Interrupted()
+
+
 class BuildFolder:
     """The folder everything is written into, beside the target; removed on failure, only if it is still the
     folder made."""
@@ -499,13 +530,20 @@ class BuildFolder:
         except OSError:
             return False
 
-    def remove(self) -> None:
+    def remove(self) -> Optional[str]:
+        """Remove the folder if it is still the one made; the path when a folder made here is left after it."""
         try:
             info = os.lstat(self.path)
         except OSError:
-            return
+            return None
         if stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode) and identity(info) == self.ident:
             shutil.rmtree(self.path, ignore_errors=True)
+            try:
+                if identity(os.lstat(self.path)) == self.ident:
+                    return str(self.path)  # the removal failed, in part or whole
+            except OSError:
+                pass
+        return None
 
 
 def write_new(folder: Path, rel: str, data: bytes, executable: bool) -> None:
@@ -638,7 +676,8 @@ def load_renderer(plan: Plan) -> types.ModuleType:
 def find_git(pg) -> List[str]:
     """The Git to run, by the rule alone: no Git process starts (on macOS, when PATH's first git is the
     /usr/bin/git shim, only /usr/bin/xcode-select -p runs). None is `no-git`, before anything is written."""
-    found = pg.find_git(pg.git_env(), timeout=pg.DEADLINE)
+    with stops_deferred():
+        found = pg.find_git(pg.git_env(), timeout=pg.DEADLINE)
     if found is None:
         raise Refused("no-git")
     return [found]
@@ -653,14 +692,19 @@ def git_refused(pg, reason: str) -> Refused:
 def git_init(pg, git: List[str], folder: Path) -> None:
     """`git --version` (the floor), then the guarded init, each within project_git's deadline and with the
     build folder as its working folder, then the check that .git holds only what a clean init writes."""
-    command, reason = pg.locate(folder, git=git, deadline=pg.DEADLINE, log=_log)
+    with stops_deferred():
+        command, reason = pg.locate(folder, git=git, deadline=pg.DEADLINE, log=_log)
     if command is None:
         raise git_refused(pg, reason)
     until = time.monotonic() + pg.DEADLINE
-    try:
-        pg._run(pg.init_command(command, folder), folder, pg.git_env(), until, pg._Small(), "init", _log)
-    except pg._Stop as stop:
-        raise git_refused(pg, stop.reason)
+    stopped = None
+    with stops_deferred():
+        try:
+            pg._run(pg.init_command(command, folder), folder, pg.git_env(), until, pg._Small(), "init", _log)
+        except pg._Stop as stop:
+            stopped = stop.reason
+    if stopped is not None:
+        raise git_refused(pg, stopped)
     check_git(pg, folder)
 
 
@@ -704,6 +748,9 @@ def plain(value: object) -> str:
     return "".join(c if c.isprintable() and c != "\\" else json.dumps(c)[1:-1] for c in text)
 
 
+_final = False  # set as the last event is about to print: from then on a stop changes nothing
+
+
 class Output:
     """One event per line: JSON with --json (ASCII, so no character of a value can end the line), else the
     same fields as key=value tokens, escaped by `plain`."""
@@ -712,9 +759,15 @@ class Output:
         self.as_json = as_json
         self.finished = False  # set as the done or failed event is printed; nothing follows it
         self.last = ""
+        self.left: Optional[str] = None  # a build folder whose removal failed
 
     def end(self, event: dict) -> None:
+        global _final
         if not self.finished:
+            if event["event"] == "failed" and self.left:
+                event = {**event, "left": self.left}
+                _log(f"new_workspace: the build folder could not be removed: {self.left}")
+            _final = True
             self.finished, self.last = True, event["event"]
             self.emit(event)
 
@@ -766,14 +819,15 @@ def build(raw_target: str, out: Output, script: Path) -> None:
         with signals_held():  # no further signal cuts the decision or the removal short
             if not (done and folder is not None and folder.landed(target)):
                 if folder is not None:
-                    folder.remove()
+                    out.left = folder.remove()
                 raise
             out.end(done)
 
 
 def _on_stop(signum, frame):
     block_stops()  # before the raise: no second stop can land between it and the cleanup
-    raise Interrupted()
+    if not _final:  # once the last event is printing, the outcome is decided
+        raise Interrupted()
 
 
 def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
@@ -783,13 +837,23 @@ def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def main(argv: Optional[List[str]] = None, script: Optional[Path] = None) -> int:
+def main(argv: Optional[List[str]] = None, script: Optional[Path] = None, leave_stops_blocked: bool = False) -> int:
+    """The command. The exit status always agrees with the last event: 0 after done, 1 after failed. From
+    the moment `build` has ended, the stops are blocked and what is pending is dropped; run as a script
+    (`leave_stops_blocked`), they stay blocked until the process has exited, and called in a process that
+    goes on (the tests), the mask and handlers found are restored."""
+    global _final
+    _final = False
     args = parse_args(argv)
     out = Output(args.json)
-    mask = list(signal.pthread_sigmask(signal.SIG_BLOCK, [])) if CAN_BLOCK else []
+    # A start with the stops blocked can still be stopped, and Git, started from here, inherits no block.
+    mask = list(signal.pthread_sigmask(signal.SIG_UNBLOCK, STOP_SIGNALS)) if CAN_BLOCK else []
     previous = {sig: signal.signal(sig, _on_stop) for sig in STOP_SIGNALS}
     try:
-        build(args.target, out, script or Path(__file__))
+        try:
+            build(args.target, out, script or Path(__file__))
+        finally:
+            block_stops()  # the outcome is decided: a stop from here on changes nothing
     except Refused as refused:
         out.end({"event": "failed", "reason": refused.reason, **refused.detail})
     except (KeyboardInterrupt, Interrupted):
@@ -798,14 +862,15 @@ def main(argv: Optional[List[str]] = None, script: Optional[Path] = None) -> int
         traceback.print_exc(file=sys.stderr)
         out.end({"event": "failed", "reason": "internal", "error": type(exc).__name__})
     finally:
-        for sig in STOP_SIGNALS:
-            signal.signal(sig, signal.SIG_IGN)  # a stop still pending is discarded, not delivered late
-        if CAN_BLOCK:
-            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
-        for sig, handler in previous.items():
-            signal.signal(sig, handler)
+        block_stops()
+        drop_pending_stops()
+        if not leave_stops_blocked:
+            for sig, handler in previous.items():
+                signal.signal(sig, handler)
+            if CAN_BLOCK:
+                signal.pthread_sigmask(signal.SIG_SETMASK, mask)
     return 0 if out.finished and out.last == "done" else 1
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(leave_stops_blocked=True))  # the stops stay blocked until the process has exited

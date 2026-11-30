@@ -111,8 +111,10 @@ class Base(unittest.TestCase):
 
     def in_process(self, module, target, env=None):
         buffer = io.StringIO()
+        before = s.signal_state(module)
         with redirect_stdout(buffer), mock.patch.dict(os.environ, env or {}):
             code = module.main([str(target), "--json"], script=self.src / s.SCRIPT_REL)
+        self.assertEqual(s.signal_state(module), before, "main left the signal mask or a stop handler changed")
         return code, [json.loads(line) for line in buffer.getvalue().splitlines()]
 
     def module(self):
@@ -223,9 +225,13 @@ class WhereGitRunsTest(Base):
             code, events = self.in_process(module, self.out / "ws", {"PATH": f"{self.fake}{os.pathsep}{os.environ['PATH']}",
                                                                      "FAKE_GIT_LOG": str(log)})
         self.assertEqual(code, 0, events)
-        seen = [line.split("\t") for line in log.read_text().splitlines()]
+        seen = s.fake_log(log)
         self.assertEqual(len(seen), 2, seen)
-        (cwd1, last1), (cwd2, last2) = seen
+        (cwd1, last1), (cwd2, last2) = [(r["cwd"], r["last"]) for r in seen]
+        for record in seen:  # Git inherits no blocked signal and no handler: each stop has its default action
+            self.assertEqual(record["mask"], [], record)
+            self.assertEqual(record["dispositions"], {"SIGINT": "default_int_handler", "SIGTERM": "SIG_DFL",
+                                                      "SIGHUP": "SIG_DFL", "SIGQUIT": "SIG_DFL"}, record)
         self.assertEqual((last1, last2), ("--version", "--initial-branch=main"))
         self.assertEqual(cwd1, cwd2)
         build = Path(cwd1)

@@ -34,12 +34,14 @@ uv run --no-project --python 3.12 -- python -I -B os-ui/workspace-template/new_w
   folder inside it, are refused.
 - Everything is built in a new folder beside the target, named
   `.new-workspace-` plus random hex, and renamed onto the target at the end.
-  That folder is removed, so nothing is left at the target, by:
-  - any failure the command sees;
-  - SIGINT, SIGTERM, SIGHUP or SIGQUIT, even sent back to back.
+  The command removes that folder, so nothing is left at the target, after:
+  - any failure it sees;
+  - SIGINT, SIGTERM, SIGHUP or SIGQUIT, even sent back to back, and even
+    when the command was started with them blocked.
 
-  The system's temporary folder is never used. What does not remove it is
-  under Limits.
+  If the removal fails, the `failed` event names the folder (`left`). The
+  system's temporary folder is never used. What leaves the folder is under
+  Limits.
 - **What the command writes** is what the manifest names, and nothing else.
   What is in the folder after the rename is not guarded (Limits).
   - copies of the source's files, byte for byte, with their executable bit;
@@ -48,8 +50,10 @@ uv run --no-project --python 3.12 -- python -I -B os-ui/workspace-template/new_w
     skills' copies;
   - `paper-wiki/viz.html`, rendered from the stub wiki in the command's own
     process (below).
-- **No program is started from the build folder, no child Python, and
-  nothing is read from the build folder.**
+- **No program is started from the build folder, and no child Python.
+  Nothing is read from the build folder except its own state.** That state
+  is the stat of the folder itself, when it is made, renamed or removed, and
+  the clean-init check of its `.git`, which follows no link.
   - Git is the only program the command starts. On macOS, when PATH's first
     `git` is the `/usr/bin/git` shim, `project_git.py` also runs
     `/usr/bin/xcode-select -p` to find the developer folder's Git.
@@ -73,6 +77,10 @@ uv run --no-project --python 3.12 -- python -I -B os-ui/workspace-template/new_w
 - **What is protected when a file is written.** Each file is created
   exclusively, and never through a link at its own name. A folder on the
   way is not guarded. That matters only in the case under Limits.
+- **What is protected when a source file is read.** It is opened without
+  blocking and without following a link at its own name, then confirmed to
+  be a regular file. So a FIFO swapped in after the checks is refused,
+  never waited on.
 - **Links.** Where the OS says that links cannot be made here, the skill's
   copies are written at the link's path instead, and the result names it.
   That means no privilege, as on Windows without Developer Mode, or a file
@@ -99,7 +107,14 @@ branch `main`, with an empty template. Nothing is added or committed, no
   2. `git --version` (the 2.45 floor) and the init then run, each with the build
      folder as its working folder. So `git-too-old`, `git-failed` and
      `git-timed-out` make one empty folder beside the target and remove it.
-  3. The new `.git` is checked against what a clean init writes right after
+  3. **A stop during a Git run waits for the run.** That covers the lookup's
+     `xcode-select`, `--version` and the init. The stop is recorded, the run
+     returns within `project_git.py`'s deadline (10 seconds), and then the
+     stop takes effect. So `interrupted` can lag a Git run by up to that
+     deadline, and Git is never left running. Git inherits no blocked or
+     ignored signal: the command swaps its handlers for the run instead of
+     blocking signals.
+  4. The new `.git` is checked against what a clean init writes right after
      the init, and again just before the rename.
 
 **The source root** is fixed by the script's own place: it is the folder
@@ -127,11 +142,20 @@ a screen shows belong to the app.
 | `step` | `step`: one of `read-manifest`, `check-target`, `find-git`, `git-init`, `copy-files`, `write-stubs`, `make-links`, `render-viz`, `move-into-place`, in that order |
 | `note` | `code` `inside-git-repository`, and `path`, the nearest folder above the target that holds a `.git` (found by looking, not by running Git). A note never stops the build |
 | `done` | `target` (with its parent's real path), `linked` (the links made), `copied` (link paths written as copies instead), `notes` |
-| `failed` | `reason`, one code from the table below, and that code's fields |
+| `failed` | `reason`, one code from the table below, and that code's fields. Also `left`, the build folder's path, when its removal failed; a line saying so goes to stderr too |
 
-The exit status is 0 after `done` and 1 after `failed`. A usage error, such
-as the `--example` option, which this stage does not accept, exits 2 with
-argparse's own message.
+**The exit status agrees with the last event:** 0 after `done`, 1 after
+`failed`.
+- Once the build has ended, the stop signals are blocked and what is pending
+  is dropped. As a script, they stay blocked until the process exits. So a
+  stop sent after the last event changes neither the outcome nor the exit
+  status.
+- A caller that must choose between them trusts the last event.
+- A usage error, such as the `--example` option, which this stage does not
+  accept, exits 2 with argparse's own message.
+- A stop that arrives before the command has installed its handlers ends it
+  with the signal's own status. That happens while it reads its arguments,
+  before any event and before anything is written.
 
 | Reason | When | Fields |
 |---|---|---|
@@ -148,7 +172,7 @@ argparse's own message.
 | `git-timed-out` | `git --version` or the init passed `project_git.py`'s deadline | |
 | `git-not-clean` | The `.git` holds what a clean init does not write, right after the init or just before the rename. The finding goes to stderr | |
 | `render-failed` | A `generate_viz.py` function raised anything while `viz.html` was rendered. The traceback goes to stderr, for the log only | `path`, and `error`, the exception's type |
-| `interrupted` | SIGINT, SIGTERM, SIGHUP or SIGQUIT during the build | |
+| `interrupted` | SIGINT, SIGTERM, SIGHUP or SIGQUIT during the build. During a Git run it takes effect when the run returns, within `project_git.py`'s deadline | |
 | `internal` | Any other fault. The traceback goes to stderr | `error`, the exception's type |
 
 The `bad-manifest` rules:
@@ -158,7 +182,9 @@ The `bad-manifest` rules:
   - `absolute`;
   - `dotdot`: a `..` component;
   - `not-a-name`: a component with any character but ASCII letters,
-    digits, `.`, `_` and `-`, or one ending with `.`. Link targets keep to the
+    digits, `.`, `_` and `-`, one ending with `.`, or a Windows device name
+    in any case and with any extension (`CON`, `PRN`, `AUX`, `NUL`,
+    `COM0`-`COM9`, `LPT0`-`LPT9`, as in `con.md` or `nul`). Link targets keep to the
     same set; leading `..` steps are the only exception;
   - `git-path`: a `.git` component, in any case.
 - **The source file:**
@@ -231,11 +257,11 @@ The checks:
 2. The client's three markers are there.
 3. The tree, checked right after the build and before any program runs on
    it:
-   - the workspace's files and links are exactly what the manifest names,
-     plus `.git/HEAD` and `.git/config`, so a file the manifest does not name
-     fails;
-   - each copy and each stub has its source's bytes, and each link its
-     target;
+   - the workspace's files, links and folders are exactly what the manifest
+     names and implies, plus `.git`'s clean-init files and folders. So a file
+     or an empty folder the manifest does not name fails;
+   - each copy and each stub has its source's bytes and executable bit, and
+     each link its target;
    - `viz.html` has the bytes `generate_visualization` writes for the
      template's wiki stubs.
 
@@ -311,7 +337,11 @@ A build needs Git, so without one the build tests fail with `no-git`.
   - a terminating signal other than the four handled (SIGINT, SIGTERM,
     SIGHUP, SIGQUIT), such as SIGKILL, SIGUSR1 or SIGALRM;
   - a power loss;
-  - a process ended by the system on Windows.
+  - a process ended by the system on Windows;
+  - a removal that fails, for example on a file made immutable or a folder
+    made unwritable. The command then names the folder in the `failed`
+    event's `left` and on stderr, and leaves it there for the person to
+    remove.
 - **Copies are the working tree's bytes, not the committed ones.** An
   installer or a workspace built from a checkout with uncommitted edits
   carries those edits. Nothing checks for it.
