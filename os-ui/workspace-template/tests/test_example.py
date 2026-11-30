@@ -729,6 +729,41 @@ class PlantedConfigTest(Base):
                 self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "example-not-clean"}), stderr)
                 self.assertNothingLeft(target)
 
+    def test_the_planted_settings_are_live_where_git_uses_them(self):
+        """The positive control, with the same Git and the same plant: a command that uses them starts them. A
+        checkout runs the filter, an index write runs the hooks folder's hook (without the guards' hooksPath), and,
+        from Git 2.54 (Apple Git 2.54.0 and Git 2.55.0 seen), the configured hook even with the guards. That index
+        write is why Python writes the example's index; unbundle and cat-file start none of them."""
+        pg, command = found_git(self)
+        version = subprocess.run([*command, "--version"], env=pg.git_env(), capture_output=True, text=True).stdout
+        src, tree, pin = small_source(self, self.tmp / "src")
+        bundle = self.tmp / "made.bundle"
+        bundle.write_bytes(self.bundle_of(src))
+        marks, hooks, repo = self.tmp / "marks", self.tmp / "hooks", self.tmp / "repo"
+        for folder in (marks, hooks, repo):
+            folder.mkdir()
+        subprocess.run(pg.init_command(command, repo), cwd=repo, env=pg.git_env(), capture_output=True, check=True)
+
+        def run(args, guarded=True):
+            prefix = pg.guard_args(repo / ".git", repo) if guarded else [f"--git-dir={repo / '.git'}", f"--work-tree={repo}"]
+            for mark in os.listdir(marks):
+                os.unlink(marks / mark)
+            subprocess.run([*command, *prefix, *args], cwd=repo, env=pg.git_env(), capture_output=True, timeout=60)
+            return set(os.listdir(marks))
+
+        self.assertEqual(run(["bundle", "unbundle", str(bundle)]), set())
+        (repo / ".git" / "refs" / "heads" / "main").write_text(pin + "\n")
+        self.plant(repo / ".git", marks, hooks)
+        self.assertEqual(run(["bundle", "unbundle", str(bundle)]), set(), "unbundle started a planted program")
+        self.assertEqual(run(["cat-file", "--batch-all-objects", "--batch"]), set(), "cat-file started a planted program")
+        started = run(["read-tree", pin])
+        major, minor = (int(n) for n in version.split()[2].split(".")[:2])
+        if (major, minor) >= (2, 54):
+            self.assertIn("cfg-post-index-change", started, f"{version.strip()}: the configured hook is not live")
+        self.assertIn("dir-post-index-change", run(["read-tree", pin], guarded=False), "the hooks folder is not live")
+        (repo / ".git" / "index").unlink()
+        self.assertTrue({"process", "smudge"} & run(["read-tree", "-m", "-u", "HEAD"]), "the filter is not live")
+
     def test_planted_in_the_commit_repository_alone_changes_nothing(self):
         marks, hooks = self.tmp / "marks", self.tmp / "hooks"
         marks.mkdir()

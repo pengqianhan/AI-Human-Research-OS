@@ -548,16 +548,24 @@ A build needs Git, so without one the build tests fail with `no-git`.
   - a planted `objects/info/alternates`, whose objects `cat-file` then lists
     and the objects check refuses.
 
-  In all of it, none started a program. One moved a write: a folder link
-  planted at the example's `.git/objects/pack` makes `bundle unbundle` write
-  the pack where the link points. That is the folder link the first bullet
-  concedes. The example is then refused.
+  In all of it, none started a program. The same test's control shows that
+  the plant is live with the same Git:
+  - a checkout starts the filter;
+  - an index write starts the hooks folder's hook when the guards are left
+    off;
+  - from Git 2.54, an index write starts the configured hook even with the
+    guards (seen on Apple Git 2.54.0 and Git 2.55.0).
+
+  One setting moved a write: a folder link planted at the example's
+  `.git/objects/pack` makes `bundle unbundle` write the pack where the link
+  points. That is the folder link the first bullet concedes. The example is
+  then refused.
 
   Two runs were left out because a planted setting did start a program or
   move a write:
   - `git read-tree`, which writes an index, starts a configured
-    `post-index-change` hook that `core.hooksPath=/dev/null` does not stop
-    (Git 2.55). So Python writes the index.
+    `post-index-change` hook that `core.hooksPath=/dev/null` does not stop.
+    So Python writes the index.
   - `git bundle create <file>` writes through a link at its file. So the
     bundle goes to stdout.
 

@@ -7,12 +7,14 @@
 Start it isolated and without bytecode (`python -I -B`): the start is the caller's, and the app must pass
 both too. The script also turns bytecode writing off first thing. What it writes is what manifest.json
 beside it names, and nothing else: copies of the source's files (an explicit list of files, never a
-folder walk), the stubs kept in stubs/, relative links to the five shipped skills, and paper-wiki/viz.html.
-What lies in the folder after the rename is not guarded (README.md, Limits).
+folder walk), the stubs kept in stubs/, relative links to the five shipped skills, and paper-wiki/viz.html;
+with --example, also the example (below). What lies in the folder after the rename is not guarded
+(README.md, Limits).
 
 No program is started from the build folder, and no child Python; nothing is read from the build folder
-but its own state (the folder's stat as it is made, renamed, or removed, and the clean-init check of its
-.git, which follows no link). Git is the only program the command starts, and on macOS, when PATH's first git is the /usr/bin/git shim,
+but its own state (the folder's stat as it is made, renamed, or removed, the clean-init check of its
+.git, which follows no link, and, with --example, the example's .git and files, read back without following
+a link to be checked). Git is the only program the command starts, and on macOS, when PATH's first git is the /usr/bin/git shim,
 /usr/bin/xcode-select -p, which project_git.py runs to find the developer folder's Git. Two files of the
 source are read once each, compiled, and executed in this process, never through an import loader, so no
 bytecode is read or written: research-project-manager's scripts/project_git.py (which Git, its
@@ -43,8 +45,9 @@ that deadline, while Git hangs, does: README.md). The system's temporary folder 
 
 The workspace is a Git repository with no commit: `git init` on branch main, with an empty template.
 Git is found before anything is written and finding it starts no Git, so `no-git` writes nothing;
-`git --version` and the init run only with the build folder as their working folder. No `git add`, no
-commit, no `git config`, no name or email.
+`git --version` and the init run only with the build folder as their working folder (with --example, the
+two reads of the source run in the source root, and the example's commands in folders inside the build
+folder). No `git add`, no Git-made commit, no `git config`, no name or email.
 
 With --example, the workspace also holds the manifest's example project, a Git repository of one commit whose id
 the manifest pins (README.md, "The example"). Its commit is made from the source repository's committed tree,
