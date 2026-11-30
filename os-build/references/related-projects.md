@@ -134,6 +134,18 @@ models improve.
 - [AutoSci](https://github.com/PKU-DAIR/AutoSci): Karpathy's LLM-Wiki vision,
   fully realized — wiki-centric full-lifecycle AI research platform powered by
   Claude Code.
+- [AI-Scientist-v3](https://github.com/SakanaAI/AI-Scientist-v3): The Agentic
+  Scientist: Orchestrating Coding Agents for Automated Scientific
+  (Co-)Discovery.
+- [Agent-Native-Research-Artifact](https://github.com/ARA-Labs/Agent-Native-Research-Artifact):
+  Research Artifact Protocol for Rigorous and Trustworthy AI Scientists.
+- [Kosmos](https://github.com/jimmc414/Kosmos): Kosmos: An AI Scientist for
+  Autonomous Discovery - An implementation and adaptation to be driven by Claude
+  Code or API - Based on the Kosmos AI Paper - https://arxiv.org/abs/2511.02824.
+- [dsh-Mimir-Academic-research](https://github.com/1692775560/dsh-Mimir-Academic-research):
+  Mimir — 一站式科研工作台插件：LaTeX 论文边写边编译、arXiv 文献管理、实验追踪、指标图表、GPU 服务器 SSH
+  任务编排，管理科研全周期。An open-source research workbench plugin for the whole research
+  cycle.
 
 ## Agent runtimes and operating systems
 
@@ -157,6 +169,8 @@ models improve.
 - [Octopus-SI-OS](https://github.com/miuuyy/Octopus-SI-OS): A self-evolving
   agentic OS. A new architecture for agent execution, built on operating-system
   principles, with the harness as a path toward superintelligence.
+- [Image-Research-OSINT](https://github.com/The-Osint-Toolbox/Image-Research-OSINT):
+  Learn how to research images and the tools, techniques & tradecraft required.
 
 ## Layers above coding agents
 
@@ -263,6 +277,17 @@ README list.
 - [metabot](https://github.com/xvirobotics/metabot): 构建受监督的、自我进化的 Agent 组织的基础设施.
 - [a-evolve](https://github.com/A-EVO-Lab/a-evolve): The official repository of
   "Position: Agentic Evolution is the Path to Evolving LLMs".
+- [RSIAgent](https://github.com/AetherLabsAI/RSIAgent): A training-free
+  multi-agent framework for recursive self-improvement in new environments
+  through broad-then-deep autonomous exploration and reusable memory.
+- [Recursive-Self-Improving-Loopers](https://github.com/eelbaz/Recursive-Self-Improving-Loopers):
+  Recursive Self Improving Loopers: Autonomous Multi-Generation Recursive
+  Self-Improvement (SelfWrite) & Banach Fixed-Point Alignment for Looped MoE
+  Transformers.
+- [gear](https://github.com/rsi-gear/gear): Toolkits for Recursive
+  Self-improvement (RSI). A modular framework for recursive harness evolution.
+- [hermit](https://github.com/Infini-AI-Lab/hermit): A framework for continual
+  learning and recursive self-improvement through harness adapter evolution.
 
 ## Skills and lists
 
@@ -339,6 +364,10 @@ README list.
   Operators grow from replay-verified executions.
 - [research-skills](https://github.com/luwill/research-skills): Some commonly
   used research experiences and processes are encapsulated into Agent skills.
+- [ai-research-skills](https://github.com/WenyuChiou/ai-research-skills):
+  Universal SKILL.md catalog for research workflows: literature review, research
+  design, project memory, manuscript writing, and cross-agent delegation for
+  Claude Code, Codex, Gemini, Cursor, OpenClaw, and generic AI…
 
 ## Articles
 
