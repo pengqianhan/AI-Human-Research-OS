@@ -24,6 +24,18 @@ scheduling.
 
 Run from the repository root with any Python 3.9+. There are no dependencies.
 
+On macOS, `/usr/bin/python3` is a shim, the same file as `/usr/bin/git`, that
+runs whatever program its xcrun cache in the temporary folder names, and a
+project agent can write that folder. There, run the harness through uv, as
+`project-dispatch` does: `uv run --no-project --python 3.12 -- python
+os-harness/harness.py check`, and so on. uv is not shim-free either (observed
+with uv 0.12.13): when its search for a Python 3.12 reaches `/usr/bin` before a
+match, uv runs `/usr/bin/python3`. With uv's default settings that does not
+happen when 3.12 is one uv installed (`uv python install 3.12`) or a matching
+Python comes earlier on `PATH`; it does with a `python-preference` of `system`
+or `only-system` (in a `uv.toml`, the working folder's included, or
+`UV_PYTHON_PREFERENCE`) or `UV_NO_MANAGED_PYTHON`.
+
 ```bash
 python os-harness/harness.py check
 python os-harness/harness.py run --agent claude --cwd projects-folder/nanochat_cpu "Summarize the project status"
@@ -191,11 +203,13 @@ ported to `status`, and named beside each line in `git_state.py`:
 - Explicit `--git-dir` and `--work-tree`, never discovery.
 - No global or system config and no `GIT_*` variable from the environment;
   `--no-lazy-fetch` and `protocol.allow=never`, so no transport starts.
-- Beyond the Code view's, which the desktop client does not share yet: on
-  macOS the `/usr/bin/git` shim is never run (the `git-not-found` row above),
-  and no variable that picks the program behind the Git found reaches it or
-  the `xcode-select` probe (`DEVELOPER_DIR`, `SDKROOT`, `TOOLCHAINS`, `xcrun_*`,
-  `DYLD_*`, `LD_*`).
+- On macOS the `/usr/bin/git` shim is never run (the `git-not-found` row
+  above), and no variable that picks the program behind the Git found reaches
+  it or the `xcode-select` probe (`DEVELOPER_DIR`, `SDKROOT`, `TOOLCHAINS`,
+  `xcrun_*`, `DYLD_*`, `LD_*`). The desktop client's Code view and Settings
+  check hold this rule too (`os-ui/client/src/main/codeView.ts` `findGit`,
+  `codeGit.ts` `gitEnv`), knowing the shim by device and inode rather than by
+  its path and real path.
 - Nothing the repository holds runs a program: no hook (no index write, and
   `core.hooksPath` pointed nowhere), no `core.fsmonitor`, no `.gitattributes`
   from the working tree, index, or `HEAD` (`--attr-source` with the empty
@@ -203,7 +217,7 @@ ported to `status`, and named beside each line in `git_state.py`:
   Git started in a nested repository (`--ignore-submodules=all`).
 - Line-ending conversion off, long paths on for Git for Windows.
 
-**The twin.** [research-project-manager's project_git.py](../research-skills-hub/open-paper-skills/research-project-manager/scripts/project_git.py) reimplements these guards for a project's `git init` and one read of the workspace's index, since a skill cannot import the harness; a change to the guards here is made there too. Both find Git by the same rule, the macOS shim included, drop the same variables, and run Git with the same deadline rules.
+**The twin.** [research-project-manager's project_git.py](../research-skills-hub/open-paper-skills/research-project-manager/scripts/project_git.py) reimplements these guards for a project's `git init` and one read of the workspace's index, since a skill cannot import the harness; a change to the guards here is made there too. Both find Git by the same rule, the macOS shim included, drop the same variables, and run Git with the same deadline rules. The lookup alone (`find_git`, `developer_git`, and the dropped variables, not the read's other guards) is reimplemented in [the generator](../os-ui/generator/generate.py) and [paper-search's paper_search.py](../research-skills-hub/open-paper-skills/paper-search/scripts/paper_search.py), the scripts the desktop client starts that run Git; a change to the rule is made in each.
 
 **What a hostile `.git/config` can still do.** It cannot run a program or
 write through this read: every key that names one is overridden on the

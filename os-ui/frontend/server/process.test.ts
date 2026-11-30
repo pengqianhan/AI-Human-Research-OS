@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { failureText, findProgram, processRunner, uvPython } from "./process.ts";
+import { choosesTheProgram, failureText, findProgram, isMacShim, lookupProgram, processRunner, SHIM, shimFor, uvPython, withoutProgramChoosers } from "./process.ts";
 import { tempTree } from "./testkit.ts";
 
 const node = process.execPath;
@@ -179,6 +179,45 @@ describe("findProgram", () => {
     assert.equal(findProgram("git.cmd", env, "win32", files("D:\\x\\git.cmd")), null);
     assert.equal(findProgram("git.exe", env, "win32", files("D:\\x\\git.exe")), "D:\\x\\git.exe");
     assert.equal(findProgram("git", { Path: "C:relative;\\rootless" }, "win32", files("C:relative\\git.exe")), null);
+  });
+});
+
+describe("the macOS shim", () => {
+  const shim = (file: string) => file === "/usr/bin/git" || file === "/usr/bin/python3" || file === "/opt/link/git";
+
+  test("findProgram never answers the shim; lookupProgram says it stood there, without its path", () => {
+    const exists = (file: string) => ["/usr/bin/git", "/opt/homebrew/bin/git", "/opt/link/git", "/usr/bin/python3"].includes(file);
+    const real = (file: string) => file;
+    assert.equal(findProgram("git", { PATH: "/usr/bin:/opt/homebrew/bin" }, "darwin", exists, undefined, real, shim), null);
+    assert.deepEqual(lookupProgram("git", { PATH: "/usr/bin:/opt/homebrew/bin" }, "darwin", exists, undefined, real, shim), { file: null, shim: true });
+    assert.deepEqual(lookupProgram("git", { PATH: "/opt/link:/opt/homebrew/bin" }, "darwin", exists, undefined, real, shim), { file: null, shim: true }, "a link to the shim");
+    assert.equal(findProgram("python3", { PATH: "/usr/bin" }, "darwin", exists, undefined, real, shim), null, "/usr/bin/python3 is the shim too");
+    assert.equal(findProgram("/usr/bin/git", {}, "darwin", exists, undefined, real, shim), null, "an absolute name that is the shim");
+    assert.deepEqual(lookupProgram("git", { PATH: "/opt/homebrew/bin:/usr/bin" }, "darwin", exists, undefined, real, shim), { file: "/opt/homebrew/bin/git", shim: false });
+    // Linux and Windows have no shim: the default test is false there, and the same PATH answers as before.
+    assert.equal(findProgram("git", { PATH: "/usr/bin:/opt/homebrew/bin" }, "linux", exists, undefined, real), "/usr/bin/git");
+    assert.equal(findProgram("/usr/bin/git", {}, "linux", exists, undefined, real), "/usr/bin/git");
+    assert.equal(shimFor("linux")("/usr/bin/git"), false);
+    assert.equal(shimFor("win32")("C:\\Git\\bin\\git.exe"), false);
+  });
+
+  test("on this Mac the shim is known by device and inode: /usr/bin/python3, and a link to it, are it", { skip: process.platform !== "darwin" || !existsSync(SHIM) ? "only macOS has the /usr/bin/git shim" : false }, () => {
+    assert.equal(isMacShim("/usr/bin/git"), true);
+    assert.equal(isMacShim("/usr/bin/python3"), true);
+    const dir = tempTree();
+    symlinkSync("/usr/bin/python3", join(dir, "python3"));
+    assert.equal(isMacShim(join(dir, "python3")), true, "a link to it");
+    assert.equal(isMacShim("/bin/ls"), false);
+    assert.equal(isMacShim(join(dir, "missing")), false);
+    assert.equal(shimFor("darwin"), isMacShim);
+    assert.equal(findProgram("python3", { PATH: `${dir}:/usr/bin` }), null, "the real test, by default on macOS");
+  });
+
+  test("the variables that choose the program are dropped, in any case", () => {
+    const env = withoutProgramChoosers({ PATH: "/bin", DEVELOPER_DIR: "/x", SDKROOT: "/x", TOOLCHAINS: "x", xcrun_db: "/x", XCRUN_VERBOSE: "1", Xcrun_Nocache: "1",
+      DYLD_INSERT_LIBRARIES: "/x", LD_PRELOAD: "/x", LDFLAGS: "-L/x", XCRUNX: "kept" });
+    assert.deepEqual(Object.keys(env).sort(), ["LDFLAGS", "PATH", "XCRUNX"]);
+    assert.equal(choosesTheProgram("developer_dir"), true);
   });
 });
 

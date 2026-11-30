@@ -8,7 +8,7 @@ import { before, describe, test } from "node:test";
 import { codeGitHandler, gitEnv, guardArgs, MIN_GIT, openable, parseGitVersion, refusal } from "./codeGit.ts";
 import type { Commit, Diff, Log, Summary } from "./codeGit.ts";
 import { processRunner } from "./process.ts";
-import { context, fakeRunner, ok, request, tempTree } from "./testkit.ts";
+import { context, fakeRunner, NO_GIT_ON_MACOS, ok, request, tempTree, TEST_GIT, testGit } from "./testkit.ts";
 import type { ApiHandler, ApiResponse, RunOptions, Runner } from "./types.ts";
 
 /*
@@ -55,7 +55,7 @@ const FIXTURE_ENV: NodeJS.ProcessEnv = {
 
 /** Runs git for a fixture; throws on failure. */
 function fx(cwd: string, args: string[], input?: string | Buffer): string {
-  const r = spawnSync("git", args, { cwd, env: FIXTURE_ENV, input: input === undefined ? undefined : Buffer.from(input) });
+  const r = spawnSync(TEST_GIT, args, { cwd, env: FIXTURE_ENV, input: input === undefined ? undefined : Buffer.from(input) });
   if (r.status !== 0) throw new Error(`fixture: git ${args.join(" ")}: ${r.error ?? r.stderr.toString()}`);
   return r.stdout.toString("utf8").trim();
 }
@@ -136,7 +136,7 @@ const LOGGED: string[] = [];
 const logged = (line: string) => LOGGED.push(line);
 
 /** The handler with a real runner whose environment is `env` (a clean one by default). */
-function handler(root: string, env: NodeJS.ProcessEnv = cleanEnv(), git = "git"): ApiHandler {
+function handler(root: string, env: NodeJS.ProcessEnv = cleanEnv(), git = TEST_GIT): ApiHandler {
   return codeGitHandler(context(root, { run: processRunner(env) }), git, logged);
 }
 
@@ -872,8 +872,18 @@ describe("git itself", () => {
   });
 
   test("the git these tests run is at least the minimum (they fail rather than skip below it)", () => {
-    const version = parseGitVersion(spawnSync("git", ["--version"], { encoding: "utf8" }).stdout);
+    const version = parseGitVersion(spawnSync(TEST_GIT, ["--version"], { encoding: "utf8" }).stdout);
     assert.ok(version !== null && (version[0] > 2 || (version[0] === 2 && version[1] >= MIN_GIT[1])), String(version));
+  });
+
+  test("with no Git by the rule, the tests' Git on macOS is a name no program has, never `git` by name", () => {
+    const empty = mkdtempSync(join(tmpdir(), "os-ui-no-git-"));
+    for (const env of [{ PATH: empty }, {}]) {
+      assert.equal(testGit(env, "darwin"), NO_GIT_ON_MACOS, JSON.stringify(env));
+      assert.equal(testGit(env, "linux"), "git", "elsewhere `git` by name, as before");
+    }
+    const run = spawnSync(NO_GIT_ON_MACOS, ["--version"], { env: {}, encoding: "utf8" });
+    assert.equal((run.error as NodeJS.ErrnoException | undefined)?.code, "ENOENT", "the name runs nothing, even with PATH unset");
   });
 
   test("openable", () => {
@@ -886,6 +896,11 @@ describe("git itself", () => {
     assert.deepEqual(env, { PATH: "/bin", HOME: "/h", GITX: "kept", PYTHONIOENCODING: "utf-8", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_GRAFT_FILE: "/dev/null", GIT_ALLOC_LIMIT: "256m" });
   });
 
+  test("nor the variables that choose the program behind the git path (DEVELOPER_DIR, SDKROOT, TOOLCHAINS, xcrun_*, DYLD_*, LD_*)", () => {
+    const env = gitEnv({ PATH: "/bin", DEVELOPER_DIR: "/x", SDKROOT: "/x", TOOLCHAINS: "x", xcrun_db: "/x", XCRUN_VERBOSE: "1", DYLD_INSERT_LIBRARIES: "/x", LD_LIBRARY_PATH: "/x", LDFLAGS: "-L/x" });
+    assert.deepEqual(Object.keys(env).filter((k) => !k.startsWith("GIT_")).sort(), ["LDFLAGS", "PATH"]);
+  });
+
   test("every call runs in the repository's top with the guards no output can show (--work-tree, --no-optional-locks, core.fsmonitor=false, --no-ext-diff)", async () => {
     const root = workspace();
     init(root);
@@ -893,13 +908,13 @@ describe("git itself", () => {
     const real = processRunner(cleanEnv());
     const seen: { command: readonly string[]; options: RunOptions }[] = [];
     const run: Runner = (command, options) => (seen.push({ command, options }), real(command, options));
-    const api = codeGitHandler(context(root, { run }));
+    const api = codeGitHandler(context(root, { run }), TEST_GIT);
     for (const [path, extra] of [["/", {}], ["/log", {}], ["/commit", { hash: m[1]! }], ["/diff", { hash: m[1]!, path: "a" }]] as const) {
       await body(get(api, path, { project: P, ...extra }));
     }
     const top = seen.find((s) => s.command.some((a) => a.startsWith("--work-tree=")))!.options.cwd;
     for (const { command, options } of seen) {
-      assert.equal(command[0], "git");
+      assert.equal(command[0], TEST_GIT);
       assert.equal(options.env, gitEnv);
       assert.equal(options.timeoutMs, 10_000);
       assert.ok(options.maxOutputBytes !== undefined);
@@ -1502,7 +1517,7 @@ describe("protocol.allow=never under --no-lazy-fetch", { skip: NO_SCRIPTS }, () 
     const blob = fx(root, ["rev-parse", `${lazy}:projects-folder/P/lazy.txt`]);
     const catFile = (drop: string[]) => {
       const args = guardArgs(gitDir, root).filter((a, i, all) => !drop.includes(a) && !(a === "-c" && drop.includes(all[i + 1]!)));
-      spawnSync("git", [...args, "cat-file", "-p", blob], { cwd: root, env: gitEnv(cleanEnv()), encoding: "utf8" });
+      spawnSync(TEST_GIT, [...args, "cat-file", "-p", blob], { cwd: root, env: gitEnv(cleanEnv()), encoding: "utf8" });
       return readdirSync(markers);
     };
     assert.deepEqual(catFile(["--no-lazy-fetch"]), [], "protocol.allow=never alone stops the ssh command");
@@ -1513,7 +1528,7 @@ describe("protocol.allow=never under --no-lazy-fetch", { skip: NO_SCRIPTS }, () 
 /** Writes a commit object of about `bytes` (a short header, then repeated text), streamed to git, never held in this process. */
 function bigCommit(root: string, parent: string, bytes: number): Promise<string> {
   return new Promise((done, fail) => {
-    const child = spawn("git", ["hash-object", "-t", "commit", "-w", "--stdin", "--literally"], { cwd: root, env: FIXTURE_ENV });
+    const child = spawn(TEST_GIT, ["hash-object", "-t", "commit", "-w", "--stdin", "--literally"], { cwd: root, env: FIXTURE_ENV });
     let out = "";
     child.stdout.on("data", (d: Buffer) => (out += d.toString()));
     child.on("error", fail);

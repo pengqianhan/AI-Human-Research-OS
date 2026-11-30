@@ -1,8 +1,45 @@
 /** Shared helpers for the server tests (node --test); not loaded by the app. */
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
+import { developerGit, isExecutableFile, isMacShim, lookupProgram, realPath, shimFor, withoutProgramChoosers } from "./process.ts";
 import type { ApiContext, ApiRequest, RunResult } from "./types.ts";
+
+/**
+ * What a test runs for `name` (a Python, by name or path): on macOS each match in an absolute PATH entry that is
+ * not the /usr/bin shim (isMacShim: /usr/bin/python3 is the same file as /usr/bin/git), in order, so no test runs
+ * the shim; elsewhere the name itself, as before.
+ */
+export function programsPastTheShim(name: string, env: NodeJS.ProcessEnv = process.env): string[] {
+  if (process.platform !== "darwin") return [name];
+  if (isAbsolute(name)) return isMacShim(name) ? [] : [name];
+  const dirs = (env.PATH ?? "").split(":").filter((dir) => dir.startsWith("/"));
+  return dirs.map((dir) => join(dir, name)).filter((file) => isExecutableFile(file) && !isMacShim(file));
+}
+
+/**
+ * A name no program has: on macOS, where the rule finds no Git, the tests run this, so each that needs Git fails
+ * (the minimum-version test first: "the git these tests run is at least the minimum") and none runs `git` by
+ * name, which with PATH unset is /usr/bin/git, the shim.
+ */
+export const NO_GIT_ON_MACOS = "git-not-found-the-macos-shim-is-never-run";
+
+/**
+ * The Git the tests run, by the desktop client's rule (findGit): the first in an absolute PATH entry, and on
+ * macOS, where that is the /usr/bin/git shim, the developer folder's Git that xcode-select names, so no test
+ * runs the shim. Where there is none: on macOS NO_GIT_ON_MACOS; elsewhere "git" by name, so a test that needs
+ * Git fails as it did.
+ */
+export function testGit(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string {
+  const found = lookupProgram("git", env, platform);
+  if (!found.shim) return found.file ?? (platform === "darwin" ? NO_GIT_ON_MACOS : "git");
+  const select = spawnSync("/usr/bin/xcode-select", ["-p"], { env: withoutProgramChoosers(env), encoding: "utf8" });
+  const answer = { code: select.status ?? -1, stdout: select.stdout ?? "" };
+  return developerGit(answer, { platform, exists: isExecutableFile, real: realPath, isShim: shimFor(platform) }) ?? NO_GIT_ON_MACOS;
+}
+
+export const TEST_GIT: string = testGit();
 
 export interface Call {
   command: string[];

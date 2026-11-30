@@ -6,9 +6,11 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 import paper_search as ps
@@ -503,9 +505,13 @@ class KeysCommandTests(unittest.TestCase):
         self.config.write_text("{}", encoding="utf-8")
         self.env = self.root / ".env"
         self.saved = dict(ps.KEYS)
-        # A temporary directory is not a repository: check-ignore exits 128.
+        # A temporary directory is not a repository: check-ignore exits 128. Git is found by the rule
+        # (GitRuleTests), here a stand-in path; check-ignore itself is answered by the mock.
+        found = mock.patch.object(ps, "find_git", return_value="/found/bin/git")
+        found.start()
+        self.addCleanup(found.stop)
         ignored = mock.patch.object(ps.subprocess, "run", return_value=mock.Mock(returncode=0))
-        ignored.start()
+        self.run_mock = ignored.start()
         self.addCleanup(ignored.stop)
         clean_env = mock.patch.dict(ps.os.environ, {}, clear=True)
         clean_env.start()
@@ -562,6 +568,114 @@ class KeysCommandTests(unittest.TestCase):
         row = next(r for r in json.loads(out)["keys"] if r["name"] == "HF_TOKEN")
         self.assertEqual((row["set"], row["from"]), (True, "environment"))
         self.assertNotIn("hf_fromenv1", out)
+
+    def test_check_ignore_runs_the_git_found_without_the_variables_that_choose_the_program(self) -> None:
+        with mock.patch.dict(ps.os.environ, {"DYLD_INSERT_LIBRARIES": "/x.dylib", "xcrun_db": "/x", "HOME": "/h"}):
+            self.assertEqual(self.keys("--set", "HF_TOKEN", stdin="hf_abcdefgh")[0], 0)
+        (command, *_), kwargs = self.run_mock.call_args
+        self.assertEqual(command, ["/found/bin/git", "check-ignore", "-q", ".env"])
+        self.assertEqual(kwargs["env"], {"HOME": "/h"})
+        ps.find_git.assert_called_once_with(outside=(str(self.root),))
+
+    def test_no_git_by_the_rule_stores_the_key_as_without_git(self) -> None:
+        # Before the rule a missing `git` raised OSError and the key was stored: no Git, no commit to leak through.
+        with mock.patch.object(ps, "find_git", return_value=None):
+            self.assertEqual(self.keys("--set", "HF_TOKEN", stdin="hf_abcdefgh")[0], 0)
+        self.run_mock.assert_not_called()
+        self.assertEqual(self.env.read_text(encoding="utf-8"), "HF_TOKEN=hf_abcdefgh\n")
+
+
+def same_file(a: str, b: str) -> bool:
+    """Whether two paths are one file by device and inode (the test's own check, apart from the code under test)."""
+    try:
+        x, y = ps.os.stat(a), ps.os.stat(b)
+    except OSError:
+        return False
+    return (x.st_dev, x.st_ino) == (y.st_dev, y.st_ino)
+
+
+class GitRuleTests(unittest.TestCase):
+    """find_git, the twins' rule (os-harness/tests/test_git_state.py WhichGitTest), with everything injected."""
+
+    def test_only_absolute_entries_outside_the_workspace(self) -> None:
+        exists = {"/work/W/bin/git", "/usr/local/bin/git", "rel/git"}.__contains__
+        env = {"PATH": "rel:/work/W/bin:/usr/local/bin"}
+        self.assertEqual(ps.find_git(env, ("/work/W",), "linux", exists, lambda p: p), "/usr/local/bin/git")
+        self.assertIsNone(ps.find_git({"PATH": "rel:/work/W/bin"}, ("/work/W",), "linux", exists, lambda p: p))
+        self.assertIsNone(ps.find_git({"PATH": "/usr/local/bin"}, ("/work/W",), "linux", exists, lambda p: "/work/W/bin/git"))
+        self.assertIsNone(ps.find_git({}, (), "linux", exists, lambda p: p), "no PATH, no git")
+
+    def test_windows_takes_only_git_exe_or_com(self) -> None:
+        exists = {r"C:\Git\cmd\git.cmd", r"C:\Git\bin\git.exe"}.__contains__
+        self.assertEqual(ps.find_git({"Path": r'C:\Git\cmd;"C:\Git\bin"'}, (), "win32", exists, lambda p: p), r"C:\Git\bin\git.exe")
+
+    def test_the_macos_stub_is_not_git(self) -> None:
+        exists = {"/usr/bin/git"}.__contains__
+        calls: list[list[str]] = []
+
+        def probe(command: list[str], timeout: float) -> None:
+            calls.append(command)
+            return None  # xcode-select -p without the Command Line Tools fails
+
+        self.assertIsNone(ps.find_git({"PATH": "/usr/bin"}, (), "darwin", exists, lambda p: p, probe))
+        self.assertEqual(calls, [["/usr/bin/xcode-select", "-p"]])
+        self.assertEqual(ps.find_git({"PATH": "/usr/bin"}, (), "linux", exists, lambda p: p, probe), "/usr/bin/git")
+        self.assertEqual(len(calls), 1)
+
+    def test_the_shim_is_never_run_the_developer_folders_git_is(self) -> None:
+        exists = {"/usr/bin/git", "/opt/link/git", "/Dev/usr/bin/git", "/work/W/Dev/usr/bin/git", "Dev/usr/bin/git",
+                  "/Dev\r/usr/bin/git", "/Dev\0/usr/bin/git"}.__contains__
+        links = {"/opt/link/git": "/usr/bin/git"}
+
+        def real(path: str) -> str | None:
+            return links.get(path, path) if path != "/Missing/usr/bin/git" else None
+
+        def pick(answer: str | None, path: str = "/usr/bin") -> str | None:
+            return ps.find_git({"PATH": path}, ("/work/W",), "darwin", exists, real, lambda c, t: answer)
+
+        self.assertEqual(pick("/Dev\n"), "/Dev/usr/bin/git")
+        self.assertEqual(pick("/Dev/\n"), "/Dev/usr/bin/git")
+        self.assertEqual(pick("/Dev\n", path="/opt/link"), "/Dev/usr/bin/git", "a link to the shim is the shim")
+        refused = {"xcode-select failed": None, "an empty answer": "", "a relative path": "Dev\n",
+                   "two lines": "/Dev\n/Other\n", "a carriage return": "/Dev\r\n", "a NUL": "/Dev\0\n",
+                   "a folder with no Git": "/NoGit\n", "a Git that does not resolve": "/Missing\n",
+                   "a Git inside the workspace": "/work/W/Dev\n", "the shim again": "/\n"}
+        for name, answer in refused.items():
+            with self.subTest(name):
+                self.assertIsNone(pick(answer))
+        links["/Dev/usr/bin/git"] = "/Dev/libexec/git-real"
+        exists_real = {"/usr/bin/git", "/Dev/libexec/git-real"}.__contains__
+        self.assertEqual(ps.find_git({"PATH": "/usr/bin"}, (), "darwin", exists_real, real, lambda c, t: "/Dev\n"),
+                         "/Dev/libexec/git-real")
+
+    def test_the_probe_runs_without_the_variables_that_choose_the_program(self) -> None:
+        seen: dict[str, str] = {}
+
+        def record(command: list[str], **kwargs: Any) -> Any:
+            seen.update(kwargs.get("env") or {"<inherited>": "1"})
+            return ps.subprocess.CompletedProcess(command, 0, stdout=b"/Dev\n")
+
+        with mock.patch.dict(ps.os.environ, {"DEVELOPER_DIR": "/elsewhere", "xcrun_db": "/elsewhere/db"}), \
+                mock.patch.object(ps.subprocess, "run", record):
+            self.assertEqual(ps.xcode_select(["/usr/bin/xcode-select", "-p"], 1.0), "/Dev\n")
+        self.assertNotIn("<inherited>", seen)
+        self.assertNotIn("DEVELOPER_DIR", seen)
+        self.assertNotIn("xcrun_db", seen)
+
+    def test_variables_that_choose_the_program_are_dropped_and_nothing_else(self) -> None:
+        env = ps.git_child_env({"PATH": "/bin", "HOME": "/h", "GIT_DIR": "/g", "DEVELOPER_DIR": "/x", "SDKROOT": "/x",
+                                "TOOLCHAINS": "x", "DYLD_INSERT_LIBRARIES": "/x.dylib", "LD_PRELOAD": "/x.so",
+                                "LD_LIBRARY_PATH": "/x", "LDFLAGS": "-L/x", "xcrun_db": "/x", "XCRUN_VERBOSE": "1",
+                                "Xcrun_Nocache": "1", "XCRUNX": "kept: not the prefix xcrun_"})
+        self.assertEqual(sorted(env), ["GIT_DIR", "HOME", "LDFLAGS", "PATH", "XCRUNX"])
+
+    @unittest.skipIf(sys.platform != "darwin" or not ps.os.path.isfile(ps.SHIM), "only macOS has the /usr/bin/git shim")
+    def test_on_this_mac_the_git_found_with_usr_bin_first_is_not_the_shim(self) -> None:
+        # The rule itself, in process; nothing but xcode-select runs.
+        git = ps.find_git({"PATH": "/usr/bin:/bin"})
+        if git is None:
+            self.skipTest("no developer folder with a Git (the Command Line Tools stub)")
+        self.assertFalse(same_file(git, ps.SHIM), f"the lookup answers the shim: {git}")
 
 
 if __name__ == "__main__":

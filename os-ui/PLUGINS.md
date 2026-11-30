@@ -1610,11 +1610,19 @@ Status on 2026-11-25:
     `git.com` or `git.exe`. Never a program whose real path lies in the workspace
     either (`RunOptions.lookupOutside`): a PATH entry there, such as the
     `<workspace>/node_modules/.bin` that `npm run` puts first, is skipped, so is a
-    link elsewhere that points in, and an absolute `git` there is refused. Anything
+    link elsewhere that points in, and an absolute `git` there is refused. On macOS
+    never the `/usr/bin` shim, the same file as `/usr/bin/git` by device and inode,
+    which runs the program an xcrun cache names: where it is what the lookup would
+    find, the dev server finds nothing, and the desktop client runs the developer
+    folder's own Git in its place ([client/DESIGN.md](client/DESIGN.md) §5), as the
+    rule's twins do: the harness (`os-harness/git_state.py`), the generator
+    (`os-ui/generator/generate.py`), paper-search's `paper_search.py`, and
+    research-project-manager's `project_git.py`. Anything
     else is "git was not found". The probe accepts only output starting
     `git version `, so no other program passes the floor.
   - More guards than `--no-ext-diff` and `--no-textconv`: no `GIT_*` from the
-    caller, the global and system config not read (`trace2.*Target` there writes
+    caller, nor a variable that picks the program behind the git path
+    (`DEVELOPER_DIR`, `SDKROOT`, `TOOLCHAINS`, `xcrun_*`, `DYLD_*`, `LD_*`), the global and system config not read (`trace2.*Target` there writes
     files), no grafts (`GIT_GRAFT_FILE=/dev/null`), `--no-lazy-fetch` with
     `protocol.allow=never` beneath it (which stops the transport only: a fetch that
     starts still writes `remote.<name>.partialclonefilter` into `.git/config`, so

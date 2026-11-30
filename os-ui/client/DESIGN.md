@@ -312,8 +312,8 @@ and patch on screen as text (its `dom.test.ts` scans the site and
 `plugins/site-kit.ts` for HTML sinks; `PLUGIN_CSP` has no inline script, the
 second layer). The Git handler is mounted on `app://code-view` only, with no token; the
 client builds it on the git it finds (`src/main/codeView.ts`: the children's
-PATH, absolute entries outside the workspace, never the Command Line Tools
-stub) and logs what Git prints on a failure to `main.log`, which no endpoint
+PATH, absolute entries outside the workspace, never the macOS shim of §5)
+and logs what Git prints on a failure to `main.log`, which no endpoint
 serves. A selection in the page is posted to `app://superresearch-os` as
 `{type: "os.select", label, quote?}`; the workspace accepts it only from the
 active view's frame at that view's origin, shows "Ask the agent about this",
@@ -596,8 +596,46 @@ Known limits of the channel, not yet handled:
   spawned without a shell, which refuses `.bat` and `.cmd` shims.
   Without uv, the first system Python that runs and reports ≥ 3.11 (Windows:
   `py -3`, then `python`, skipping Microsoft Store aliases; macOS: never
-  `/usr/bin/python3` without the Command Line Tools, whose stub opens an
-  install dialog). The same check guards `/usr/bin/git` in the doctor.
+  `/usr/bin/python3`, the shim below, and nothing in its place, since the
+  developer folder's `python3` is 3.9). uv is not held to that rule (observed
+  with uv 0.12.13): when its search for the pinned interpreter reaches
+  `/usr/bin` before a match, uv runs `/usr/bin/python3`. With uv's default
+  settings that does not happen when the pin is one uv installed or a
+  matching Python comes earlier on PATH; it does with a `python-preference`
+  of `system` or `only-system` (in a `uv.toml`, the working folder's
+  included, or `UV_PYTHON_PREFERENCE`) or `UV_NO_MANAGED_PYTHON`. The pin is
+  the `.python-version` text as written, so one naming `/usr/bin/python3`
+  makes uv run it, as does `UV_PYTHON` naming it when there is no pin; and uv
+  runs a `.venv` Python in its working folder, or the one `VIRTUAL_ENV` or
+  `CONDA_PREFIX` names, to query it.
+- **The macOS shim.** On macOS 78 files in `/usr/bin` (`git`, `python3`,
+  `make`, `clang`, …) are one file, a shim that runs the program an xcrun
+  cache names: a file in the per-user temporary folder, which a project agent
+  can write, or the one `xcrun_db` names. The client never starts it itself.
+  A program is the shim when it is the same file as `/usr/bin/git` by device
+  and inode (`isMacShim`, `process.ts`), and neither lookup (`findProgram`,
+  `which`) returns it. Git, for the Code view and the Settings check alike
+  (`findGit`: absolute PATH entries, outside the workspace), is then the
+  developer folder's own: the real path of `<xcode-select -p>/usr/bin/git`,
+  taken only from one absolute line of `xcode-select`'s stdout, a regular
+  executable outside the workspace that is not the shim; there is none on a
+  Mac without the Command Line Tools, whose `/usr/bin/git` is a stub that opens
+  an install dialog. Git (the Code view's and the Settings check's
+  `git --version`, both with `gitEnv`) and the `xcode-select` probe get no
+  `DEVELOPER_DIR`, `SDKROOT`, `TOOLCHAINS`, `xcrun_*`, `DYLD_*`, or `LD_*`. The
+  Python children and the agent CLIs keep them, since a user's own `DYLD_*` or
+  `LD_LIBRARY_PATH` may be what their Python needs. The scripts the client
+  starts that run Git find it by the same rule, each reimplementing it: the
+  harness (`os-harness/git_state.py`), the generator
+  (`os-ui/generator/generate.py`), and paper-search's `paper_search.py`, with
+  research-project-manager's `project_git.py` the skill twin; they know the
+  shim by its path and real path rather than by device and inode. Not held
+  to the rule: what runs beneath the client otherwise, such as uv (above),
+  the agents, and the programs a project's scripts start; the login shell the
+  client starts once (`$SHELL -ilc`), which runs the user's own startup files,
+  whose programs are the user's configuration; and a copy of the shim under
+  the developer folder, which would be accepted, that folder being chosen by
+  root (`xcode-select`).
 - Children get `PYTHONIOENCODING=utf-8` and `windowsHide: true` (os-ui's fix
   for 0xC0000142 on Windows). os-harness finds the agent CLIs itself,
   including Windows `.cmd` shims and the `OS_HARNESS_CLAUDE` /

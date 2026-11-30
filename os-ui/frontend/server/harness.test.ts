@@ -11,15 +11,17 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chatApi } from "./chat.ts";
 import { processRunner } from "./process.ts";
-import { context, request } from "./testkit.ts";
+import { context, programsPastTheShim, request } from "./testkit.ts";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 
 function findPython(): string | null {
   for (const candidate of [process.env.PYTHON, "python3", "python"]) {
     if (!candidate) continue;
-    const probe = spawnSync(candidate, ["-c", "import sys; print(sys.version_info >= (3, 9))"], { encoding: "utf8" });
-    if (probe.status === 0 && probe.stdout.trim() === "True") return candidate;
+    for (const program of programsPastTheShim(candidate)) {
+      const probe = spawnSync(program, ["-c", "import sys; print(sys.version_info >= (3, 9))"], { encoding: "utf8" });
+      if (probe.status === 0 && probe.stdout.trim() === "True") return program;
+    }
   }
   return null;
 }

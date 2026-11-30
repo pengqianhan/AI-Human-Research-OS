@@ -3,7 +3,12 @@
 Read-only Python scanner (standard library only, uv-managed) that walks this
 repository and writes `os-ui/frontend/public/state.json` per the schema in
 [`../DESIGN.md`](../DESIGN.md) Section 2. It never modifies repository content
-and never runs `git commit`.
+and never runs `git commit`. Its two Git reads (`rev-parse HEAD`, the last 15
+commits) find Git by the harness's rule ([`git_state.py`](../../os-harness/git_state.py)
+`find_git`, reimplemented in `generate.py`): absolute `PATH` entries outside the
+workspace, and on macOS never the `/usr/bin/git` shim, the developer folder's
+Git in its place. Without one, `repo_head` is null and the activity has no Git
+entries, with the warning a missing `git` gave.
 
 ## Commands
 

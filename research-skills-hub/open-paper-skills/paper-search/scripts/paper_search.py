@@ -16,6 +16,13 @@ them through the `sources` command, and a source switched off refuses to run.
 
 Standard library plus the optional `truststore`, which `uv run paper_search.py`
 installs from the header above.
+
+The one Git this script runs (`git check-ignore`, before a key is stored) is
+found by the twins' rule (find_git below), reimplemented here because a skill
+imports neither: os-harness/git_state.py (find_git, developer_git),
+research-project-manager's scripts/project_git.py, and os-ui/generator/
+generate.py; the desktop client's is os-ui/client/src/main/codeView.ts findGit
+with os-ui/frontend/server/process.ts. A change to the rule is made in each.
 """
 
 from __future__ import annotations
@@ -36,7 +43,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping, Optional, Sequence
 
 try:
     # Verify TLS with the OS, as browsers and curl do. Windows holds some roots
@@ -212,11 +219,143 @@ def load_credentials(env_file: Path | None) -> dict[str, str]:
     return {name: value for name, value in found.items() if value}
 
 
+# --- Which Git (the twins' rule; see the module docstring) -------------------
+
+SHIM = "/usr/bin/git"  # macOS: a shim that runs the program its xcrun cache names; never executed here
+GIT_TIMEOUT = 10  # seconds, for the xcode-select probe and for git check-ignore
+SMALL_CAP = 4 * 1024  # bytes: `xcode-select -p` prints one folder
+
+
+def chooses_the_program(key: str) -> bool:
+    """A variable that decides which program runs as `git` behind a path find_git accepted, or one xcrun
+    reads: DEVELOPER_DIR, SDKROOT, and TOOLCHAINS (which xcode-select and xcrun follow), xcrun_* in any case
+    (xcrun_db names the cache that maps a tool to a program), and DYLD_* and LD_*, which make the dynamic
+    loader load code into it (git_state.chooses_the_program, the twin). PATH itself is trusted."""
+    key = key.upper()
+    return key in ("DEVELOPER_DIR", "SDKROOT", "TOOLCHAINS") or key.startswith(("XCRUN_", "DYLD_", "LD_"))
+
+
+def git_child_env(inherited: Optional[Mapping[str, str]] = None) -> dict[str, str]:
+    """The environment of the xcode-select probe and of git check-ignore: this process's, without the
+    variables that choose the program (nothing else is dropped, so Git reads the user's ignore files as
+    it did)."""
+    source = os.environ if inherited is None else inherited
+    return {key: value for key, value in source.items() if not chooses_the_program(key)}
+
+
+def is_executable(path: str) -> bool:
+    """A regular file this process may run (on Windows, any regular file)."""
+    try:
+        return os.path.isfile(path) and (os.name == "nt" or os.access(path, os.X_OK))
+    except OSError:
+        return False
+
+
+def real_path(path: str) -> Optional[str]:
+    """`path` with its links followed, or None when it cannot be resolved."""
+    try:
+        return str(Path(path).resolve(strict=True))
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def xcode_select(command: list[str], timeout: float) -> Optional[str]:
+    """What `xcode-select -p` prints (the developer folder), or None when it fails or prints more than a
+    path could be; tests replace it. It reads a link owned by root, and runs without the variables that
+    choose the program, so DEVELOPER_DIR, which it would print instead, is dropped."""
+    try:
+        done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              timeout=timeout, env=git_child_env())
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if done.returncode != 0 or len(done.stdout) > SMALL_CAP:
+        return None
+    return done.stdout.decode("utf-8", "replace")
+
+
+def developer_git(answer: Optional[str], exists: Callable[[str], bool], real: Callable[[str], Optional[str]],
+                  within: Callable[[str], bool]) -> Optional[str]:
+    """The Git to run in place of the shim: `<developer folder>/usr/bin/git`, for the folder `xcode-select -p`
+    printed, as its real path. Accepted only when the answer is one line holding an absolute path, and the
+    Git under it is a regular executable file whose real path is outside the workspace and is not the shim
+    itself; None for anything else, as on a Mac without the Command Line Tools (git_state.developer_git)."""
+    if answer is None:
+        return None
+    lines = answer[:-1].split("\n") if answer.endswith("\n") else answer.split("\n")
+    if len(lines) != 1 or not lines[0].startswith("/") or "\0" in lines[0] or "\r" in lines[0]:
+        return None
+    candidate = lines[0].rstrip("/") + "/usr/bin/git"
+    resolved = real(candidate)
+    if resolved is None or resolved == SHIM or not exists(resolved) or within(candidate):
+        return None
+    return resolved
+
+
+def find_git(
+    env: Optional[Mapping[str, str]] = None,
+    outside: Sequence[str] = (),
+    platform: str = sys.platform,
+    exists: Callable[[str], bool] = is_executable,
+    real: Callable[[str], Optional[str]] = real_path,
+    probe: Callable[[list[str], float], Optional[str]] = xcode_select,
+    timeout: float = GIT_TIMEOUT,
+) -> Optional[str]:
+    """The git to run (git_state.find_git, the twin): the first in an absolute PATH entry, so neither the
+    working folder nor a relative entry can supply one; on Windows only git.com or git.exe; never one whose
+    real path lies in a folder of `outside` (the workspace). On macOS the shim /usr/bin/git (by path or real
+    path), which runs the program an xcrun cache in the temporary folder names, is never run: the Git run in
+    its place is the developer folder's (developer_git), and without one (the Command Line Tools stub, which
+    opens an install dialog when run) there is none. None when there is no such git."""
+    source = os.environ if env is None else env
+    windows = platform == "win32"
+    key = next((k for k in source if (k.upper() == "PATH" if windows else k == "PATH")), None)
+    entries = (source.get(key) or "").split(";" if windows else ":") if key else []
+    if windows:
+        entries = [e[1:-1] if len(e) > 1 and e.startswith('"') and e.endswith('"') else e for e in entries]
+        absolute = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\[^\\])")
+        entries = [e for e in entries if absolute.match(e)]  # absolute PATH entries only
+    else:
+        entries = [e for e in entries if e.startswith("/")]  # absolute PATH entries only
+
+    def fold(path: str) -> str:
+        return path.lower() if windows else path
+
+    sep = "\\" if windows else "/"
+    roots = [fold(real(root) or root) for root in outside]
+
+    def within(path: str) -> bool:
+        # A path that cannot be resolved counts as inside, so it is not used.
+        resolved = real(path)
+        if resolved is None:
+            return True
+        resolved = fold(resolved)
+        return any(resolved == r or resolved.startswith(r.rstrip("\\/") + sep) for r in roots)
+
+    names = ["git.com", "git.exe"] if windows else ["git"]
+    found = None
+    for entry in entries:
+        for name in names:
+            candidate = entry.rstrip("\\/") + sep + name
+            if exists(candidate) and not within(candidate):  # not inside the workspace
+                found = candidate
+                break
+        if found:
+            break
+    if found is None:
+        return None
+    if platform == "darwin" and (found == SHIM or real(found) == SHIM):  # it runs what a writable cache names
+        return developer_git(probe(["/usr/bin/xcode-select", "-p"], timeout), exists, real, within)
+    return found
+
+
 def ensure_ignored(env_file: Path) -> None:
     """Refuse to store a key where a commit could publish it."""
+    git = find_git(outside=(str(env_file.parent),))
+    if git is None:
+        return  # no Git (on macOS: none in the shim's place), so no commit to leak through, as before
     try:
-        result = subprocess.run(["git", "check-ignore", "-q", env_file.name], cwd=env_file.parent,
-                                capture_output=True, timeout=10)
+        result = subprocess.run([git, "check-ignore", "-q", env_file.name], cwd=env_file.parent,
+                                capture_output=True, timeout=GIT_TIMEOUT, env=git_child_env())
     except (OSError, subprocess.TimeoutExpired):
         return  # no Git, so no commit to leak through
     if result.returncode == 1:  # 0 = ignored; 128 = not a repository
