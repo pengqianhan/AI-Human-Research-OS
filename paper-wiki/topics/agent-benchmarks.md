@@ -6,7 +6,7 @@ tags:
 - agent-benchmarks
 - agent-evaluation
 - behavioral-evaluation
-timestamp: 2026-11-23T00:00:00Z
+timestamp: 2026-11-30T00:00:00Z
 ---
 
 # Scope
@@ -44,6 +44,8 @@ This topic tracks papers where the main object is *measurement* of LLM agents: n
 * [The Resolution Hypothesis](../papers/2611.23068.md) - separates evaluation noise (1.0 to 4.5 pp) from run-to-run variance (0 to 12.3 pp) on ALFWorld, SpreadsheetBench, OfficeQA, and Terminal-Bench v2.1, gives the number of runs a claimed margin needs, and finds shortcuts in the released evaluations of eight of twelve audited benchmarks.
 * [TwinLab-Bench](../papers/2611.26248.md) - scores self-designed experiments against hidden later lab records with frozen rubrics, core items re-checked twice, invalid-run audits, judge-model swaps, and three memorization controls (changed true state, closed-book probes, zero-budget runs that pass none of 33 tasks).
 * [AgentRoboCritic](../papers/2611.26613.md) - moves robot-agent evaluation from episode success to per-action outcome and failure mode judged against the agent's stated intent; a 400-action human-labeled set shows the intent is what makes critique work (GPT-6 Astra failure-mode accuracy 80.68% with it, 25.00% without), and an open critic distilled on 12,844 actions reaches 74.24%.
+* [Agent Learning from Single-Feedback Deployment Experience](../papers/2611.35765.md) - DEAL: 4,200 tasks in two related streams (AI research from 252 arXiv papers with code, workspace assistance from Workspace-Bench files), run in a harness on real files with artifact deliverables, a rubric-holding user simulator that returns one score and comment per task, and a format gate against malformed deliverables.
+* [GUI-JEV](../papers/2611.35786.md) - OSWorld-JEV: 129 desktop tasks in six categories, each with a native evaluator and an execution-verified solution that needs no typing, reported with per-step time; the authors' model trains on about 100,000 examples from the same task family.
 
 # Synthesis
 

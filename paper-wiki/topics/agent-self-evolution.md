@@ -6,7 +6,7 @@ tags:
 - agent-self-evolution
 - agent-skills
 - verification
-timestamp: 2026-11-19T00:00:00Z
+timestamp: 2026-11-30T00:00:00Z
 ---
 
 # Scope
@@ -55,6 +55,7 @@ This topic tracks papers about agents that adapt after deployment by building sk
 * [WikiTrace](../papers/2611.14320.md) - measures experience reuse as Gain (failed tasks now solved) and Regression (solved tasks now failed) against a no-memory rerun floor of 9.7%; existing memory methods regress at about that floor, and checking a lesson against its source run at use time is the only variant clearly below it.
 * [Do LLM Agents Still Need to Be Told How to Self-Improve?](../papers/2611.23219.md) - a teacher instance edits its own player's context from self-generated games alone; Claude Opus-5's text transfers to longer horizons, ARC-AGI-3, a 3D maze world, and GPT 6-Astra, roughly matching GEPA on 20 real games.
 * [The Resolution Hypothesis](../papers/2611.23068.md) - a reproducibility study of seven frozen-weight evolution methods on six models (1,030 evolution runs) arguing that the loop is limited by identifying improvements, not proposing them: published margins (median 3.4 pp) sit inside single-run noise, the largest gains come from grader shortcuts, and on Terminal-Bench selection from one or two rollouts picks the better skill at chance.
+* [Agent Learning from Single-Feedback Deployment Experience](../papers/2611.35765.md) - deployment-time self-evolution under one feedback per task: on the DEAL streams, weight updates from self-scored reruns (SRE) give online gains of +10.66 and +4.54, memory retrieval (CASCADE) +2.49 and +0.92, and skill evolution (EvoSkill) -1.07 and -6.50 on a 4B executor that reads its skill files in under 1% of cases.
 
 # Synthesis
 

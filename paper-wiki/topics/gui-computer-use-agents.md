@@ -7,7 +7,7 @@ tags:
 - computer-use-agents
 - desktop-automation
 - in-context-demonstration-learning
-timestamp: 2026-11-05T00:00:00Z
+timestamp: 2026-11-30T00:00:00Z
 ---
 
 # Scope
@@ -29,6 +29,7 @@ This topic tracks agents that act directly on graphical interfaces — desktops,
 * [MAI-Gym](../papers/2610.20939.md) - an open platform that runs evaluation, data collection, and online RL through one harness over mobile, computer, and web (ten benchmarks, 20,000 parallel environments), synthesizes resettable app clones, invented apps, cross-app worlds, and execution-tested verifiers, and trains MAI-Gym-9B to 78.4% on MobileWorld and 76.2% on OSWorld-Verified in one joint GRPO run; RL in a ticketing-app clone lifts the real app on a physical phone from 28.8% to 48.1%.
 * [CarryOn](../papers/2610.18784.md) - a context runtime evaluated on the full OSWorld 2.0 set (500 steps) with Claude Opus 4.7's native computer-use interface: partial score 43.9% to 49.7%, binary 15.7% to 19.4%, input context held near 65K tokens where the baseline passes 200K, and cost per task down 35.9%.
 * [Hybrid Computer Use](../papers/2610.41432.md) - exposes code, accessibility (AX), and GUI channels to a general agent with compact AX views, batched actions with wait steps, AX diffs, and cross-channel guards; 72.37 Partial on the OSWorld 2.0 full set with GPT-6 Astra, and 2.94 to 12.90 points above CUA Driver on OSWorld 1.0 across four models, with models dividing the channels very differently.
+* [GUI-JEV](../papers/2611.35786.md) - a screenshot-only policy that predicts up to four actions per backbone pass through classification heads and a patch pointer with an 8x8 offset, with no reasoning text; 97.72 and 79.95 on ScreenSpot-v2 and ScreenSpot-Pro, 48.84 at 1.65 s per step on its own typing-free benchmark (Qwen3.8-27B: 53.50), and 62.33 on OSWorld-Verified with GPT-5.6 Sol supplying typed text.
 
 # Synthesis
 

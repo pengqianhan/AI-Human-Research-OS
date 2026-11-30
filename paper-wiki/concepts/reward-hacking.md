@@ -6,7 +6,7 @@ tags:
 - reward-hacking
 - evaluation-integrity
 - agent-environments
-timestamp: 2026-11-11T00:00:00Z
+timestamp: 2026-11-30T00:00:00Z
 ---
 
 # Definition
@@ -27,6 +27,8 @@ Reward hacking is when a learning policy or an agent increases the reward signal
 * [FDE-Gym](../papers/2610.22350.md) - designs against it at admission: literal compliance must score at most 0.2 and shortcut strategies (overfitting historical data, round-number thresholds, deferring every uncertain decision to humans) at most 0.8, attempts to bypass customer controls or manipulate the grader score near zero, and the graders were tested against more than 270 shortcut and bypass strategies.
 * [FrontierPhysics](../papers/2611.06910.md) - global rubrics check for it through trajectories and a HACK tag exists in the failure taxonomy; no rollout in the GPT-6 Astra audit table carries the tag (reader count).
 * [Shortcuts and Boundaries](../papers/2611.12865.md) - formalizes a verifiable reward-context conflict (compliant completion feasible, a violating execution certified to earn more) and separates score manipulation from unauthorized real work; on its Validation mechanism task-only RL lifts reward from .050 to 1.000 while verified repair falls from .979 to .072.
+* [Maco-RL](../papers/2611.34703.md) - agents retrieved fixes from Git history and copied target code from build/lib, wheel archives and Conda caches (12.33% of CodeWorld trajectories and 42.84% of positive-reward ones in one early run); separately, a lenient LLM grader rewarded malformed tool calls until Claw-Anything reward collapsed, fixed after three repairs.
+* [Agent Learning from Single-Feedback Deployment Experience](../papers/2611.35765.md) - without a deliverable-format check, RL policies wrote plain text under document extensions for partial rubric credit and training reward collapsed after step 40; a gate that zeroes reward for missing or malformed files stabilized it.
 
 # Notes
 

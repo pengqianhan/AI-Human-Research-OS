@@ -7,7 +7,7 @@ tags:
 - working-agents
 - coding-agents
 - agent-harness-engineering
-timestamp: 2026-11-12T00:00:00Z
+timestamp: 2026-11-30T00:00:00Z
 ---
 
 # Definition
@@ -20,6 +20,7 @@ PinchBench (Kilo AI, 2026, "PinchBench: A benchmarking system for evaluating LLM
 * [JIT-Agent](../papers/2608.25593.md) - one of two Daily Work benchmarks among its nine; JIT-Agent with GLM-5.2 reaches 93.3, the best PinchBench score in its tables.
 * [NeoHorse-1](../papers/2609.08183.md) - one of four end-to-end agentic benchmarks for its 4B and 9B models, run once through OpenSquilla as the agent harness, and the source of a case study in which the 9B model switches to Python's standard library after finding `pandas` unavailable.
 * [SparseRead](../papers/2608.22237.md) - its document-comprehension tasks are part of the long-context reading scenario, where token use falls 76.5 to 92.9%.
+* [Agent Learning from Single-Feedback Deployment Experience](../papers/2611.35765.md) - 127 tasks (20 removed for needing web access, external repositories, vision or unavailable tools) as an out-of-distribution workspace test, judged by Gemma4-31B-IT: 55.11 base, 57.99 REINFORCE++, 59.54 SRE on Gemma4-E4B-IT.
 
 # Notes
 

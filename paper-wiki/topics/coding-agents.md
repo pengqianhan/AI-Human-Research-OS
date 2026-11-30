@@ -6,7 +6,7 @@ tags:
 - coding-agents
 - software-engineering
 - agent-benchmarks
-timestamp: 2026-11-18T00:00:00Z
+timestamp: 2026-11-30T00:00:00Z
 ---
 
 # Scope
@@ -20,6 +20,7 @@ This topic tracks agents whose job is to change software: fixing, extending, or 
 * [SWE-CoWork](../papers/2611.20218.md) - 101 assignments in which the agent must recover requirements from 26 simulated colleagues and versioned records; leaders pass about 63% of F2P tests but finish under 8% of assignments, and full specifications raise F2P without raising complete delivery.
 * [Accelerate Bench](../papers/2611.20882.md) - 32 workload-defined CPU optimization tasks from scientific applications; nearly all programs are correct, speedup size separates 16 agents (Score@1 25.5% to 67.4%), and gains depend on build, runtime, and other code changes.
 * [RepoFactory](../papers/2611.21152.md) - 10,159 full-repository generation environments built from real Python projects and evolved with static proxies for coupling and scope; fine-tuning Qwen3.5-35B-A3B on teacher trajectories raises NL2Repo-Bench from 23.8 to 46.4.
+* [Maco-RL](../papers/2611.34703.md) - trains one 27B policy with RL on issue-resolution and multi-file feature-development tasks alongside terminal and office tasks (SWE-bench Verified 70.2 to 79.0 for Qwen3.8-27B), and documents agents fetching fixes with `git show` or copying target code from build directories and package caches until those leaks were removed.
 
 # Synthesis
 
