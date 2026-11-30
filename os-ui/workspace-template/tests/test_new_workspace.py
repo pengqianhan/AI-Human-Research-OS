@@ -19,7 +19,9 @@ from unittest import mock
 
 import support as s
 
-STEPS = ["read-manifest", "check-target", "copy-files", "write-stubs", "make-links", "render-viz", "move-into-place"]
+STEPS = ["read-manifest", "check-target", "find-git", "git-init", "copy-files", "write-stubs", "make-links", "render-viz",
+         "move-into-place"]
+GIT_FILES = {".git/HEAD", ".git/config"}  # what a clean init writes as files (test_git checks them)
 
 
 class Base(unittest.TestCase):
@@ -78,7 +80,8 @@ class BuildTest(Base):
         self.assertEqual(sorted(done["linked"]), sorted(self.m["links"]["files"]))
         got = s.tree(target)
         generated = set(self.m["generated"]["files"])
-        self.assertEqual(sorted(set(got) - generated), sorted(self.expected_tree()))
+        self.assertEqual(sorted(set(got) - generated - GIT_FILES), sorted(self.expected_tree()))
+        self.assertEqual(GIT_FILES - set(got), set())
         want = self.expected_tree()
         for rel, item in want.items():
             with self.subTest(rel=rel):
@@ -143,7 +146,8 @@ class BuildTest(Base):
         real = subprocess.run
 
         def record(command, *args, **kwargs):
-            calls.append((list(command), kwargs.get("cwd"), os.stat(kwargs.get("cwd")).st_mode & 0o777))
+            if kwargs.get("cwd") is not None:  # the renderer; on macOS find_git may also run xcode-select -p
+                calls.append((list(command), kwargs.get("cwd"), os.stat(kwargs.get("cwd")).st_mode & 0o777))
             return real(command, *args, **kwargs)
 
         with mock.patch.object(module.subprocess, "run", side_effect=record):

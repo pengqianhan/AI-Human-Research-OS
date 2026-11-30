@@ -161,6 +161,57 @@ def dangling(rel: str, text: str, paths: set) -> List[str]:
     return out
 
 
+# --- A fake Git, for the failure cases ---------------------------------------------
+
+FAKE_GIT = '''#!{python}
+import os, sys, time
+mode = os.environ.get("FAKE_GIT_MODE", "clean")
+args = sys.argv[1:]
+if "--version" in args:
+    print("git version 2.30.0" if mode == "old" else "git version 2.99.0")
+    sys.exit(0)
+if "init" not in args:
+    sys.exit(2)
+if mode == "fail":
+    print("fatal: FAKE-GIT-FAILED", file=sys.stderr)
+    sys.exit(1)
+if mode == "hang":
+    time.sleep(60)
+git_dir = next(a.split("=", 1)[1] for a in args if a.startswith("--git-dir="))
+for sub in ("objects/info", "objects/pack", "refs/heads", "refs/tags"):
+    os.makedirs(os.path.join(git_dir, sub))
+with open(os.path.join(git_dir, "HEAD"), "w") as f:
+    f.write("ref: refs/heads/main\\n")
+with open(os.path.join(git_dir, "config"), "w") as f:
+    f.write("[core]\\n\\trepositoryformatversion = 0\\n\\tfilemode = true\\n\\tbare = false\\n\\tlogallrefupdates = true\\n")
+if mode == "hooks":
+    os.makedirs(os.path.join(git_dir, "hooks"))
+'''
+
+
+def fake_git(folder: Path) -> Path:
+    """A folder holding `git`, a stand-in that answers --version and writes a clean .git on init; the
+    FAKE_GIT_MODE variable (which Git's environment keeps) makes it old, failing, hanging, or unclean."""
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "git"
+    path.write_text(FAKE_GIT.format(python=sys.executable))
+    os.chmod(path, 0o755)
+    return folder
+
+
+def env_with(path_first: Optional[Path] = None, **extra: str) -> Dict[str, str]:
+    env = dict(os.environ)
+    if path_first is not None:
+        env["PATH"] = str(path_first) + os.pathsep + env.get("PATH", "")
+    env.update(extra)
+    return env
+
+
+def project_git():
+    """project_git.py from this source, as new_workspace.py loads it (no bytecode written)."""
+    return load_module(PROJECT_GIT, "project_git_for_template_checks")
+
+
 # --- Git, read-only, by the reviewed rule ---------------------------------------
 
 _LISTING: Optional[Dict[str, Tuple[str, str]]] = None

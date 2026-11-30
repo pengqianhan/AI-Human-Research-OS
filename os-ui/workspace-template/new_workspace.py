@@ -21,6 +21,15 @@ built in a new folder beside the target, named BUILD_PREFIX plus random hex,
 and renamed onto the target at the end; any failure removes that folder, so
 nothing is left at the target. The system's temporary folder is never used.
 
+The workspace is a Git repository with no commit: `git init` on branch main,
+with an empty template. Which Git, its environment, its runner, the init's
+command line, and the check of what a clean init writes are
+research-project-manager's reviewed rule (scripts/project_git.py), loaded from
+the source's copy the manifest names; this file writes no twin of it. The
+lookup runs before anything is written and starts no Git, so `no-git` writes
+nothing; `git --version` and the init run only with the build folder as their
+working folder. No `git add`, no commit, no `git config`, no name or email.
+
 Output is data, not sentences (the screen's words belong to the app): one
 event per line, JSON with --json. The events, the step names, and the fixed
 reason codes are listed in README.md beside this script. Exit 0 when done, 1
@@ -33,6 +42,7 @@ from __future__ import annotations
 
 import argparse
 import errno
+import importlib.util
 import json
 import os
 import re
@@ -42,6 +52,7 @@ import signal
 import stat
 import subprocess
 import sys
+import time
 import traceback
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -52,7 +63,12 @@ FORMAT = 1
 TEMPLATE_DIR = ("os-ui", "workspace-template")  # where this script sits below the source root
 BUILD_PREFIX = ".new-workspace-"  # the folder built beside the target, before it is renamed onto it
 RENDER_TIMEOUT = 120.0  # seconds for one renderer run
-STEPS = ("read-manifest", "check-target", "copy-files", "write-stubs", "make-links", "render-viz", "move-into-place")
+STEPS = ("read-manifest", "check-target", "find-git", "git-init", "copy-files", "write-stubs", "make-links", "render-viz",
+         "move-into-place")
+# research-project-manager's guarded Git, used as it is (the manifest must copy it).
+GIT_MODULE = "research-skills-hub/open-paper-skills/research-project-manager/scripts/project_git.py"
+# project_git's fixed reasons, as this command's reason codes.
+GIT_REASONS = {"git-not-found": "no-git", "git-too-old": "git-too-old", "timed-out": "git-timed-out", "failed": "git-failed"}
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW
 O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 O_BINARY = getattr(os, "O_BINARY", 0)
@@ -178,6 +194,8 @@ def read_plan(script: Path) -> Plan:
             raise Refused("bad-manifest", entry=rel, rule="no-renderer")
         if RENDERERS[rel] not in plan.copies:
             raise Refused("bad-manifest", entry=RENDERERS[rel], rule="renderer-not-copied")
+    if GIT_MODULE not in plan.copies:
+        raise Refused("bad-manifest", entry=GIT_MODULE, rule="git-module-not-copied")
 
     not_copied = set()
     for group in _section(data, "not_copied", "groups", list):
@@ -446,6 +464,72 @@ def render(plan: Plan, folder: Path) -> None:
             raise Refused("render-failed", path=rel, exit=done.returncode)
 
 
+# --- Git: research-project-manager's guarded rule, used as it is ---------------------------
+#
+# Each project_git name used here, the private runner (_run, _Small, _Stop) included, is pinned
+# by name and call shape in tests/test_git.py, so a change to project_git.py fails that test
+# before it can change what this file does. Each guard lives in project_git.py and is
+# reviewed there (its docstring, items 1-10 of os-build/step3-split-and-git.md section 5.6).
+
+
+def _log(line: str) -> None:
+    """Git's stderr and the clean check's findings: for the log only, never a result."""
+    sys.stderr.write(line.rstrip("\n") + "\n")
+
+
+def load_git(plan: Plan):
+    """project_git.py from the source's copy that the manifest names, checked as any copy is, writing no
+    bytecode beside it (the source may be someone's live checkout)."""
+    path = check_source(plan.root, GIT_MODULE)
+    spec = importlib.util.spec_from_file_location("project_git_for_new_workspace", path)
+    module = importlib.util.module_from_spec(spec)
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    except Exception as exc:
+        raise Refused("bad-source", rule="git-module", entry=GIT_MODULE, error=type(exc).__name__)
+    finally:
+        sys.dont_write_bytecode = previous
+    return module
+
+
+def find_git(pg) -> List[str]:
+    """The Git to run, by the rule alone: no Git process starts (on macOS, when PATH's first git is the
+    /usr/bin/git shim, only /usr/bin/xcode-select -p runs). None is `no-git`, before anything is written."""
+    found = pg.find_git(pg.git_env(), timeout=pg.DEADLINE)
+    if found is None:
+        raise Refused("no-git")
+    return [found]
+
+
+def git_refused(pg, reason: str) -> Refused:
+    if reason == "git-too-old":
+        return Refused("git-too-old", floor=f"{pg.MIN_GIT[0]}.{pg.MIN_GIT[1]}")
+    return Refused(GIT_REASONS.get(reason, "git-failed"))
+
+
+def git_init(pg, git: List[str], folder: Path) -> None:
+    """`git --version` (the floor), then the guarded init, each within project_git's deadline and with the
+    build folder as its working folder, then the check that .git holds only what a clean init writes."""
+    command, reason = pg.locate(folder, git=git, deadline=pg.DEADLINE, log=_log)
+    if command is None:
+        raise git_refused(pg, reason)
+    until = time.monotonic() + pg.DEADLINE
+    try:
+        pg._run(pg.init_command(command, folder), folder, pg.git_env(), until, pg._Small(), "init", _log)
+    except pg._Stop as stop:
+        raise git_refused(pg, stop.reason)
+    check_git(pg, folder)
+
+
+def check_git(pg, folder: Path) -> None:
+    problem = pg.clean_init_problem_at(folder / ".git")
+    if problem:
+        _log(f"git init: not what a clean init writes: {problem}")
+        raise Refused("git-not-clean")
+
+
 def move_into_place(folder: Path, target: Path, existed: bool) -> None:
     """One rename onto the target; on POSIX it fails when the target is no longer an empty folder."""
     mask = os.umask(0)
@@ -507,9 +591,14 @@ def build(raw_target: str, out: Output, script: Path) -> None:
     target, existed, notes = check_target(raw_target, plan.root)
     for note in notes:
         out.emit({"event": "note", **note})
+    out.step("find-git")
+    pg = load_git(plan)
+    git = find_git(pg)
     folder = BuildFolder(target.parent)
     done: dict = {}
     try:
+        out.step("git-init")
+        git_init(pg, git, folder.path)
         out.step("copy-files")
         copy_files(plan, folder.path, [(rel, rel) for rel in plan.copies])
         out.step("write-stubs")
@@ -520,6 +609,7 @@ def build(raw_target: str, out: Output, script: Path) -> None:
         render(plan, folder.path)
         done = {"event": "done", "target": str(target), "linked": linked, "copied": copied, "notes": notes}
         out.step("move-into-place")
+        check_git(pg, folder.path)  # again: what changed .git during the build is refused here
         move_into_place(folder.path, target, existed)
         out.end(done)
     except BaseException:
