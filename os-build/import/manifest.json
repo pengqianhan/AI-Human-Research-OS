@@ -28,6 +28,7 @@
     {"class": "M", "prefix": "os-ui/client/", "count": 39},
     {"class": "M", "prefix": "os-ui/frontend/", "count": 198},
     {"class": "M", "prefix": "os-ui/mockups/", "count": 5},
+    {"class": "M", "prefix": "os-ui/workspace-template/", "count": 24, "note": "what a new workspace gets, new_workspace.py that makes one, and check_workspace.py; its stubs are new files, not this workspace's"},
     {"class": "B", "path": ".env.example", "count": 1},
     {"class": "B", "path": ".python-version", "count": 1},
     {"class": "B", "path": "LICENSE", "count": 1},

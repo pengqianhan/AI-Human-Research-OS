@@ -10,14 +10,12 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
 import unittest
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
-from urllib.parse import unquote
 
 HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE.parent
@@ -104,36 +102,20 @@ def tree(root: Path) -> Dict[str, Tuple[str, object]]:
     return found
 
 
-# --- Relative links in Markdown (the import kit's dangling_links logic is the model) ---
+# --- Relative links in Markdown: check_workspace.py's, so the tests and the check agree ---
 
-LINK_MD = re.compile(r"\]\((<[^>]+>|[^)\s]+)")
-LINK_REF = re.compile(r"^\s{0,3}\[[^\]]+\]:\s*(\S+)", re.M)
-LINK_HTML = re.compile(r'(?:href|src|srcset)="([^"]+)"')
+_CHECK = None
+
+
+def _check():
+    global _CHECK
+    if _CHECK is None:
+        _CHECK = load_module(TEMPLATE / "check_workspace.py", "check_workspace_for_tests")
+    return _CHECK
 
 
 def relative_links(text: str) -> List[str]:
-    """Relative link targets outside fenced blocks and inline code, without anchors or queries."""
-    found: List[str] = []
-    fenced = False
-    for line in text.split("\n"):
-        if line.lstrip().startswith(("```", "~~~")):
-            fenced = not fenced
-            continue
-        if fenced:
-            continue
-        parts = line.split("`")
-        for k in range(0, len(parts), 2):
-            for pattern in (LINK_MD, LINK_REF, LINK_HTML):
-                found.extend(pattern.findall(parts[k]))
-    out = []
-    for raw in found:
-        bare = raw[1:-1] if raw.startswith("<") else raw
-        if re.match(r"^[a-z][a-z0-9+.-]*:", bare, re.I) or not re.match(r"^[\w.~%-]", bare) or re.search(r"['\"]", bare):
-            continue  # an address, an anchor, an absolute path, or text that only looks like a link
-        path = bare.split("#", 1)[0].split("?", 1)[0]
-        if path:
-            out.append(unquote(path))
-    return out
+    return _check().relative_links(text)
 
 
 def workspace_paths(m: dict) -> set:
@@ -150,15 +132,7 @@ def workspace_paths(m: dict) -> set:
 
 def dangling(rel: str, text: str, paths: set) -> List[str]:
     """The relative links of the Markdown file at workspace path `rel` that `paths` does not hold."""
-    base = os.path.dirname(rel)
-    out = []
-    for target in relative_links(text):
-        norm = os.path.normpath(os.path.join(base, target)).replace(os.sep, "/")
-        if norm == ".":
-            continue
-        if norm == ".." or norm.startswith("../") or norm.rstrip("/") not in paths:
-            out.append(norm)
-    return out
+    return _check().dangling(rel, text, lambda target: target in paths)
 
 
 # --- A fake Git, for the failure cases ---------------------------------------------

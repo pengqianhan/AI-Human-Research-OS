@@ -9,7 +9,8 @@ app.
 | [manifest.json](manifest.json) | Everything a new workspace gets: the copies (an explicit list of files), the files under the copied folders that are not copied and why, the stubs, the skill links, and the generated `paper-wiki/viz.html` |
 | [stubs/](stubs/) | The new files a workspace starts with: `AGENTS.md`, `.gitignore` (kept as `stubs/gitignore`), and empty memory, ideas, inbox, paper wiki, and projects index |
 | [new_workspace.py](new_workspace.py) | Builds a workspace from the manifest. Standard library only, Python 3.12 |
-| [tests/](tests/) | Unit tests for the manifest, the stubs, and the command |
+| [check_workspace.py](check_workspace.py) | Builds a workspace into a folder and checks that it works; CI runs it |
+| [tests/](tests/) | Unit tests for the manifest, the stubs, the command, its Git, and the check |
 
 ## Make a workspace
 
@@ -148,6 +149,47 @@ rehearsal stubs are a placeholder workspace with the example's row. A test
 holds them to the same headings, tables, defaults, and links while the kit is
 present. Each stub also differs from every file the source tracks outside
 this folder.
+
+## Check a workspace
+
+```bash
+uv run --no-project --python 3.12 -- python os-ui/workspace-template/check_workspace.py <folder>
+```
+
+- `<folder>` must be absent or empty. The check builds a workspace at
+  `<folder>/workspace` with this source's `new_workspace.py`, then checks it,
+  and writes only inside `<folder>`.
+- Every program it starts runs as the same Python, in the workspace, with a
+  throwaway `HOME` (and `USERPROFILE`) at `<folder>/home`. `CODEX_HOME`,
+  `CLAUDE_CONFIG_DIR` and `OS_HARNESS_SESSIONS` are unset, and nothing uses
+  the network.
+- Each check prints `OK`, `FAIL`, `SKIP` with its reason, or `REPORT`, which
+  never fails. The exit status is 0 when nothing failed.
+
+The checks:
+
+1. The build. The command exits 0, and its steps are the documented ones, in
+   order. Exactly one `done` is printed, and no `failed`.
+2. The client's three markers are there.
+3. Nothing of the source came along. This runs where the source is a Git
+   checkout. No non-empty file other than a copy may have the content of a
+   file the source tracks outside this folder. This folder's stubs are the
+   workspace's by design, so they are not compared with themselves.
+4. The stubs, `AGENTS.md` included, have no relative link the workspace
+   lacks. The copies' links that lead nowhere are reported, without failing.
+5. The workspace's own `os-harness/git_state.py` reads it as a repository on
+   `main` with no commit yet.
+6. On the workspace, which is now a Git repository, each of these exits 0:
+   - the generator;
+   - `research-project-manager validate`;
+   - the paper-wiki validation, as `verify.sh` runs it.
+7. The installer's read-only `status` shows the five skills installed in
+   `.claude/skills/` and in `.agents/skills/`.
+8. A read-only command of each script the app or an agent starts exits 0:
+   - the harness's `sessions`;
+   - the installer's `list`;
+   - the project manager's `status`;
+   - paper-search's `sources`.
 
 ## Tests
 
