@@ -113,6 +113,7 @@
     "about": "New files kept in this folder, each written at the path on its left. They have the shape the workspace's programs read, hold no one's research, and differ from every file the source tracks outside this folder (pinned by tests/test_manifest.py). The .gitignore stub is kept as stubs/gitignore so that it is not an ignore file of the source.",
     "files": {
       ".gitignore": "stubs/gitignore",
+      "AGENTS.md": "stubs/AGENTS.md",
       "ideas/index.md": "stubs/ideas/index.md",
       "ideas/log.md": "stubs/ideas/log.md",
       "inbox/index.md": "stubs/inbox/index.md",
