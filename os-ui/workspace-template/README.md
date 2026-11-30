@@ -50,11 +50,14 @@ uv run --no-project --python 3.12 -- python -I -B os-ui/workspace-template/new_w
     skills' copies;
   - `paper-wiki/viz.html`, rendered from the stub wiki in the command's own
     process (below).
-- **No program is started from the build folder, and no child Python.
-  Nothing is read from the build folder except its own state.** That state
-  is the stat of the folder itself, when it is made, renamed or removed, and
-  the clean-init check of its `.git`, which follows no link.
-  - Git is the only program the command starts. On macOS, when PATH's first
+- **The command's own code starts no program from the build folder and no
+  child Python, and reads nothing from the build folder except its own
+  state.** That state is the stat of the folder itself, when it is made,
+  renamed or removed, and the clean-init check of its `.git`, which follows
+  no link.
+  - Git is the only program the command starts, and `git init` is its one
+    run in the build folder. What Git itself reads there, and can be made
+    to start, is in Limits. On macOS, when PATH's first
     `git` is the `/usr/bin/git` shim, `project_git.py` also runs
     `/usr/bin/xcode-select -p` to find the developer folder's Git.
   - Two files of the source run in the command's own process:
@@ -328,8 +331,21 @@ A build needs Git, so without one the build tests fail with `no-git`.
 
 - **A target whose parent another workspace's sandboxed agent can write.**
   For example, a temporary folder, or a folder inside another workspace's
-  project. The command no longer runs that agent's code, and it reads nothing
-  from the build folder. But the agent can still:
+  project. The command's own code runs nothing of that agent's and reads
+  nothing from the build folder but its own state. But the agent can still:
+  - **make `git init` run its program.** It plants a `.git` that holds only
+    a `config` in the build folder before the init. From Git 2.54, a hook
+    that config names for `reference-transaction` then runs as the user,
+    outside the agent's sandbox; the build is refused afterwards
+    (`git-not-clean`) and nothing lands, but the program has run.
+    - `core.hooksPath=/dev/null`, the hook guard `project_git.py` passes,
+      does not stop a hook named in the config.
+      `-c hook.reference-transaction.enabled=false` stops it from Git 2.55;
+      nothing found stops it on Git 2.54, the Git a Mac's developer tools
+      give today. Before 2.54 Git has no such hooks.
+    - Found by a second agent's review: a process that watched the target's
+      parent and planted when the build folder appeared won 5 of 5 tries.
+    - Not fixed here: the guard is `project_git.py`'s, for every caller.
   - redirect the command's writes through a folder link, since only a file's
     own name is guarded;
   - keep a changed copy in the finished workspace (`check_workspace.py`'s

@@ -9,9 +9,10 @@ beside it names, and nothing else: copies of the source's files (an explicit lis
 folder walk), the stubs kept in stubs/, relative links to the five shipped skills, and paper-wiki/viz.html.
 What lies in the folder after the rename is not guarded (README.md, Limits).
 
-No program is started from the build folder, and no child Python; nothing is read from the build folder
+This code starts no program from the build folder and no child Python, and reads nothing from the build folder
 but its own state (the folder's stat as it is made, renamed, or removed, and the clean-init check of its
-.git, which follows no link). Git is the only program the command starts, and on macOS, when PATH's first git is the /usr/bin/git shim,
+.git, which follows no link). Git is the only program the command starts (what a planted .git can make
+`git init` itself start is in README.md, Limits), and on macOS, when PATH's first git is the /usr/bin/git shim,
 /usr/bin/xcode-select -p, which project_git.py runs to find the developer folder's Git. Two files of the
 source are read once each, compiled, and executed in this process, never through an import loader, so no
 bytecode is read or written: research-project-manager's scripts/project_git.py (which Git, its
