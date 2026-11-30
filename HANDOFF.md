@@ -396,7 +396,7 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       rules for which Git, the environment, and the runner (pull request
       #71, reviewed the same way). On the Human Owner's word of 2026-11-30
       (「要，一并改」) the desktop client's own lookups hold the rule too
-      (branch `step3-client-no-shim`): the Code view's Git and the Settings
+      (pull request #72): the Code view's Git and the Settings
       check's Git ([`codeView.ts`](os-ui/client/src/main/codeView.ts)
       `findGit`) run the developer folder's Git in the shim's place, and
       [`python.ts`](os-ui/client/src/main/python.ts) passes
@@ -415,7 +415,7 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       A switch keeping uv to the Pythons it installed was built on the Human
       Owner's 「加开关」 and withdrawn on their 「撤掉开关」 the same day
       (2026-11-30; pull request #73, closed unmerged, holds the code, the
-      tests, and two reviews' matrices): it could not touch the install's
+      tests, and the two reviews' counts and conclusions): it could not touch the install's
       own shim run, added an install on Macs that had needed none, and made
       runs fail where uv could not download. The facts are in
       [`os-ui/client/DESIGN.md`](os-ui/client/DESIGN.md) §5. What would

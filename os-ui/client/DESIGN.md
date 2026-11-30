@@ -607,8 +607,9 @@ Known limits of the channel, not yet handled:
   the `.python-version` text as written, so one naming `/usr/bin/python3`
   makes uv run it, as does `UV_PYTHON` naming it when there is no pin; and uv
   runs a `.venv` Python in its working folder or a folder above it, or the
-  one `VIRTUAL_ENV` or `CONDA_PREFIX` names, to query it. When uv installs a
-  Python it starts the shim itself: it runs `install_name_tool` by bare name
+  one `VIRTUAL_ENV` or `CONDA_PREFIX` names, to query it, and it runs what
+  the folder `UV_PYTHON_INSTALL_DIR` names holds as its own installs. When uv
+  installs a Python it starts the shim itself: it runs `install_name_tool` by bare name
   (`crates/uv-python/src/macos_dylib.rs:9` at tag 0.12.13), once per install
   (a first launch without a uv-installed match, a changed pin, a removed uv
   Python), and in any `uv python install`. Observed in one real download run
