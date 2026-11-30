@@ -1,39 +1,42 @@
 #!/usr/bin/env python3
 """Make a new workspace from this template: the command-line twin of the app's New workspace.
 
-    uv run --no-project --python 3.12 -- python os-ui/workspace-template/new_workspace.py <target> [--json]
+    uv run --no-project --python 3.12 -- python -I os-ui/workspace-template/new_workspace.py <target> [--json]
 
-It writes exactly what manifest.json beside it names: copies of the source's
-files (an explicit list of files, never a folder walk), the stubs kept in
-stubs/, relative links to the five shipped skills, and paper-wiki/viz.html,
-rendered by the workspace's own copy of the paper-wiki-manager renderer.
+Start it isolated (`python -I`): the start is the caller's, and the app must pass -I too. What it writes is
+what manifest.json beside it names, and nothing else: copies of the source's files (an explicit list of
+files, never a folder walk), the stubs kept in stubs/, relative links to the five shipped skills, and
+paper-wiki/viz.html. What lies in the folder after the rename is not guarded (README.md, Limits).
 
-The source root. This script reads only the folder whose
-os-ui/workspace-template/ holds it, found from its own place, never from an
-argument: in a checkout that is the repository root, and in the installer's
-folder (PR 7) the same rule holds when that folder keeps every path the
-manifest names at the same relative path, this script and its manifest
-included. A script whose folder is not os-ui/workspace-template/ refuses to run.
+No program is started from the build folder, and no child Python at all. Two files of the source are read
+once each, compiled, and executed in this process, never through an import loader, so no bytecode is
+read or written: research-project-manager's scripts/project_git.py (which Git, its environment, its
+runner, the init's command line, the clean-init check) and paper-wiki-manager's scripts/generate_viz.py
+(viz.html is rendered by its functions, as its generate_visualization chains them). The workspace's copy
+of each is written from the same bytes. Every name used from them is pinned by tests/test_git.py and
+tests/test_render.py.
 
-The target may not exist yet; if it exists it must be an empty folder (hidden
-files count), and it may not be the source or lie inside it. Everything is
-built in a new folder beside the target, named BUILD_PREFIX plus random hex,
-and renamed onto the target at the end; any failure removes that folder, so
-nothing is left at the target. The system's temporary folder is never used.
+The source root. This script reads only the folder whose os-ui/workspace-template/ holds it, found from
+its own place, never from an argument: in a checkout that is the repository root, and in the installer's
+folder (PR 7) the same rule holds when that folder keeps every path the manifest names at the same
+relative path, this script and its manifest included. A script whose folder is not
+os-ui/workspace-template/ refuses to run.
 
-The workspace is a Git repository with no commit: `git init` on branch main,
-with an empty template. Which Git, its environment, its runner, the init's
-command line, and the check of what a clean init writes are
-research-project-manager's reviewed rule (scripts/project_git.py), loaded from
-the source's copy the manifest names; this file writes no twin of it. The
-lookup runs before anything is written and starts no Git, so `no-git` writes
-nothing; `git --version` and the init run only with the build folder as their
-working folder. No `git add`, no commit, no `git config`, no name or email.
+The target may not exist yet; if it exists it must be an empty folder (hidden files count), and it may
+not be the source or lie inside it. Everything is built in a new folder beside the target, named
+BUILD_PREFIX plus random hex, and renamed onto the target at the end; any failure, SIGINT, SIGTERM,
+SIGHUP, or SIGQUIT removes that folder, so nothing is left at the target. The system's temporary folder
+is never used.
 
-Output is data, not sentences (the screen's words belong to the app): one
-event per line, JSON with --json. The events, the step names, and the fixed
-reason codes are listed in README.md beside this script. Exit 0 when done, 1
-on a reason, 2 on a usage error (argparse's own).
+The workspace is a Git repository with no commit: `git init` on branch main, with an empty template.
+Git is found before anything is written and finding it starts no Git, so `no-git` writes nothing;
+`git --version` and the init run only with the build folder as their working folder. No `git add`, no
+commit, no `git config`, no name or email.
+
+Output is data, not sentences (the screen's words belong to the app): one event per line, JSON with
+--json (ASCII, every control character escaped), else the same fields as tokens with control characters
+escaped. The events, the step names, and the fixed reason codes are listed in README.md. Exit 0 when
+done, 1 on a reason, 2 on a usage error (argparse's own).
 
 Standard library only, Python 3.12.
 """
@@ -42,7 +45,6 @@ from __future__ import annotations
 
 import argparse
 import errno
-import importlib.util
 import json
 import os
 import re
@@ -50,10 +52,11 @@ import secrets
 import shutil
 import signal
 import stat
-import subprocess
 import sys
 import time
 import traceback
+import types
+import unicodedata
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -62,21 +65,28 @@ from typing import Dict, List, Optional, Tuple
 FORMAT = 1
 TEMPLATE_DIR = ("os-ui", "workspace-template")  # where this script sits below the source root
 BUILD_PREFIX = ".new-workspace-"  # the folder built beside the target, before it is renamed onto it
-RENDER_TIMEOUT = 120.0  # seconds for one renderer run
 STEPS = ("read-manifest", "check-target", "find-git", "git-init", "copy-files", "write-stubs", "make-links", "render-viz",
          "move-into-place")
 # research-project-manager's guarded Git, used as it is (the manifest must copy it).
 GIT_MODULE = "research-skills-hub/open-paper-skills/research-project-manager/scripts/project_git.py"
+GIT_NAMES = ("find_git", "git_env", "locate", "init_command", "clean_init_problem_at", "_run", "_Small", "_Stop",
+             "DEADLINE", "MIN_GIT")
 # project_git's fixed reasons, as this command's reason codes.
 GIT_REASONS = {"git-not-found": "no-git", "git-too-old": "git-too-old", "timed-out": "git-timed-out", "failed": "git-failed"}
-NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW
-O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
-O_BINARY = getattr(os, "O_BINARY", 0)
-
 # What each generated path is rendered by; the manifest may name only these.
 RENDERERS = {
     "paper-wiki/viz.html": "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/generate_viz.py",
 }
+RENDERER_NAMES = ("_walk_concepts", "_build_graph", "_load_localized_notes", "_render_html")
+BUNDLE_NAME = "Paper Wiki"  # generate_viz.py main()'s --bundle-name default
+# The signals that stop a build, its build folder removed; each as SIGTERM, where the platform has it.
+STOP_SIGNALS = tuple(getattr(signal, name) for name in ("SIGTERM", "SIGHUP", "SIGQUIT") if hasattr(signal, name))
+HELD_SIGNALS = (signal.SIGINT, *STOP_SIGNALS)
+# The errors by which the OS says links cannot be made here; only these take the copy fallback.
+NO_LINKS = {errno.EPERM, getattr(errno, "ENOTSUP", -1), getattr(errno, "EOPNOTSUPP", -1), getattr(errno, "ENOSYS", -1)}
+WINDOWS_NO_PRIVILEGE = 1314  # ERROR_PRIVILEGE_NOT_HELD: a link needs Developer Mode or the right
+O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+O_BINARY = getattr(os, "O_BINARY", 0)
 
 
 class Refused(Exception):
@@ -86,6 +96,10 @@ class Refused(Exception):
         super().__init__(reason)
         self.reason = reason
         self.detail = detail
+
+
+class Interrupted(BaseException):
+    """SIGTERM, SIGHUP, or SIGQUIT, turned into an exception so that the build folder is removed."""
 
 
 # --- The source root and the manifest ---------------------------------------------
@@ -109,6 +123,11 @@ def read_manifest(template: Path) -> dict:
     return data
 
 
+def fold(rel: str) -> str:
+    """A path as a case-folding, normalising file system compares it (NFKC, case-folded): stricter than any."""
+    return unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", rel).casefold())
+
+
 def path_problem(rel: object) -> Optional[str]:
     """Why `rel` is not a relative POSIX path of plain names, or None."""
     if not isinstance(rel, str) or not rel or "\0" in rel or "\\" in rel:
@@ -120,7 +139,7 @@ def path_problem(rel: object) -> Optional[str]:
         return "dotdot"
     if any(p in ("", ".") for p in parts):
         return "not-a-path"
-    if any(p.casefold() == ".git" for p in parts):
+    if any(fold(p) == ".git" for p in parts):
         return "git-path"  # nothing is ever read from or written into a .git
     return None
 
@@ -130,16 +149,20 @@ def _within(path: str, root: str) -> bool:
 
 
 def check_source(root: Path, rel: str) -> Path:
-    """The source file `rel` names: a relative path of plain names, not itself a link, and resolving (links
-    followed) to a regular file inside the source root. Refused otherwise; nothing is read here."""
+    """The source file `rel` names: a relative path of plain names, whose real path is its own spelling under
+    the source root (so neither it nor any folder on the way is a link), a regular file. Refused otherwise;
+    nothing is read here."""
     problem = path_problem(rel)
     if problem:
         raise Refused("bad-manifest", entry=rel, rule=problem)
     path = root.joinpath(*rel.split("/"))
     if os.path.islink(path):
         raise Refused("bad-manifest", entry=rel, rule="link")
-    if not _within(os.path.realpath(path), str(root)):
+    real = os.path.realpath(path)
+    if not _within(real, str(root)):
         raise Refused("bad-manifest", entry=rel, rule="outside")
+    if real != str(path):
+        raise Refused("bad-manifest", entry=rel, rule="link-in-path")  # a folder on the way is a link
     if not os.path.lexists(path):
         raise Refused("bad-manifest", entry=rel, rule="missing")
     if not path.is_file():
@@ -156,9 +179,7 @@ class Plan:
     stubs: Dict[str, str] = field(default_factory=dict)  # workspace path -> source path (root-relative)
     links: Dict[str, str] = field(default_factory=dict)  # workspace path -> link target
     generated: List[str] = field(default_factory=list)
-
-    def destinations(self) -> List[str]:
-        return sorted([*self.copies, *self.stubs, *self.links, *self.generated])
+    read: Dict[str, Tuple[bytes, bool]] = field(default_factory=dict)  # source files read once: executed and copied
 
 
 def _section(data: dict, name: str, key: str, kind: type):
@@ -218,24 +239,29 @@ def read_plan(script: Path) -> Plan:
     return plan
 
 
+def _folders(paths) -> set:
+    return {"/".join(rel.split("/")[:i]) for rel in paths for i in range(1, rel.count("/") + 1)}
+
+
 def _check_destinations(plan: Plan) -> None:
-    """Every workspace path: plain relative names, written once, and never inside another written path."""
-    seen: Dict[str, str] = {}
-    for kind, paths in (("copy", plan.copies), ("stub", plan.stubs), ("link", plan.links), ("generated", plan.generated)):
+    """Every workspace path: plain relative names, written once, and never inside another written path, each
+    compared as a case-folding, normalising file system compares names."""
+    seen: Dict[str, str] = {}  # folded -> as written
+    for paths in (plan.copies, plan.stubs, plan.links, plan.generated):
         for rel in paths:
             problem = path_problem(rel)
             if problem:
                 raise Refused("bad-manifest", entry=rel, rule=problem)
-            if rel in seen:
+            if fold(rel) in seen:
                 raise Refused("bad-manifest", entry=rel, rule="duplicate")
-            seen[rel] = kind
-    folders = {"/".join(rel.split("/")[:i]) for rel in seen for i in range(1, rel.count("/") + 1)}
-    for rel in sorted(folders & set(seen)):
-        raise Refused("bad-manifest", entry=rel, rule="file-and-folder")  # a copy under a link included
-    copied_folders = {"/".join(rel.split("/")[:i]) for rel in plan.copies for i in range(1, rel.count("/") + 1)}
+            seen[fold(rel)] = rel
+    folded_folders = {fold(f) for f in _folders(seen.values())}
+    for key in sorted(set(seen) & folded_folders):
+        raise Refused("bad-manifest", entry=seen[key], rule="file-and-folder")  # a path under a link included
+    copied_folders = _folders(plan.copies)
     for rel, target in plan.links.items():
-        if link_target(rel, target) not in copied_folders:
-            raise Refused("bad-manifest", entry=rel, rule="link-target")  # a folder of copies, inside the workspace
+        if link_target(rel, target) not in copied_folders:  # a folder of copies, in exactly its spelling
+            raise Refused("bad-manifest", entry=rel, rule="link-target")
 
 
 def link_target(rel: str, target: object) -> Optional[str]:
@@ -254,11 +280,64 @@ def link_target(rel: str, target: object) -> Optional[str]:
     return "/".join(base[: len(base) - up] + parts[up:])
 
 
+def read_source(root: Path, rel: str) -> Tuple[bytes, bool]:
+    """A checked source file's bytes and whether it is executable, opened without following a link."""
+    path = root.joinpath(*rel.split("/"))
+    try:
+        fd = os.open(path, os.O_RDONLY | O_NOFOLLOW | O_BINARY)
+    except OSError as exc:
+        raise Refused("bad-source", rule="unreadable", entry=rel, os_reason=exc.strerror or str(exc))
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise Refused("bad-manifest", entry=rel, rule="not-a-file")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 1 << 20)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    except OSError as exc:
+        raise Refused("bad-source", rule="unreadable", entry=rel, os_reason=exc.strerror or str(exc))
+    finally:
+        os.close(fd)
+    return b"".join(chunks), bool(info.st_mode & stat.S_IXUSR)
+
+
+def exec_source(plan: Plan, rel: str, rule: str, names: Tuple[str, ...]) -> types.ModuleType:
+    """A source file of the manifest's copies, read once, compiled, and executed as a new module: never an
+    import loader, so no bytecode is read or written, and its copy is written from the same bytes.
+    `__file__` is its source path, so files it reads beside itself come from the source."""
+    path = check_source(plan.root, rel)
+    data, executable = read_source(plan.root, rel)
+    name = f"{Path(rel).stem}_for_new_workspace_{secrets.token_hex(4)}"
+    module = types.ModuleType(name)
+    module.__file__ = str(path)
+    try:
+        code = compile(data, str(path), "exec", dont_inherit=True)
+        sys.modules[name] = module  # a dataclass looks its module up while its class is made
+        try:
+            exec(code, module.__dict__)
+        finally:
+            sys.modules.pop(name, None)
+    except (Exception, SystemExit) as exc:  # a module that exits while it loads is refused too
+        raise Refused("bad-source", rule=rule, entry=rel, error=type(exc).__name__)
+    missing = [n for n in names if not hasattr(module, n)]
+    if missing:
+        raise Refused("bad-source", rule=rule, entry=rel, missing=missing[0])
+    plan.read[rel] = (data, executable)
+    return module
+
+
 # --- The target ------------------------------------------------------------------
 
 
 def cannot_write(exc: OSError) -> Refused:
     return Refused("cannot-write", os_reason=exc.strerror or str(exc), errno=errno.errorcode.get(exc.errno or 0, ""))
+
+
+def identity(info: os.stat_result) -> Tuple[int, int]:
+    return info.st_dev, info.st_ino
 
 
 def inside(target: Path, root: Path) -> bool:
@@ -328,12 +407,29 @@ def check_target(raw: str, root: Path) -> Tuple[Path, bool, List[dict]]:
 # --- Building beside the target ------------------------------------------------------
 
 
-def identity(info: os.stat_result) -> Tuple[int, int]:
-    return info.st_dev, info.st_ino
-
-
 def build_name() -> str:
     return BUILD_PREFIX + secrets.token_hex(8)
+
+
+@contextmanager
+def signals_held(defer: bool = False):
+    """SIGINT, SIGTERM, SIGHUP, and SIGQUIT held while the block runs (main thread only; elsewhere a no-op).
+    A signal held is dropped, or, with `defer`, raised as Interrupted once the block has ended."""
+    caught: List[int] = []
+    handler = (lambda signum, frame: caught.append(signum)) if defer else signal.SIG_IGN
+    saved = {}
+    try:
+        for sig in HELD_SIGNALS:
+            saved[sig] = signal.signal(sig, handler)
+    except ValueError:  # not the main thread
+        pass
+    try:
+        yield
+    finally:
+        for sig, previous in saved.items():
+            signal.signal(sig, previous)
+    if caught:
+        raise Interrupted()
 
 
 class BuildFolder:
@@ -343,7 +439,7 @@ class BuildFolder:
     def __init__(self, parent: Path):
         self.path = parent / build_name()
         try:
-            os.mkdir(self.path, 0o700)  # private while it is built
+            os.mkdir(self.path, 0o700)  # private to its owner while it is built
             self.ident = identity(os.lstat(self.path))
         except OSError as exc:
             raise cannot_write(exc)
@@ -356,57 +452,17 @@ class BuildFolder:
             return False
 
     def remove(self) -> None:
-        with signals_held():  # a second SIGINT or SIGTERM does not cut the removal short
-            try:
-                info = os.lstat(self.path)
-            except OSError:
-                return
-            if stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode) and identity(info) == self.ident:
-                shutil.rmtree(self.path, ignore_errors=True)
-
-
-@contextmanager
-def signals_held():
-    """SIGINT and SIGTERM ignored while the block runs (main thread only; elsewhere a no-op)."""
-    saved = {}
-    try:
-        for sig in (signal.SIGINT, signal.SIGTERM):
-            saved[sig] = signal.signal(sig, signal.SIG_IGN)
-    except ValueError:  # not the main thread
-        pass
-    try:
-        yield
-    finally:
-        for sig, handler in saved.items():
-            signal.signal(sig, handler)
-
-
-def read_source(root: Path, rel: str) -> Tuple[bytes, bool]:
-    """A checked source file's bytes and whether it is executable, opened without following a link."""
-    path = root.joinpath(*rel.split("/"))
-    try:
-        fd = os.open(path, os.O_RDONLY | O_NOFOLLOW | O_BINARY)
-    except OSError as exc:
-        raise Refused("bad-source", rule="unreadable", entry=rel, os_reason=exc.strerror or str(exc))
-    try:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode):
-            raise Refused("bad-manifest", entry=rel, rule="not-a-file")
-        chunks = []
-        while True:
-            chunk = os.read(fd, 1 << 20)
-            if not chunk:
-                break
-            chunks.append(chunk)
-    except OSError as exc:
-        raise Refused("bad-source", rule="unreadable", entry=rel, os_reason=exc.strerror or str(exc))
-    finally:
-        os.close(fd)
-    return b"".join(chunks), bool(info.st_mode & stat.S_IXUSR)
+        try:
+            info = os.lstat(self.path)
+        except OSError:
+            return
+        if stat.S_ISDIR(info.st_mode) and not stat.S_ISLNK(info.st_mode) and identity(info) == self.ident:
+            shutil.rmtree(self.path, ignore_errors=True)
 
 
 def write_new(folder: Path, rel: str, data: bytes, executable: bool) -> None:
-    """A new file at `rel` inside the build folder; the mode follows the umask, as any new file does."""
+    """A new file at `rel` inside the build folder, never one already there and never through a link at its
+    name; the mode follows the umask, as any new file does."""
     path = folder.joinpath(*rel.split("/"))
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | O_NOFOLLOW | O_BINARY, 0o755 if executable else 0o644)
@@ -416,7 +472,7 @@ def write_new(folder: Path, rel: str, data: bytes, executable: bool) -> None:
 
 def copy_files(plan: Plan, folder: Path, pairs: List[Tuple[str, str]]) -> None:
     for src, dest in pairs:
-        data, executable = read_source(plan.root, src)
+        data, executable = plan.read[src] if src in plan.read else read_source(plan.root, src)
         try:
             write_new(folder, dest, data, executable)
         except OSError as exc:
@@ -427,41 +483,49 @@ def make_link(target: str, path: Path) -> None:
     os.symlink(target, path, target_is_directory=True)
 
 
+def links_cannot_be_made(exc: OSError) -> bool:
+    """The OS saying that links cannot be made here (no privilege, or a file system without links)."""
+    return getattr(exc, "winerror", None) == WINDOWS_NO_PRIVILEGE or exc.errno in NO_LINKS
+
+
 def make_links(plan: Plan, folder: Path) -> Tuple[List[str], List[str]]:
-    """(linked, copied): each skill link, or, where a link cannot be made, the skill's copies at its path."""
+    """(linked, copied): each skill link, or, only where the OS says links cannot be made here, the skill's
+    copies at its path. Any other error, "exists" and "no such" among them, is cannot-write."""
     linked, copied = [], []
     for rel, target in sorted(plan.links.items()):
         path = folder.joinpath(*rel.split("/"))
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-        except OSError as exc:
-            raise cannot_write(exc)
-        try:
             make_link(target, path)
             linked.append(rel)
             continue
-        except OSError:
-            pass  # no right to make links here (Windows without Developer Mode, some file systems)
+        except OSError as exc:
+            if not links_cannot_be_made(exc):
+                raise cannot_write(exc)
         base = link_target(rel, target)
         copy_files(plan, folder, [(c, rel + c[len(base):]) for c in plan.copies if c.startswith(base + "/")])
         copied.append(rel)
     return linked, copied
 
 
-def render(plan: Plan, folder: Path) -> None:
-    """Each generated file, by the workspace's own copy of its renderer, run as this Python."""
+def render(plan: Plan, viz: types.ModuleType, folder: Path) -> None:
+    """paper-wiki/viz.html, in this process, by the source's generate_viz.py (read once): its functions as its
+    generate_visualization chains them, with the bundle name its main uses, and the text encoded as that
+    function's write_text writes it on this platform. Written with write_new: exclusive, no link followed."""
     for rel in plan.generated:
-        command = [sys.executable, "-I", "-B", RENDERERS[rel], os.path.dirname(rel), "--output", rel]
+        wiki = folder.joinpath(*os.path.dirname(rel).split("/"))
         try:
-            done = subprocess.run(command, cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, timeout=RENDER_TIMEOUT, creationflags=NO_WINDOW)
-        except subprocess.TimeoutExpired:
-            raise Refused("render-failed", path=rel, timed_out=True)
+            concepts = viz._walk_concepts(wiki)
+            graph = viz._build_graph(concepts)
+            graph["localizedNotes"] = viz._load_localized_notes(wiki, set(graph["bodies"]))
+            html = viz._render_html(BUNDLE_NAME, graph)
+        except Exception as exc:
+            traceback.print_exc(file=sys.stderr)  # for the log only
+            raise Refused("render-failed", path=rel, error=type(exc).__name__)
+        try:
+            write_new(folder, rel, html.replace("\n", os.linesep).encode("utf-8"), False)
         except OSError as exc:
-            raise Refused("render-failed", path=rel, os_reason=exc.strerror or str(exc))
-        if done.returncode != 0 or not folder.joinpath(*rel.split("/")).is_file():
-            sys.stderr.write((done.stdout + done.stderr).decode("utf-8", "replace")[-8000:])  # for the log only
-            raise Refused("render-failed", path=rel, exit=done.returncode)
+            raise cannot_write(exc)
 
 
 # --- Git: research-project-manager's guarded rule, used as it is ---------------------------
@@ -477,21 +541,12 @@ def _log(line: str) -> None:
     sys.stderr.write(line.rstrip("\n") + "\n")
 
 
-def load_git(plan: Plan):
-    """project_git.py from the source's copy that the manifest names, checked as any copy is, writing no
-    bytecode beside it (the source may be someone's live checkout)."""
-    path = check_source(plan.root, GIT_MODULE)
-    spec = importlib.util.spec_from_file_location("project_git_for_new_workspace", path)
-    module = importlib.util.module_from_spec(spec)
-    previous = sys.dont_write_bytecode
-    sys.dont_write_bytecode = True
-    try:
-        spec.loader.exec_module(module)
-    except Exception as exc:
-        raise Refused("bad-source", rule="git-module", entry=GIT_MODULE, error=type(exc).__name__)
-    finally:
-        sys.dont_write_bytecode = previous
-    return module
+def load_git(plan: Plan) -> types.ModuleType:
+    return exec_source(plan, GIT_MODULE, "git-module", GIT_NAMES)
+
+
+def load_renderer(plan: Plan) -> types.ModuleType:
+    return exec_source(plan, RENDERERS["paper-wiki/viz.html"], "renderer-module", RENDERER_NAMES)
 
 
 def find_git(pg) -> List[str]:
@@ -556,8 +611,16 @@ def move_into_place(folder: Path, target: Path, existed: bool) -> None:
 # --- The command ---------------------------------------------------------------------
 
 
+def plain(value: object) -> str:
+    """A value as one token-safe piece of one line: every character that is not printable (a newline, a
+    carriage return, a line or paragraph separator, any other control) and the backslash escaped."""
+    text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+    return "".join(c if c.isprintable() and c != "\\" else json.dumps(c)[1:-1] for c in text)
+
+
 class Output:
-    """One event per line: JSON with --json, else the same fields as plain tokens."""
+    """One event per line: JSON with --json (ASCII, so no character of a value can end the line), else the
+    same fields as key=value tokens, escaped by `plain`."""
 
     def __init__(self, as_json: bool):
         self.as_json = as_json
@@ -571,11 +634,9 @@ class Output:
 
     def emit(self, event: dict) -> None:
         if self.as_json:
-            line = json.dumps(event, ensure_ascii=False)
+            line = json.dumps(event, ensure_ascii=True)
         else:
-            fields = [f"{k}={v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)}"
-                      for k, v in event.items() if k != "event"]
-            line = " ".join([event["event"], *fields])
+            line = " ".join([event["event"], *(f"{k}={plain(v)}" for k, v in event.items() if k != "event")])
         print(line, flush=True)
 
     def step(self, name: str) -> None:
@@ -587,16 +648,19 @@ def build(raw_target: str, out: Output, script: Path) -> None:
     an interrupt after that point still reports done, and nothing is removed."""
     out.step("read-manifest")
     plan = read_plan(script)
+    pg = load_git(plan)
+    viz = load_renderer(plan)
     out.step("check-target")
     target, existed, notes = check_target(raw_target, plan.root)
     for note in notes:
         out.emit({"event": "note", **note})
     out.step("find-git")
-    pg = load_git(plan)
     git = find_git(pg)
-    folder = BuildFolder(target.parent)
+    folder: Optional[BuildFolder] = None
     done: dict = {}
     try:
+        with signals_held(defer=True):  # from the mkdir until `folder` is bound, inside this try
+            folder = BuildFolder(target.parent)
         out.step("git-init")
         git_init(pg, git, folder.path)
         out.step("copy-files")
@@ -606,24 +670,22 @@ def build(raw_target: str, out: Output, script: Path) -> None:
         out.step("make-links")
         linked, copied = make_links(plan, folder.path)
         out.step("render-viz")
-        render(plan, folder.path)
+        render(plan, viz, folder.path)
         done = {"event": "done", "target": str(target), "linked": linked, "copied": copied, "notes": notes}
         out.step("move-into-place")
         check_git(pg, folder.path)  # again: what changed .git during the build is refused here
         move_into_place(folder.path, target, existed)
         out.end(done)
     except BaseException:
-        if not (done and folder.landed(target)):
-            folder.remove()
-            raise
-        out.end(done)
+        with signals_held():  # no further signal cuts the decision or the removal short
+            if not (done and folder is not None and folder.landed(target)):
+                if folder is not None:
+                    folder.remove()
+                raise
+            out.end(done)
 
 
-class Interrupted(BaseException):
-    """SIGTERM, turned into an exception so that the build folder is removed."""
-
-
-def _on_sigterm(signum, frame):
+def _on_stop(signum, frame):
     raise Interrupted()
 
 
@@ -637,7 +699,7 @@ def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
 def main(argv: Optional[List[str]] = None, script: Optional[Path] = None) -> int:
     args = parse_args(argv)
     out = Output(args.json)
-    previous = signal.signal(signal.SIGTERM, _on_sigterm)
+    previous = {sig: signal.signal(sig, _on_stop) for sig in STOP_SIGNALS}
     try:
         build(args.target, out, script or Path(__file__))
     except Refused as refused:
@@ -648,7 +710,8 @@ def main(argv: Optional[List[str]] = None, script: Optional[Path] = None) -> int
         traceback.print_exc(file=sys.stderr)
         out.end({"event": "failed", "reason": "internal", "error": type(exc).__name__})
     finally:
-        signal.signal(signal.SIGTERM, previous)
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
     return 0 if out.finished and out.last == "done" else 1
 
 

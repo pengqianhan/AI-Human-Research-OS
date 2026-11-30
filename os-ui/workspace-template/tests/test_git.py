@@ -46,6 +46,8 @@ class ProjectGitNamesTest(unittest.TestCase):
         text = (s.TEMPLATE / "new_workspace.py").read_text(encoding="utf-8")
         used = set(re.findall(r"\bpg\.([A-Za-z_]\w*)", text))
         self.assertEqual(used, USED, "new_workspace.py uses a project_git name this test does not pin, or no longer uses one")
+        module = s.load_module(s.TEMPLATE / "new_workspace.py", "new_workspace_git_names")
+        self.assertEqual(set(module.GIT_NAMES), USED, "new_workspace.GIT_NAMES, which it checks at load, differs from its use")
 
     def test_the_functions_keep_their_call_shapes(self):
         self.shape("find_git", "env")
@@ -171,8 +173,8 @@ class FailureTest(Base):
         module = self.module()
         real = module.render
 
-        def render_then_change(plan, folder):
-            real(plan, folder)
+        def render_then_change(plan, viz, folder):
+            real(plan, viz, folder)
             with open(folder / ".git" / "config", "a") as handle:
                 handle.write("[alias]\n\tx = !true\n")
 
@@ -199,6 +201,7 @@ class FailureTest(Base):
 
 class WhereGitRunsTest(Base):
     def test_git_runs_twice_both_times_in_the_build_folder(self):
+        """Where Git runs is what the fake Git itself sees (os.getcwd() inside it), not the argument passed."""
         module = self.module()
         real = module.load_git
         calls = []
@@ -208,23 +211,27 @@ class WhereGitRunsTest(Base):
             run = pg._run
 
             def record(command, cwd, *args, **kwargs):
-                calls.append((list(command), Path(cwd), Path(cwd).is_dir()))
+                calls.append(list(command))
                 return run(command, cwd, *args, **kwargs)
 
             pg._run = record
             return pg
 
+        log = self.tmp / "fake-git.log"
         with mock.patch.object(module, "load_git", side_effect=recording):
-            code, events = self.in_process(module, self.out / "ws", {"PATH": f"{self.fake}{os.pathsep}{os.environ['PATH']}"})
+            code, events = self.in_process(module, self.out / "ws", {"PATH": f"{self.fake}{os.pathsep}{os.environ['PATH']}",
+                                                                     "FAKE_GIT_LOG": str(log)})
         self.assertEqual(code, 0, events)
-        self.assertEqual(len(calls), 2)
-        git = str(self.fake / "git")
-        (version, cwd1, existed1), (init, cwd2, existed2) = calls
-        self.assertEqual(version, [git, "--version"])
+        seen = [line.split("\t") for line in log.read_text().splitlines()]
+        self.assertEqual(len(seen), 2, seen)
+        (cwd1, last1), (cwd2, last2) = seen
+        self.assertEqual((last1, last2), ("--version", "--initial-branch=main"))
         self.assertEqual(cwd1, cwd2)
-        self.assertTrue(cwd1.name.startswith(".new-workspace-") and cwd1.parent == self.out and existed1 and existed2)
-        self.assertEqual(init, s.project_git().init_command([git], cwd1))
-        self.assertIn(f"--git-dir={cwd1 / '.git'}", init)
+        build = Path(cwd1)
+        self.assertTrue(build.name.startswith(".new-workspace-") and build.parent == self.out, build)
+        git = str(self.fake / "git")
+        self.assertEqual(calls, [[git, "--version"], s.project_git().init_command([git], build)])
+        self.assertIn(f"--git-dir={build / '.git'}", calls[1])
 
     def test_loading_the_git_module_writes_no_bytecode_into_the_source(self):
         env = s.env_with(self.fake, FAKE_GIT_MODE="clean")
@@ -235,6 +242,7 @@ class WhereGitRunsTest(Base):
         self.assertEqual(sorted(str(p) for p in self.src.rglob("__pycache__")), [])
 
     def test_the_git_found_on_macos_is_never_the_shim(self):
+        """Stated, not fixed: on Linux (CI) this compares with None and cannot fail."""
         module = self.module()
         pg = module.load_git(module.read_plan(self.src / s.SCRIPT_REL))
         found = module.find_git(pg)[0]

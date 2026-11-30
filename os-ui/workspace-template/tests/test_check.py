@@ -14,12 +14,12 @@ from pathlib import Path
 import support as s
 
 CHECK_REL = f"{s.TEMPLATE_REL}/check_workspace.py"
-NAMES = ["build", "markers", "own-content", "stub-links", "copy-links", "git-state", "generator", "validate",
-         "paper-wiki", "skills", "read-only"]
+NAMES = ["build", "markers", "tree", "git-clean", "own-content", "stub-links", "copy-links", "git-state", "generator",
+         "validate", "paper-wiki", "skills", "read-only"]
 
 
 def check(source: Path, folder: Path):
-    done = subprocess.run([sys.executable, "-B", str(source / CHECK_REL), str(folder)],
+    done = subprocess.run([sys.executable, "-I", str(source / CHECK_REL), str(folder)],  # as CI starts it
                           capture_output=True, text=True, timeout=600)
     lines = {}
     for line in done.stdout.splitlines():
@@ -58,6 +58,33 @@ class CheckTest(unittest.TestCase):
         code, lines, text = check(src, self.tmp / "run")
         self.assertEqual((code, lines.get("stub-links")), (1, "FAIL"), text)
         self.assertIn("AGENTS.md -> HANDOFF.md", text)
+
+    def test_a_file_the_manifest_does_not_name_fails(self):
+        src = s.make_source(self.tmp, extra=(CHECK_REL,))
+        script = src / s.SCRIPT_REL
+        text = script.read_text(encoding="utf-8")
+        guard = 'if __name__ == "__main__":'
+        script.write_text(text.replace(guard, (
+            "_real_make_links = make_links\n\n\n"
+            "def make_links(plan, folder):\n"
+            "    (folder / 'unnamed.txt').write_text('x')\n"
+            "    return _real_make_links(plan, folder)\n\n\n" + guard), 1), encoding="utf-8")
+        code, lines, text = check(src, self.tmp / "run")
+        self.assertEqual((code, lines.get("tree")), (1, "FAIL"), text)
+        self.assertIn("unnamed unnamed.txt", text)
+
+    def test_a_git_that_is_not_a_clean_init_fails(self):
+        src = s.make_source(self.tmp, extra=(CHECK_REL,))
+        script = src / s.SCRIPT_REL
+        text = script.read_text(encoding="utf-8")
+        guard = 'if __name__ == "__main__":'
+        script.write_text(text.replace(guard, (
+            "def check_git(pg, folder):\n"
+            "    (folder / '.git' / 'description').write_text('x')  # what a clean init does not write\n\n\n" + guard), 1),
+            encoding="utf-8")
+        code, lines, text = check(src, self.tmp / "run")
+        self.assertEqual((code, lines.get("git-clean")), (1, "FAIL"), text)
+        self.assertEqual(lines.get("tree"), "FAIL", text)
 
     def test_a_stub_with_the_content_of_a_tracked_file_fails(self):
         """The source is made a Git checkout here (an index, no commit), in the test's folder only."""

@@ -4,13 +4,17 @@
     uv run --no-project --python 3.12 -- python os-ui/workspace-template/check_workspace.py <folder>
 
 <folder> must be absent or empty. The check writes only inside it: the workspace at <folder>/workspace,
-built by this source's new_workspace.py, and a throwaway HOME at <folder>/home. Every program it starts
-runs as this Python, in the workspace, with that HOME (and USERPROFILE), with CODEX_HOME,
+built by this source's new_workspace.py, started isolated (python -I) as documented, and a throwaway HOME
+at <folder>/home. Every program it starts runs as this Python, in the workspace, with that HOME (and USERPROFILE), with CODEX_HOME,
 CLAUDE_CONFIG_DIR, and OS_HARNESS_SESSIONS unset, and with bytecode off. None of them uses the network.
 
 The checks, each printed as OK, FAIL, REPORT (never fails), or SKIP with its reason:
   build          new_workspace.py --json exits 0; its steps are the documented ones in order; one done, no failed
   markers        the client's three markers (AGENTS.md, os-harness/harness.py, os-ui/generator/generate.py)
+  tree           right after the build, before any program runs on it: the workspace's files and links are
+                 exactly the manifest's (with the links' copies where a link was copied) plus .git/HEAD and
+                 .git/config, so a file the manifest does not name fails
+  git-clean      the finished .git is what project_git's clean-init check accepts
   own-content    where the source is a Git checkout: no non-empty file of the workspace other than a copy
                  has the content of a file the source tracks outside this template folder
   stub-links     the stubs, AGENTS.md included, have no relative link the workspace lacks
@@ -28,14 +32,14 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib.util
 import json
 import os
 import re
 import subprocess
 import sys
+import types
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 from urllib.parse import unquote
 
 TEMPLATE = Path(__file__).resolve().parent
@@ -47,17 +51,17 @@ HUB = "research-skills-hub/open-paper-skills"
 TIMEOUT = 180  # seconds for any one program
 
 
-def load(path: Path, name: str):
-    """A module by path, writing no bytecode beside it."""
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    previous = sys.dont_write_bytecode
-    sys.dont_write_bytecode = True
+def load(path: Path, name: str) -> types.ModuleType:
+    """A module from its source bytes, compiled and executed: never an import loader, so no bytecode is read
+    or written."""
+    module = types.ModuleType(name)
+    module.__file__ = str(path)
+    code = compile(path.read_bytes(), str(path), "exec", dont_inherit=True)
+    sys.modules[name] = module  # a dataclass looks its module up while its class is made
     try:
-        sys.modules[name] = module
-        spec.loader.exec_module(module)
+        exec(code, module.__dict__)
     finally:
-        sys.dont_write_bytecode = previous
+        sys.modules.pop(name, None)
     return module
 
 
@@ -131,8 +135,8 @@ def child_env(home: Path) -> Dict[str, str]:
     return env
 
 
-def run(args: List[str], cwd: Path, env: Dict[str, str]) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, "-B", *args], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+def run(args: List[str], cwd: Path, env: Dict[str, str], flags: Tuple[str, ...] = ("-B",)) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, *flags, *args], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
                           capture_output=True, text=True, timeout=TIMEOUT)
 
 
@@ -168,6 +172,21 @@ def tracked_outside_template() -> Optional[Dict[str, str]]:
     return ids
 
 
+def workspace_entries(ws: Path) -> Dict[str, str]:
+    """Every file and link in the workspace by relative path ("file" or "link"), .git included; no link is
+    followed, and folders are not listed."""
+    found: Dict[str, str] = {}
+    for dirpath, dirnames, filenames in os.walk(ws, followlinks=False):
+        for name in list(dirnames):
+            if os.path.islink(os.path.join(dirpath, name)):
+                dirnames.remove(name)
+                filenames.append(name)
+        for name in filenames:
+            path = Path(dirpath) / name
+            found[path.relative_to(ws).as_posix()] = "link" if path.is_symlink() else "file"
+    return found
+
+
 def workspace_files(ws: Path) -> Dict[str, Path]:
     """Every file in the workspace by relative path, .git included; links are neither followed nor listed."""
     found: Dict[str, Path] = {}
@@ -197,7 +216,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     copies = set(manifest["copies"]["files"])
 
     # build: the result contract
-    done = run([str(TEMPLATE / "new_workspace.py"), str(ws), "--json"], folder, env)
+    done = run([str(TEMPLATE / "new_workspace.py"), str(ws), "--json"], folder, env, ("-I",))
     try:
         events = [json.loads(line) for line in done.stdout.splitlines()]
     except ValueError:
@@ -218,6 +237,27 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 1
 
     report.check("markers", [m for m in MARKERS if not (ws / m).is_file()])
+
+    # tree: before any program writes into the workspace
+    copied_links = set(ends[-1].get("copied", []))
+    want: Dict[str, str] = {rel: "file" for rel in [*copies, *manifest["stubs"]["files"], *manifest["generated"]["files"]]}
+    want.update({".git/HEAD": "file", ".git/config": "file"})
+    for link, target in manifest["links"]["files"].items():
+        if link in copied_links:
+            base = os.path.normpath(os.path.join(os.path.dirname(link), target)).replace(os.sep, "/")
+            want.update({link + rel[len(base):]: "file" for rel in copies if rel.startswith(base + "/")})
+        else:
+            want[link] = "link"
+    got = workspace_entries(ws)
+    report.check("tree", [f"unnamed {rel}" for rel in sorted(set(got) - set(want))]
+                 + [f"missing {rel}" for rel in sorted(set(want) - set(got))]
+                 + [f"{rel} is a {got[rel]}, not a {want[rel]}" for rel in sorted(set(got) & set(want)) if got[rel] != want[rel]],
+                 f"{len(got)} files and links, as the manifest names them")
+
+    # git-clean: what a clean guarded init writes, and nothing else
+    pg_check = load(ROOT / HUB / "research-project-manager/scripts/project_git.py", "project_git_for_clean_check")
+    problem = pg_check.clean_init_problem_at(ws / ".git")
+    report.check("git-clean", [problem] if problem else [], "the .git of a clean init, no commit")
 
     # own-content: before any program writes into the workspace
     try:

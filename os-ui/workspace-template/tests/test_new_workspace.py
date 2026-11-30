@@ -4,6 +4,7 @@ temporary folder, so the checkout itself is only read."""
 
 from __future__ import annotations
 
+import errno
 import io
 import json
 import os
@@ -12,6 +13,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -140,27 +142,31 @@ class BuildTest(Base):
                 self.assertNotIn(name.encode(), content)
                 self.assertNotIn(build_path, content)
 
-    def test_the_renderer_runs_as_this_python_inside_the_build_folder(self):
+    def test_the_build_folder_is_private_to_its_owner_while_it_is_built(self):
         module = self.module()
-        calls = []
-        real = subprocess.run
+        real = module.render
+        seen = []
 
-        def record(command, *args, **kwargs):
-            if kwargs.get("cwd") is not None:  # the renderer; on macOS find_git may also run xcode-select -p
-                calls.append((list(command), kwargs.get("cwd"), os.stat(kwargs.get("cwd")).st_mode & 0o777))
-            return real(command, *args, **kwargs)
+        def record(plan, viz, folder):
+            seen.append((folder.name, folder.parent, os.stat(folder).st_mode & 0o777))
+            return real(plan, viz, folder)
 
-        with mock.patch.object(module.subprocess, "run", side_effect=record):
+        with mock.patch.object(module, "render", side_effect=record):
             code, events = self.run_in_process(module, self.out / "ws")
         self.assertEqual(code, 0, events)
-        self.assertEqual(len(calls), 1)
-        command, cwd, mode = calls[0]
-        self.assertEqual(mode, 0o700, "the build folder is private to its owner while it is built")
-        self.assertEqual(command[0], sys.executable)
-        self.assertEqual(command[3:], ["research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/generate_viz.py",
-                                       "paper-wiki", "--output", "paper-wiki/viz.html"])
-        self.assertTrue(Path(cwd).name.startswith(".new-workspace-"))
-        self.assertEqual(Path(cwd).parent, self.out)
+        (name, parent, mode), = seen
+        self.assertTrue(name.startswith(".new-workspace-") and parent == self.out)
+        self.assertEqual(mode, 0o700)
+
+    def test_only_where_links_cannot_be_made_is_a_skill_copied(self):
+        module = self.module()
+        for err in (errno.EEXIST, errno.ENOENT, errno.EACCES):
+            with self.subTest(errno=errno.errorcode[err]):
+                with mock.patch.object(module, "make_link", side_effect=OSError(err, os.strerror(err))):
+                    code, events = self.run_in_process(module, self.out / "ws")
+                self.assertEqual((code, events[-1]["reason"], events[-1]["errno"]), (1, "cannot-write", errno.errorcode[err]))
+                self.assertEqual(self.leftovers(self.out), [])
+                self.assertFalse(os.path.lexists(self.out / "ws"))
 
     def test_where_a_link_cannot_be_made_the_skill_is_copied_and_named(self):
         module = self.module()
@@ -186,12 +192,28 @@ class BuildTest(Base):
         self.assertEqual(os.stat(target).st_mode & 0o777, 0o777 & ~mask)
 
     def test_the_plain_output_has_the_same_events_without_json(self):
-        done = subprocess.run([sys.executable, "-B", str(self.src / s.SCRIPT_REL), str(self.out / "ws")],
+        done = subprocess.run([sys.executable, "-I", str(self.src / s.SCRIPT_REL), str(self.out / "ws")],
                               capture_output=True, text=True, timeout=120)
         self.assertEqual(done.returncode, 0, done.stderr)
         lines = done.stdout.splitlines()
         self.assertEqual(lines[: len(STEPS)], [f"step step={name}" for name in STEPS])
         self.assertTrue(lines[-1].startswith(f"done target={self.out / 'ws'} linked="))
+
+    def test_a_value_with_newlines_or_controls_stays_on_one_line(self):
+        name = "ws\nevent=done\u2028x\r\x1b[2Jy\\z"
+        for args in ((), ("--json",)):
+            with self.subTest(args=args):
+                target = self.out / f"{len(args)}{name}"
+                done = subprocess.run([sys.executable, "-I", str(self.src / s.SCRIPT_REL), str(target), *args],
+                                      capture_output=True, text=True, timeout=120)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                lines = done.stdout.split("\n")[:-1]
+                self.assertEqual(len(lines), len(STEPS) + 1, lines)
+                self.assertEqual(lines, done.stdout.splitlines(), "a line separator inside a line")
+                self.assertTrue(lines[-1].startswith("done") or json.loads(lines[-1])["event"] == "done")
+                self.assertFalse(any(c in lines[-1] for c in "\r\x1b\u2028"))
+                if args:
+                    self.assertEqual(json.loads(lines[-1])["target"], str(target))
 
     def test_the_example_option_is_not_accepted_in_this_stage(self):
         code, events, _ = s.run(self.src, str(self.out / "ws"), "--example", "nanochat_cpu")
@@ -289,14 +311,25 @@ class FailureTest(Base):
 
     def test_a_renderer_failure_leaves_nothing(self):
         renderer = self.src / "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/generate_viz.py"
-        renderer.write_text("import sys\nprint('to the log', file=sys.stderr)\nsys.exit(3)\n")
+        renderer.write_text("def _walk_concepts(root):\n    raise RuntimeError('to the log')\n"
+                            "_build_graph = _load_localized_notes = _render_html = _walk_concepts\n")
         target = self.out / "ws"
         code, events, stderr = s.run(self.src, str(target))
         self.assertEqual(code, 1)
-        self.assertEqual(events[-1], {"event": "failed", "reason": "render-failed", "path": "paper-wiki/viz.html", "exit": 3})
+        self.assertEqual(events[-1], {"event": "failed", "reason": "render-failed", "path": "paper-wiki/viz.html", "error": "RuntimeError"})
         self.assertIn("to the log", stderr)
         self.assertFalse(os.path.lexists(target))
         self.assertEqual(self.leftovers(self.out), [])
+
+    def test_a_renderer_that_does_not_load_is_refused_before_anything_is_written(self):
+        renderer = self.src / "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/generate_viz.py"
+        for text, detail in (("import sys\nsys.exit(3)\n", {"error": "SystemExit"}), ("x = 1\n", {"missing": "_walk_concepts"})):
+            with self.subTest(detail=detail):
+                renderer.write_text(text)
+                code, events, _ = s.run(self.src, str(self.out / "ws"))
+                self.assertEqual((code, events[-1]["reason"], events[-1]["rule"]), (1, "bad-source", "renderer-module"))
+                self.assertEqual({k: events[-1][k] for k in detail}, detail)
+                self.assertEqual(os.listdir(self.out), [])
 
     def test_a_target_filled_during_the_build_is_left_as_it_is(self):
         module = self.module()
@@ -304,8 +337,8 @@ class FailureTest(Base):
         target.mkdir()
         real = module.render
 
-        def render_then_fill(plan, folder):
-            real(plan, folder)
+        def render_then_fill(plan, viz, folder):
+            real(plan, viz, folder)
             (target / "arrived.txt").write_text("someone else's")
 
         with mock.patch.object(module, "render", side_effect=render_then_fill):
@@ -320,8 +353,8 @@ class FailureTest(Base):
         target.mkdir()
         real = module.render
 
-        def render_then_replace(plan, folder):
-            real(plan, folder)
+        def render_then_replace(plan, viz, folder):
+            real(plan, viz, folder)
             target.rmdir()
             target.write_text("someone else's")
 
@@ -347,15 +380,6 @@ class FailureTest(Base):
             code, events = self.run_in_process(module, self.out / "ws")
         self.assertEqual((code, events[-1]["reason"]), (1, "internal"))
         self.assertEqual(os.listdir(self.out / name), ["not-ours.txt"])
-
-    def test_a_renderer_past_its_deadline_is_stopped(self):
-        renderer = self.src / "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/generate_viz.py"
-        renderer.write_text("import time\ntime.sleep(60)\n")
-        module = self.module()
-        with mock.patch.object(module, "RENDER_TIMEOUT", 1.0):
-            code, events = self.run_in_process(module, self.out / "ws")
-        self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "render-failed", "path": "paper-wiki/viz.html", "timed_out": True}))
-        self.assertEqual(self.leftovers(self.out), [])
 
     def test_an_interrupt_leaves_nothing(self):
         module = self.module()
@@ -412,26 +436,68 @@ class FailureTest(Base):
         self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "interrupted"}))
         self.assertEqual(self.leftovers(self.out), [])
 
-    def test_sigterm_during_the_build_leaves_nothing(self):
-        renderer = self.src / "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/generate_viz.py"
-        renderer.write_text("import time\ntime.sleep(60)\n")
-        target = self.out / "ws"
-        proc = subprocess.Popen([sys.executable, "-B", str(self.src / s.SCRIPT_REL), str(target), "--json"],
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        try:
-            for line in proc.stdout:
-                if json.loads(line).get("step") == "render-viz":
-                    break
-            proc.send_signal(signal.SIGTERM)
-            out, _ = proc.communicate(timeout=30)
-        finally:
-            if proc.poll() is None:
-                proc.kill()
-                proc.wait()
-        self.assertEqual(json.loads(out.splitlines()[-1]), {"event": "failed", "reason": "interrupted"})
-        self.assertEqual(proc.returncode, 1)
-        self.assertFalse(os.path.lexists(target))
+    def test_sigterm_sighup_and_sigquit_during_the_build_leave_nothing(self):
+        fake = s.fake_git(self.tmp / "fake-bin")
+        for name in ("SIGTERM", "SIGHUP", "SIGQUIT"):
+            if not hasattr(signal, name):
+                continue
+            with self.subTest(signal=name):
+                target = self.out / f"ws-{name}"
+                proc = subprocess.Popen([sys.executable, "-I", str(self.src / s.SCRIPT_REL), str(target), "--json"],
+                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                        env=s.env_with(fake, FAKE_GIT_MODE="hang"))
+                try:
+                    for line in proc.stdout:
+                        if json.loads(line).get("step") == "git-init":
+                            break
+                    time.sleep(0.5)  # the fake Git is running, inside the build folder
+                    proc.send_signal(getattr(signal, name))
+                    out, _ = proc.communicate(timeout=30)
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+                        proc.wait()
+                self.assertEqual(json.loads(out.splitlines()[-1]), {"event": "failed", "reason": "interrupted"})
+                self.assertEqual(proc.returncode, 1)
+                self.assertFalse(os.path.lexists(target))
+                self.assertEqual(self.leftovers(self.out), [])
+
+    def test_a_signal_while_the_build_folder_is_made_leaves_nothing(self):
+        module = self.module()
+        real = module.BuildFolder.__init__
+
+        def made_then_signalled(folder, parent):
+            real(folder, parent)
+            os.kill(os.getpid(), signal.SIGTERM)  # after the mkdir, before `folder` is bound
+
+        with mock.patch.object(module.BuildFolder, "__init__", made_then_signalled):
+            code, events = self.run_in_process(module, self.out / "ws")
+        self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "interrupted"}))
         self.assertEqual(self.leftovers(self.out), [])
+
+    def test_a_signal_while_the_rename_is_looked_at_changes_nothing(self):
+        module = self.module()
+        real = module.BuildFolder.landed
+
+        def signalled_landed(folder, target):
+            os.kill(os.getpid(), signal.SIGTERM)  # held off while landed() decides
+            return real(folder, target)
+
+        with mock.patch.object(module.BuildFolder, "landed", signalled_landed):
+            with mock.patch.object(module, "render", side_effect=KeyboardInterrupt()):
+                code, events = self.run_in_process(module, self.out / "ws")
+            self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "interrupted"}))
+            self.assertEqual(self.leftovers(self.out), [])
+            real_move = module.move_into_place
+
+            def move_then_interrupt(*args):
+                real_move(*args)
+                raise KeyboardInterrupt()
+
+            with mock.patch.object(module, "move_into_place", side_effect=move_then_interrupt):
+                code, events = self.run_in_process(module, self.out / "ws2")
+        self.assertEqual((code, [e["event"] for e in events if e["event"] in ("done", "failed")]), (0, ["done"]))
+        self.assertTrue((self.out / "ws2" / "AGENTS.md").is_file())
 
     def test_an_unexpected_fault_leaves_nothing_and_names_only_its_type(self):
         module = self.module()

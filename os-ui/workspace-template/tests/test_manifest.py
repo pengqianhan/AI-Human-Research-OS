@@ -128,6 +128,56 @@ class EntryCheckTest(unittest.TestCase):
         self.assertEqual((reason, detail["rule"]), ("bad-manifest", "outside"))
         self.assertTrue(detail["entry"].startswith("os-harness/"))
 
+    def test_an_entry_through_a_sibling_whose_name_starts_with_the_roots_is_outside(self):
+        def setup():
+            sibling = self.tmp / (self.src.name + "-evil")  # "source-evil" begins with "source"
+            sibling.mkdir()
+            shutil.move(str(self.src / "os-harness"), sibling / "os-harness")
+            os.symlink(sibling / "os-harness", self.src / "os-harness")
+        reason, detail = self.refused(setup=setup)
+        self.assertEqual((reason, detail["rule"]), ("bad-manifest", "outside"))
+
+    def test_an_entry_through_a_folder_link_inside_the_root_is_refused(self):
+        def setup():
+            shutil.move(str(self.src / "os-harness"), self.src / "os-harness-real")
+            os.symlink("os-harness-real", self.src / "os-harness")  # elsewhere inside the source
+        reason, detail = self.refused(setup=setup)
+        self.assertEqual((reason, detail["rule"]), ("bad-manifest", "link-in-path"))
+        self.assertTrue(detail["entry"].startswith("os-harness/"))
+
+    def test_destinations_differing_only_by_case_or_normalisation_are_duplicates(self):
+        def by_case(data):
+            data["links"]["files"][".claude/skills/Paper-Search"] = "../../research-skills-hub/open-paper-skills/paper-search"
+
+        def by_form(data):
+            data["stubs"]["files"]["ideas/café.md"] = "stubs/ideas/log.md"
+            data["stubs"]["files"]["ideas/café.md"] = "stubs/ideas/log.md"
+
+        for change in (by_case, by_form):
+            with self.subTest(change=change.__name__):
+                shutil.copy2(s.TEMPLATE / "manifest.json", self.src / s.TEMPLATE_REL / "manifest.json")
+                reason, detail = self.refused(change)
+                self.assertEqual((reason, detail["rule"]), ("bad-manifest", "duplicate"))
+
+    def test_a_path_inside_a_link_spelled_in_another_case_is_refused(self):
+        """The reviewer's four links: on a case-folding volume `.claude/Skills` is `.claude/skills`, so the
+        links below it would be made through a link, and could lead out of the build folder."""
+        def change(data):
+            data["links"]["files"] = {
+                ".claude/Skills": "../research-skills-hub/open-paper-skills",
+                ".claude/skills/paper-search": "../../research-skills-hub/open-paper-skills/paper-search",
+                ".agents/Skills": "../research-skills-hub",
+                ".agents/skills/open-paper-skills/x": "../../../research-skills-hub/open-paper-skills/project-dispatch",
+            }
+        reason, detail = self.refused(change)
+        self.assertEqual((reason, detail["rule"]), ("bad-manifest", "file-and-folder"))
+        self.assertIn(detail["entry"], (".agents/Skills", ".claude/Skills"))
+
+    def test_a_link_target_in_another_case_is_refused(self):
+        reason, detail = self.refused(lambda data: data["links"]["files"].update(
+            {".claude/skills/paper-search": "../../Research-Skills-Hub/open-paper-skills/paper-search"}))
+        self.assertEqual((reason, detail["rule"]), ("bad-manifest", "link-target"))
+
     def test_an_entry_that_is_a_link_is_refused(self):
         def setup():
             path = self.src / "os-harness" / "core.py"

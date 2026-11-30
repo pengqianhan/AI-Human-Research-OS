@@ -129,7 +129,7 @@
     }
   },
   "links": {
-    "about": "Relative links to the five shipped skills' copies, in both agents' skill folders (os-build/step3-split-and-git.md section 5.8 d). Where a link cannot be made, the skill's copies are written there instead and the result names the path.",
+    "about": "Relative links to the five shipped skills' copies, in both agents' skill folders (os-build/step3-split-and-git.md section 5.8 d). Only where the OS says links cannot be made here (no privilege, or a file system without links), the skill's copies are written at the link's path instead and the result names the path; any other error is cannot-write.",
     "files": {
       ".agents/skills/paper-search": "../../research-skills-hub/open-paper-skills/paper-search",
       ".agents/skills/paper-wiki-manager": "../../research-skills-hub/open-paper-skills/paper-wiki-manager",
@@ -146,7 +146,7 @@
   "generated": {
     "about": "Files rendered while the workspace is built, by the workspace's own copies.",
     "files": {
-      "paper-wiki/viz.html": "rendered from the stub wiki by research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/generate_viz.py, run as the Python that runs new_workspace.py"
+      "paper-wiki/viz.html": "rendered from the stub wiki in new_workspace.py's own process by the source's research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/generate_viz.py, read once (the workspace's copy is those bytes) and executed, never imported"
     }
   },
   "example": {

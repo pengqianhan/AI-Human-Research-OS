@@ -76,7 +76,7 @@ def edit_manifest(src: Path, change) -> None:
 def run(src: Path, *args: str, env: Optional[Dict[str, str]] = None, timeout: float = 120) -> Tuple[int, List[dict], str]:
     """Run a source's new_workspace.py with --json: (exit code, events, stderr). Every stdout line must be JSON."""
     done = subprocess.run(
-        [sys.executable, "-B", str(src / SCRIPT_REL), *args, "--json"],
+        [sys.executable, "-I", str(src / SCRIPT_REL), *args, "--json"],  # isolated, as documented
         stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout, env=env,
     )
     events = [json.loads(line) for line in done.stdout.splitlines()]
@@ -141,6 +141,9 @@ FAKE_GIT = '''#!{python}
 import os, sys, time
 mode = os.environ.get("FAKE_GIT_MODE", "clean")
 args = sys.argv[1:]
+if os.environ.get("FAKE_GIT_LOG"):  # where this Git process itself runs, as it sees it
+    with open(os.environ["FAKE_GIT_LOG"], "a") as log:
+        log.write(os.getcwd() + "\\t" + " ".join(args[-1:]) + "\\n")
 if "--version" in args:
     print("git version 2.30.0" if mode == "old" else "git version 2.99.0")
     sys.exit(0)
