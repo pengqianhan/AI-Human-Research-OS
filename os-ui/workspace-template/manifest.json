@@ -37,6 +37,7 @@
       "projects-folder/templates/index.md",
       "research-skills-hub/open-paper-skills/paper-search/SKILL.md",
       "research-skills-hub/open-paper-skills/paper-search/scripts/paper_search.py",
+      "research-skills-hub/open-paper-skills/paper-search/scripts/test_paper_search.py",
       "research-skills-hub/open-paper-skills/paper-wiki-manager/SKILL.md",
       "research-skills-hub/open-paper-skills/paper-wiki-manager/agents/openai.yaml",
       "research-skills-hub/open-paper-skills/paper-wiki-manager/assets/paper-wiki.toml",
@@ -49,6 +50,8 @@
       "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/static/viz.css",
       "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/static/viz.js",
       "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/templates/viz.html",
+      "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/test_set_status.py",
+      "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/test_validate_paper_wiki.py",
       "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/validate_paper_wiki.py",
       "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/vendor/README.md",
       "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/vendor/cose-base.js",
@@ -62,10 +65,13 @@
       "research-skills-hub/open-paper-skills/research-project-manager/assets/project-contract.toml",
       "research-skills-hub/open-paper-skills/research-project-manager/scripts/manage_research_project.py",
       "research-skills-hub/open-paper-skills/research-project-manager/scripts/project_git.py",
+      "research-skills-hub/open-paper-skills/research-project-manager/scripts/test_manage_research_project.py",
+      "research-skills-hub/open-paper-skills/research-project-manager/scripts/test_project_git.py",
       "research-skills-hub/open-paper-skills/research-skill-installer/SKILL.md",
       "research-skills-hub/open-paper-skills/research-skill-installer/agents/openai.yaml",
       "research-skills-hub/open-paper-skills/research-skill-installer/assets/targets.toml",
-      "research-skills-hub/open-paper-skills/research-skill-installer/scripts/install_research_skill.py"
+      "research-skills-hub/open-paper-skills/research-skill-installer/scripts/install_research_skill.py",
+      "research-skills-hub/open-paper-skills/research-skill-installer/scripts/test_install_research_skill.py"
     ]
   },
   "copied_folders": {
@@ -85,20 +91,14 @@
     "about": "Files of the source a workspace does not get, each with its reason: every class B file of os-build/import/manifest.json that is not a copy, and every other file tracked under a copied folder. They are never read.",
     "groups": [
       {
-        "reason": "A test of the product's own code. It runs in the product's CI from the product's checkout; a workspace's agents run the copies, not their tests.",
+        "reason": "A test of the harness or the generator: the product's own tests, which run in the product's CI from the product's checkout (os-build/step3-split-and-git.md section 2 copies neither folder's tests). The five skills, by contrast, are copied whole, their tests included.",
         "files": [
           "os-harness/tests/fake_claude.py",
           "os-harness/tests/fake_codex.py",
           "os-harness/tests/test_git_state.py",
           "os-harness/tests/test_harness.py",
           "os-harness/tests/test_live.py",
-          "os-ui/generator/tests/test_generate.py",
-          "research-skills-hub/open-paper-skills/paper-search/scripts/test_paper_search.py",
-          "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/test_set_status.py",
-          "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/test_validate_paper_wiki.py",
-          "research-skills-hub/open-paper-skills/research-project-manager/scripts/test_manage_research_project.py",
-          "research-skills-hub/open-paper-skills/research-project-manager/scripts/test_project_git.py",
-          "research-skills-hub/open-paper-skills/research-skill-installer/scripts/test_install_research_skill.py"
+          "os-ui/generator/tests/test_generate.py"
         ]
       },
       {

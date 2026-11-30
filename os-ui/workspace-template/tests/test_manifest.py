@@ -60,6 +60,15 @@ class CopiesTest(unittest.TestCase):
                 self.assertEqual(sorted(git - ours), [], "tracked here, but neither a copy nor named under not_copied")
                 self.assertEqual(sorted(ours - git), [], "named here, but not tracked")
 
+    def test_the_five_skills_are_copied_whole(self):
+        listing = s.tracked()
+        for name in s.FIVE:
+            folder = f"research-skills-hub/open-paper-skills/{name}/"
+            with self.subTest(skill=name):
+                self.assertIn(folder, self.m["copied_folders"]["folders"])
+                self.assertEqual(sorted(rel for rel in listing if rel.startswith(folder) and rel not in self.copies), [],
+                                 "a file of a shipped skill that is not copied: the five skills go whole, tests included")
+
     def test_copied_executables_keep_their_mode_in_the_source(self):
         listing = s.tracked()
         for rel in self.copies:

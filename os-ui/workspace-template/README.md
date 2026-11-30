@@ -112,9 +112,10 @@ that kit is present. Where the source is a Git checkout, the tests also pin
 each copied folder: every file Git tracks there is either a copy or named
 under `not_copied`. A file added to the harness, the generator, the project
 template, or one of the five skills therefore fails the tests until it is
-classed. Two kinds of file are left out:
+classed. The five skills are copied whole, their tests included. Two kinds of
+file are left out:
 
-- the product's tests;
+- the tests of the harness and the generator, which are the product's own;
 - `LICENSE`, an open question for the Human Owner.
 
 The stubs are the source of truth for a workspace's shape. The import kit's
