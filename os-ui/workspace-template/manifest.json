@@ -150,7 +150,23 @@
     }
   },
   "example": {
-    "about": "The example project's place, unused in this stage: a later stage of PR 6 names the example's bundle here and the folder it is cloned to. new_workspace.py refuses a manifest whose example is set.",
-    "path": null
+    "about": "The example project a workspace gets with --example (README.md, 'The example'), read only when a command asks for it. 'source' is its folder in the source repository's committed tree at HEAD (never the checkout); 'path' is its place in the workspace; 'bundle' is where a source with no repository keeps the bundle --build-example-bundle writes. 'commit' pins the one commit made from that tree with 'author' (the author and the committer), 'date', and 'message'; a build whose commit differs is refused (example-commit, with the id it got). 'copies' go with the example only; each of 'stubs' replaces the stub at its path: the registration that research-project-manager adopt writes, byte for byte (check_workspace.py --example proves it with the real adopt), and the idea's bullet in ideas/index.md.",
+    "name": "nanochat_cpu",
+    "source": "projects-folder/nanochat_cpu",
+    "path": "projects-folder/nanochat_cpu",
+    "bundle": "os-ui/workspace-template/nanochat_cpu.bundle",
+    "commit": "d38c1611e91c344d5733d1efa3c93534cf2a21cb",
+    "author": "SuperResearch OS example <example@superresearch-os.invalid>",
+    "date": "1795651200 +0000",
+    "message": "Example project nanochat_cpu\n",
+    "copies": [
+      "ideas/nanochat-cpu-baseline.md"
+    ],
+    "stubs": {
+      ".gitignore": "stubs/example/gitignore",
+      "ideas/index.md": "stubs/example/ideas/index.md",
+      "memory/MEMORY.md": "stubs/example/memory/MEMORY.md",
+      "projects-folder/index.md": "stubs/example/projects-folder/index.md"
+    }
   }
 }

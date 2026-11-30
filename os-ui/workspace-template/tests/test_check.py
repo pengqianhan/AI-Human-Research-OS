@@ -16,10 +16,12 @@ import support as s
 CHECK_REL = f"{s.TEMPLATE_REL}/check_workspace.py"
 NAMES = ["build", "markers", "tree", "git-clean", "own-content", "stub-links", "copy-links", "git-state", "generator",
          "validate", "paper-wiki", "skills", "read-only"]
+EXAMPLE_NAMES = ["build", "bundle", "markers", "tree", "git-clean", "example-git", "own-content", "stub-links", "copy-links",
+                 "git-state", "ignored", "generator", "validate", "paper-wiki", "adopt", "skills", "read-only"]
 
 
-def check(source: Path, folder: Path):
-    done = subprocess.run([sys.executable, "-I", "-B", str(source / CHECK_REL), str(folder)],  # as CI starts it
+def check(source: Path, folder: Path, *args: str):
+    done = subprocess.run([sys.executable, "-I", "-B", str(source / CHECK_REL), str(folder), *args],  # as CI starts it
                           capture_output=True, text=True, timeout=600)
     lines = {}
     for line in done.stdout.splitlines():
@@ -157,6 +159,66 @@ class CheckTest(unittest.TestCase):
         code, lines, text = check(src, self.tmp / "run")
         self.assertEqual((code, lines.get("own-content")), (1, "FAIL"), text)
         self.assertIn("inbox/index.md has the content of os-harness/index.md", text)
+
+
+class ExampleCheckTest(unittest.TestCase):
+    """The check with the example. Where the source is not a Git checkout with the idea file, the passing case and
+    the adopt cases skip with the reason; the case with neither a repository nor a bundle runs anywhere."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="template-check-example-")).resolve()
+        self.addCleanup(self._remove, self.tmp)
+
+    @staticmethod
+    def _remove(path: Path):
+        for dirpath, dirnames, filenames in os.walk(path):
+            for name in dirnames + filenames:
+                p = os.path.join(dirpath, name)
+                if not os.path.islink(p):
+                    os.chmod(p, 0o755)
+        shutil.rmtree(path)
+
+    def real(self):
+        if not os.path.lexists(s.ROOT / ".git"):
+            self.skipTest("the source is not a Git checkout")
+        if not (s.ROOT / s.IDEA).is_file():
+            self.skipTest(f"the source has no {s.IDEA}")
+
+    def bundled_source(self, base: Path) -> Path:
+        """A plain-folder source with the check and the idea, and the bundle this checkout builds at the manifest's place."""
+        out = self.tmp / "nanochat_cpu.bundle"
+        if not out.exists():
+            done = subprocess.run([sys.executable, "-I", "-B", str(s.ROOT / s.SCRIPT_REL), "--build-example-bundle", str(out), "--json"],
+                                  capture_output=True, text=True, timeout=120)
+            self.assertEqual(done.returncode, 0, done.stderr)
+        src = s.make_source(base, extra=(CHECK_REL, s.IDEA))
+        shutil.copy2(out, src / s.manifest()["example"]["bundle"])
+        return src
+
+    def test_the_check_passes_with_the_example(self):
+        self.real()
+        code, lines, text = check(s.ROOT, self.tmp / "run", "--example", "nanochat_cpu")
+        self.assertEqual(code, 0, text)
+        self.assertEqual(list(lines), EXAMPLE_NAMES, text)
+        self.assertEqual(lines, {name: "OK" for name in EXAMPLE_NAMES} | {"copy-links": "REPORT"}, text)
+
+    def test_an_edition_adopt_would_not_write_fails(self):
+        """An edition with a line adopt does not write, and a base stub changed without its edition: each fails."""
+        self.real()
+        for case, rel in (("an extra line in the edition", "stubs/example/gitignore"), ("a changed base stub", "stubs/gitignore")):
+            with self.subTest(case=case):
+                base = self.tmp / case.replace(" ", "-")
+                src = self.bundled_source(base)
+                with open(src / s.TEMPLATE_REL / rel, "a") as handle:
+                    handle.write("# a line\n")
+                code, lines, text = check(src, base / "run", "--example", "nanochat_cpu")
+                self.assertEqual((code, lines.get("adopt")), (1, "FAIL"), text)
+                self.assertIn("adopt wrote .gitignore other than its edition", text)
+
+    def test_neither_a_repository_nor_a_bundle_fails_and_is_never_skipped(self):
+        src = s.make_source(self.tmp, extra=(CHECK_REL,))
+        code, lines, text = check(src, self.tmp / "run", "--example", "nanochat_cpu")
+        self.assertEqual((code, lines), (1, {"build": "FAIL"}), text)
 
 
 if __name__ == "__main__":

@@ -25,6 +25,7 @@ SCRIPT_REL = f"{TEMPLATE_REL}/new_workspace.py"
 KIT = ROOT / "os-build" / "import"
 PROJECT_GIT = ROOT / "research-skills-hub/open-paper-skills/research-project-manager/scripts/project_git.py"
 FIVE = ("paper-search", "paper-wiki-manager", "project-dispatch", "research-project-manager", "research-skill-installer")
+IDEA = "ideas/nanochat-cpu-baseline.md"  # the example's idea file: absent from the import kit's default export
 
 
 def manifest(template: Path = TEMPLATE) -> dict:
@@ -50,8 +51,9 @@ def load_module(path: Path, name: str):
 
 
 def template_files(m: dict) -> List[str]:
-    """The template's own files a source needs: the script, its manifest, and every stub."""
-    return [SCRIPT_REL, f"{TEMPLATE_REL}/manifest.json", *(f"{TEMPLATE_REL}/{src}" for src in m["stubs"]["files"].values())]
+    """The template's own files a source needs: the script, its manifest, every stub, and the example's stub editions."""
+    return [SCRIPT_REL, f"{TEMPLATE_REL}/manifest.json", *(f"{TEMPLATE_REL}/{src}" for src in m["stubs"]["files"].values()),
+            *(f"{TEMPLATE_REL}/{src}" for src in m["example"]["stubs"].values())]
 
 
 def make_source(base: Path, extra: Tuple[str, ...] = ()) -> Path:
