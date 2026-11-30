@@ -428,7 +428,23 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       Lease before `adopt` is by instruction, not enforced. Shown on a
       scratch copy, on macOS: after `new`, a clean clone that lacks the
       project's folder passes `verify.sh` with `CI=true`, the generator, the
-      frontend build, and the endpoint tests. Next,
+      frontend build, and the endpoint tests. On the Human Owner's word of
+      2026-11-30 (「开始 PR 6」) design §7's PR 6 is built in three stages
+      (row "New workspace command" in Decisions). **Stage 1, pull request
+      #76:** [`os-ui/workspace-template/`](os-ui/workspace-template/README.md)
+      holds the manifest of what a new workspace gets, its stubs with the
+      workspace's `AGENTS.md`, `new_workspace.py`, which builds a workspace
+      beside the target and renames it into place with one guarded
+      `git init` and no commit, and `check_workspace.py`, which CI runs as
+      "A new workspace builds and works". No screen calls it yet. A second
+      agent attacked it in four passes; the pull request lists them and the
+      README's Limits hold what is conceded. **Still to build:** stage 2,
+      the example (its bundle, the clone, `adopt`); stage 3, `--refresh`.
+      **Waiting on the Human Owner from stage 1:** what belongs in the
+      workspace's [`AGENTS.md` stub](os-ui/workspace-template/stubs/AGENTS.md);
+      whether a new workspace gets a `LICENSE`; the authorship lines that
+      end two shipped skills' `SKILL.md`; and, at PR 8, what the app does
+      with a target whose parent another agent can write. Next,
       in this repository: step 3's remaining pull requests, each page after
       its mockup. Every step 3 pull request that adds or removes a product file
       updates [`os-build/import/manifest.json`](os-build/import/manifest.json)
@@ -984,6 +1000,7 @@ and third-party plugins may not ship host-side code although Q29 said 「允许�
 | Git version for the Code view | The Code view's Git handler needs Git 2.45 or later (for `--no-lazy-fetch`) and says so below that, rather than running with fewer guards; stock Ubuntu 24.04 (2.43) and Debian 12 (2.39) fall short. Default taken by the agent on 2026-11-22 after an independent security review, reported to the Human Owner, not yet confirmed by them | Serve Git 2.41 to 2.44 by refusing repositories with a promisor remote, as recorded under S6a-1 in [os-ui/PLUGINS.md](os-ui/PLUGINS.md); it needs its own CI job on stock Ubuntu 24.04 Git |
 | Selected text on screen | When a view offers a selection, the ask bar shows the start and size of the text. A reference chip opens its "Sent before your message, exactly:" text by itself only when the quote comes from a PDF (Human Owner, 2026-11-23, choosing among screenshots: 「仅 PDF 自动展开」): a chip from the Code view is added closed, as in mockup C, and opens on a click; a chip from the Paper view, or from any view the host has not listed as quoting exactly what it draws, opens by itself, because an independent review showed a PDF's text layer putting text the page does not show into a quote. The ask bar's extra lines depart from mockup C on the agent's default, shown to the Human Owner in the same screenshots | The list is `QUOTES_AS_DRAWN` in `os-ui/frontend/src/plugins/select.ts` (rule in [os-ui/PLUGINS.md](os-ui/PLUGINS.md)): add a view to close its chips, empty it to open every chip; the one-line ask bar is commit `270a829` reversed |
 | How the Paper view reads | Pages scroll continuously and are drawn as they come into view (mockup C pages one at a time); zoom steps go up to 300%; PDF.js draws glyphs itself (`disableFontFace`), so no font from a PDF is loaded and text can look slightly different from a system viewer; the first 1,000 pages are laid out, a page that takes more than 15 s of visible time to draw is stopped with a note, and images over 4096 × 4096 are left out. Defaults taken by the agent on 2026-11-23, the bounds after an independent review; reported to the Human Owner, not yet confirmed by them | Each is one constant or option in `os-ui/frontend/plugins/paper-view/site/` (`logic.ts`, `pdfjs.ts`), described with its measured cost in [os-ui/PLUGINS.md](os-ui/PLUGINS.md); paging one page at a time would be a change to the page's layout code |
+| New workspace command | On the Human Owner's word of 2026-11-30 (「开始 PR 6」) for design §7's PR 6, built in three stages by the directing agent's split: the template and a workspace without the example; the example; `--refresh`. Defaults taken by the directing agent, reported, not yet confirmed: the source is this repository, found from the script's own place with no option to name another; copies are the manifest's explicit file list, never a folder walk; a new workspace gets no `LICENSE`; one `git init` on `main` with no commit, by `project_git.py`'s rule; with no usable Git the command refuses before it writes; a target whose parent a sandboxed agent of another workspace can write is not protected ([`os-ui/workspace-template/README.md`](os-ui/workspace-template/README.md), Limits), and what the app does with such a target is asked at PR 8 | Remove `os-ui/workspace-template/`, its two lines in `ci.yml` and in the kit's `ci.yml` edition and import condition, and its entry in the kit's manifest |
 
 ## Deviations from the original plan
 
