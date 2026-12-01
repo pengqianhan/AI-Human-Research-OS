@@ -19,9 +19,10 @@
   Open it from disk by double-click: no server, no network, no external file.
   Choices are kept in the address after #, e.g. #screen=project&s5=B&state=nogit.
 
-  PR 8 revision (a copy, not yet chosen from): the Human Owner's choices of 2026-11-26 are
-  preselected (S1 with S2 A, S3 B, S5 A). Added for PR 8: F, the new workspace's folder when
-  another program can write the folder that holds it (A, B, C; none preselected); the Folder
+  PR 8 revision, chosen by the Human Owner on 2026-12-02: F is C, the Folder is chosen by
+  Choose… only, and the new sentences stand as drawn. The choices of 2026-11-26 are
+  preselected too (S1 with S2 A, S3 B, S5 A). Added for PR 8: F, the new workspace's folder when
+  another program can write the folder that holds it (A, B, C; C preselected); the Folder
   field shown, not typed; Git older than 2.45; every failure of Create, each with Show log; the
   progress lines in new_workspace.py's own order (EXAMPLE_STEPS, STEPS), with a first line for
   the wait before its first event; the name SuperResearch OS where HANDOFF's "App rename" row
@@ -500,21 +501,21 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
     <div class="body" tabindex="0">
       <h3>This revision, for PR 8</h3>
       <ul>
-        <li>A copy of the mockup the Human Owner chose from on 2026-11-26, revised for PR 8 before any of it is built. Their three choices are preselected: S1 with S2 A, S3 B, S5 A. The other alternatives are still one click away.</li>
-        <li>New switches. On S2, the strip's second row adds <b>F</b> (A, B, or C, none preselected), and its first row adds <b>Create fails with</b>, which steps through every failure of Create. Under <b>States</b> there are five new states: Git older than 2.45, No uv and Python 3.11, The app's template missing, Folder in a temporary folder, Folder inside another workspace.</li>
+        <li>A copy of the mockup the Human Owner chose from on 2026-11-26, revised for PR 8. Their three choices of that day are preselected: S1 with S2 A, S3 B, S5 A. On 2026-12-02 they chose this revision's three open items as recommended: F is C, the Folder is chosen by Choose… only, and the new sentences stand as drawn. The other alternatives are still one click away.</li>
+        <li>New switches. On S2, the strip's second row adds <b>F</b> (A, B, or C; C is chosen and preselected), and its first row adds <b>Create fails with</b>, which steps through every failure of Create. Under <b>States</b> there are five new states: Git older than 2.45, No uv and Python 3.11, The app's template missing, Folder in a temporary folder, Folder inside another workspace.</li>
         <li><b>Words on show</b>, the strip's last row, lists the sentences of the state, F choice, and failure you picked, each tagged: <i>from the design</i> (§6, including the words §6 keeps from today's app), <i>renamed</i> (§6's words with the app's new name), <i>today's app</i> (shown by the app today, not in §6), or <i>new</i> (not approved before). The end of these notes lists every sentence this revision adds or changes.</li>
         <li>The Folder field is not typed any more. Choose… opens the system's folder chooser, and the field shows the path chosen. Before a folder is chosen it reads "No folder chosen yet." (new). The chooser itself cannot be drawn, so a caption under the field gives its title and button (new).</li>
         <li>The progress lines follow the command's own order (new_workspace.py, <code>EXAMPLE_STEPS</code> and <code>STEPS</code>): the example's repository is made before the files are copied. A first line (new) covers the time before the command's first event, when uv may fetch Python 3.12 on a machine's first Create. S1's check fetches nothing: with uv found, the Python row reads ok, and "ready" counts uv or Python, and Git, as §6 says.</li>
         <li>The app's name is SuperResearch OS in the window, the menu bar, the left menu, the first sentences, and the cannot-write sentence (HANDOFF Decisions, "App rename"). Every "Research OS folder" string is kept, as that row says.</li>
       </ul>
 
-      <h3>F · the folder that will hold the new workspace (yours to choose)</h3>
-      <p>new_workspace.py does not protect a new workspace whose parent folder another agent can write (its README, Limits). Such an agent can make <code>git init</code> run its own program, send writes elsewhere through a link, or replace the workspace once it is made. None of A, B, C is preselected. Pick one in the strip's second row on S2, then pick "Folder in a temporary folder" or "Folder inside another workspace" under <b>States</b> to see it act.</p>
+      <h3>F · the folder that will hold the new workspace (chosen on 2026-12-02: C)</h3>
+      <p>new_workspace.py does not protect a new workspace whose parent folder another agent can write (its README, Limits). Such an agent can send writes elsewhere through a link, keep a changed copy, or replace the workspace once it is made. (That it could make <code>git init</code> run its own program was closed on 2026-12-02: Python now writes the empty repository.) C is preselected; A and B are one click away in the strip's second row on S2. Pick "Folder in a temporary folder" or "Folder inside another workspace" under <b>States</b> to see it act.</p>
       <ul>
         <li><b>A, say it.</b> One line under Folder, on every S2. Cost: only the words. It protects nothing: the person has to know which folders an agent can write, and nothing checks the folder.</li>
         <li><b>B, refuse it.</b> A folder in a temporary folder, or inside another workspace, gets a sentence and Create is disabled. Cost: one rule in the app for each kind of place, each held by a test that fails without it. It can refuse a folder the person meant, and it cannot see every folder an agent can write. It also refuses the tests' own temporary targets, so the tests need a seam to get past it.</li>
         <li><b>C, warn.</b> The same folders get a warning, and Create stays enabled. Cost: B's rule and its tests, as a warning only. The tests keep their temporary targets and check the warning; it protects only when the warning is read.</li>
-        <li><b>The directing agent recommends C</b>: a warning only where the app can see the risk, never a refusal of a folder the person chose.</li>
+        <li><b>Chosen by the Human Owner on 2026-12-02: C</b>, as the directing agent recommended: a warning only where the app can see the risk, never a refusal of a folder the person chose.</li>
       </ul>
 
       <h3>Git older than 2.45</h3>
@@ -669,7 +670,7 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
     placeholder: "Message Claude Code (Enter to send, Shift+Enter for a new line)"
   };
   /* =================================================================
-     PR 8 revision: words §6 does not give, proposed for the Human Owner (all new).
+     PR 8 revision: words §6 does not give (all new); the Human Owner took them as drawn on 2026-12-02.
      <v>, <path>, <name> are filled in below.
      ================================================================= */
   const N = {
@@ -731,9 +732,9 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
       rec: 'Chosen by the Human Owner on 2026-11-26: B, so the menu and the Welcome page name the same thing the same way.',
       A: { t: 'Open Research OS Folder…', d: "Today's label, kept; nothing else changes, but the menu then says \"Folder\" under \"New Workspace…\"." },
       B: { t: 'Open Workspace…', d: 'Matches New Workspace… and the Welcome page; it costs a change to menu.ts, its test, and the client README and DESIGN that quote the old label.' } },
-    /* PR 8: F, the folder that holds the new workspace. None preselected: the Human Owner's to choose. */
-    f: { q: 'F · S2, when another program can write the folder that will hold the new workspace', options: ['A', 'B', 'C'], recommended: 'C', mark: 'directing agent recommends',
-      rec: "Yours to choose; none is preselected. The directing agent recommends C: a warning only where the app can see the risk, never a refusal of a folder you chose. Then pick a risky folder under States.",
+    /* PR 8: F, the folder that holds the new workspace. The Human Owner chose C on 2026-12-02. */
+    f: { q: 'F · S2, when another program can write the folder that will hold the new workspace', options: ['A', 'B', 'C'], recommended: 'C', mark: 'chosen 2026-12-02',
+      rec: "Chosen by the Human Owner on 2026-12-02: C, a warning only where the app can see the risk, never a refusal of a folder you chose. Pick a risky folder under States to see it.",
       A: { t: 'Say it.', d: 'One line under Folder, always. Costs only the words; it protects nothing, since nothing checks the folder.' },
       B: { t: 'Refuse it.', d: "In a temporary folder or inside another workspace, Create is disabled. One rule per kind of place, each with a test; it can refuse a folder you meant, cannot see every folder an agent can write, and also refuses the tests' own temporary targets, so the tests need a seam." },
       C: { t: 'Warn.', d: "B's rule, as a warning; Create stays enabled. The tests keep their temporary targets and check the warning; it protects only when the warning is read." } }
@@ -761,7 +762,7 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
       say: [[N.oldPy, 'new'], ['How to install', 'today'], [T.uvMissing, 'today'], ['/usr/local/bin/python3 (uv not found)', 'today']] },
     notemplate: { t: "The app's template missing", on: ['S1', 'S2'], also: "The app's own folder for new workspaces is missing or incomplete (a damaged install). Open still works.",
       say: [[N.noTemplate, 'new']] },
-    risktmp: { t: 'Folder in a temporary folder', on: ['S2'], also: 'What S2 says depends on F (strip, second row). With F not chosen, nothing is said, as the command says nothing.', say: [] },
+    risktmp: { t: 'Folder in a temporary folder', on: ['S2'], also: 'What S2 says depends on F (strip, second row). F is C: a warning, and Create stays enabled.', say: [] },
     riskws: { t: 'Folder inside another workspace', on: ['S2'], also: 'The other workspace is a Git repository, so its warning shows too. What else S2 says depends on F.',
       say: [[W.nested.replace('<path>', WSROOT), 'design']] }
   };
@@ -803,7 +804,7 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
   const S = {
     screen: 'welcome',        // welcome | new | home | project | settings
     s12: 'A', s5: 'A', s3: 'B',
-    f: '', fail: 'none',      // PR 8: F (none preselected), and how Create fails
+    f: 'C', fail: 'none',     // PR 8: F (C, chosen 2026-12-02), and how Create fails
     state: 'none', s5case: 'clean',
     ws: false, wsExample: true, // a workspace is open, and it was made with the example
     example: true, folder: '',
@@ -821,7 +822,7 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
     S.s12 = pick('s12', ['A', 'B'], 'A');
     S.s5 = pick('s5', ['A', 'B'], 'A');
     S.s3 = pick('s3', ['A', 'B'], 'B');
-    S.f = pick('f', ['A', 'B', 'C'], '');
+    S.f = pick('f', ['A', 'B', 'C'], 'C');
     S.fail = pick('fail', Object.keys(FAILS), 'none');
     S.state = pick('state', Object.keys(STATES), 'none');
     S.s5case = pick('case', Object.keys(CASES), 'clean');
