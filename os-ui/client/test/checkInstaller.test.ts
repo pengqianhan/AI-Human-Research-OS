@@ -1,0 +1,427 @@
+// scripts/check-installer.ts: one test per rule, on fixtures built in the temporary folder, and the expected map
+// from new_workspace.py's own reader against the manifest.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { after, describe, test } from "node:test";
+import type { TestContext } from "node:test";
+import { asarPaths, checkConfig, checkOut, checkPackaged, checkTemplate, expectedTemplate } from "../scripts/check-installer.ts";
+import type { Expected } from "../scripts/check-installer.ts";
+import { CLIENT, REPO, TEMPLATE, readManifest, sha256 } from "../scripts/workspace-template.ts";
+
+const HOST = process.platform;
+const roots: string[] = [];
+after(() => {
+  for (const root of roots) rmSync(root, { recursive: true, force: true });
+});
+
+function folder(): string {
+  const root = mkdtempSync(join(tmpdir(), "installer-check-"));
+  roots.push(root);
+  return root;
+}
+
+function write(root: string, rel: string, data: string, mode = 0o644): void {
+  const path = join(root, ...rel.split("/"));
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, data);
+  chmodSync(path, mode);
+}
+
+/** A link at `path`, or the test skipped where this system makes none (Windows without the right). */
+function link(t: TestContext, target: string, path: string): boolean {
+  try {
+    symlinkSync(target, path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+    t.skip("this system makes no links");
+    return false;
+  }
+}
+
+const hash = (data: string) => createHash("sha256").update(data).digest("hex");
+const IDS = ["alpha", "beta"];
+const TEMPLATE_FILES: Record<string, [string, number]> = {
+  [`${TEMPLATE}/new_workspace.py`]: ["print('the command')\n", 0o644],
+  [`${TEMPLATE}/manifest.json`]: ["{}\n", 0o644],
+  "os-harness/harness.py": ["harness\n", 0o644],
+  "tools/run.py": ["run\n", 0o755],
+};
+const BUNDLE = `${TEMPLATE}/example.bundle`;
+const EXPECTED: Expected = {
+  files: Object.fromEntries(Object.entries(TEMPLATE_FILES).map(([rel, [data, mode]]) => [rel, [hash(data), (mode & 0o100) !== 0]])),
+  bundle: BUNDLE,
+};
+
+/** A template folder holding exactly EXPECTED. */
+function template(root: string): string {
+  for (const [rel, [data, mode]] of Object.entries(TEMPLATE_FILES)) write(root, rel, data, mode);
+  write(root, BUNDLE, "a bundle\n");
+  return root;
+}
+
+/** An out/ as the build writes it, for IDS. */
+function goodOut(): string {
+  const out = folder();
+  for (const name of ["main.cjs", "main.cjs.map", "preload.cjs", "preload.cjs.map", "icon.png"]) write(out, name, name);
+  write(out, "renderer/index.html", "<html></html>");
+  write(out, "renderer/assets/index.js", "js");
+  for (const id of IDS) write(out, `plugins/${id}/plugin.json`, "{}");
+  template(join(out, "workspace-template"));
+  return out;
+}
+
+function has(problems: string[], words: string): void {
+  assert.ok(problems.some((p) => p.includes(words)), `no problem says "${words}": ${JSON.stringify(problems)}`);
+}
+
+describe("the built out/", () => {
+  test("a good out/ passes", () => {
+    assert.deepEqual(checkOut(goodOut(), EXPECTED, IDS, HOST), []);
+  });
+
+  test("no out/ fails, naming the build", () => {
+    has(checkOut(join(folder(), "out"), EXPECTED, IDS, HOST), "missing (run the build first)");
+  });
+
+  test("a name at the top the build does not write fails", () => {
+    const out = goodOut();
+    write(out, "planted.txt", "x");
+    has(checkOut(out, EXPECTED, IDS, HOST), "out/planted.txt: not a name the build writes");
+  });
+
+  test("a name the build writes, missing, fails", () => {
+    const out = goodOut();
+    rmSync(join(out, "icon.png"));
+    has(checkOut(out, EXPECTED, IDS, HOST), "out/icon.png: missing");
+  });
+
+  test("a top name of the wrong kind fails", () => {
+    const out = goodOut();
+    rmSync(join(out, "main.cjs"));
+    mkdirSync(join(out, "main.cjs"));
+    has(checkOut(out, EXPECTED, IDS, HOST), "out/main.cjs: a dir, not a file");
+  });
+
+  test("a link under renderer/ fails", (t) => {
+    const out = goodOut();
+    if (!link(t, join(out, "icon.png"), join(out, "renderer", "linked.png"))) return;
+    has(checkOut(out, EXPECTED, IDS, HOST), "out/renderer/linked.png: a link");
+  });
+
+  test("a plugin folder that is not a bundled id fails", () => {
+    const out = goodOut();
+    write(out, "plugins/gamma/plugin.json", "{}");
+    has(checkOut(out, EXPECTED, IDS, HOST), "out/plugins/gamma: not a bundled plugin");
+  });
+
+  test("a bundled plugin, missing, fails", () => {
+    const out = goodOut();
+    rmSync(join(out, "plugins", "beta"), { recursive: true });
+    has(checkOut(out, EXPECTED, IDS, HOST), "out/plugins/beta: missing");
+  });
+
+  test("the template inside out/ is held to the expected map", () => {
+    const out = goodOut();
+    write(out, "workspace-template/planted.py", "x");
+    has(checkOut(out, EXPECTED, IDS, HOST), "workspace-template/planted.py: not a file the template names");
+  });
+});
+
+describe("the template folder", () => {
+  test("exactly the expected files and the bundle pass", () => {
+    assert.deepEqual(checkTemplate(template(folder()), EXPECTED, HOST), []);
+  });
+
+  test("a file the template does not name fails", () => {
+    const root = template(folder());
+    write(root, "os-harness/extra.py", "x");
+    has(checkTemplate(root, EXPECTED, HOST), "workspace-template/os-harness/extra.py: not a file the template names");
+  });
+
+  test("a named file with other bytes fails", () => {
+    const root = template(folder());
+    write(root, "os-harness/harness.py", "harness, changed\n");
+    has(checkTemplate(root, EXPECTED, HOST), "workspace-template/os-harness/harness.py: not the source's bytes");
+  });
+
+  test("a named file with another executable bit fails", { skip: HOST === "win32" ? "no executable bit here" : false }, () => {
+    const root = template(folder());
+    chmodSync(join(root, "tools", "run.py"), 0o644);
+    has(checkTemplate(root, EXPECTED, HOST), "workspace-template/tools/run.py: not the source's executable bit");
+  });
+
+  test("on Windows the executable bit is not compared (neither Node nor Python reports one there)", () => {
+    const root = template(folder());
+    chmodSync(join(root, "tools", "run.py"), 0o644);
+    assert.deepEqual(checkTemplate(root, EXPECTED, "win32"), []);
+  });
+
+  test("a named file, missing, fails", () => {
+    const root = template(folder());
+    rmSync(join(root, "os-harness", "harness.py"));
+    has(checkTemplate(root, EXPECTED, HOST), "workspace-template/os-harness/harness.py: missing");
+  });
+
+  test("the bundle, missing, fails", () => {
+    const root = template(folder());
+    rmSync(join(root, ...BUNDLE.split("/")));
+    has(checkTemplate(root, EXPECTED, HOST), `workspace-template/${BUNDLE}: missing`);
+  });
+
+  test("a link fails, even one at a named path with the right bytes behind it", (t) => {
+    const root = template(folder());
+    const elsewhere = folder();
+    write(elsewhere, "harness.py", "harness\n");
+    rmSync(join(root, "os-harness", "harness.py"));
+    if (!link(t, join(elsewhere, "harness.py"), join(root, "os-harness", "harness.py"))) return;
+    has(checkTemplate(root, EXPECTED, HOST), "workspace-template/os-harness/harness.py: a link");
+  });
+});
+
+describe("electron-builder.yml and package.json", () => {
+  const raw = readFileSync(join(CLIENT, "electron-builder.yml"), "utf8");
+  const CONFIG = raw.replace(/\r\n/g, "\n"); // a Windows checkout may have CRLF; the edits below are written with LF
+  const PACKAGE = readFileSync(join(CLIENT, "package.json"), "utf8");
+  const pkg = JSON.parse(PACKAGE) as Record<string, unknown>;
+  const edited = (from: string, to: string) => {
+    assert.ok(CONFIG.includes(from), `electron-builder.yml no longer holds ${JSON.stringify(from)}`);
+    return CONFIG.replace(from, to);
+  };
+  const config = (text: string) => checkConfig(text, PACKAGE);
+
+  test("today's files pass, as checked out", () => {
+    assert.deepEqual(checkConfig(raw, PACKAGE), []);
+  });
+
+  test("a key this check does not know fails, at the top and below", () => {
+    has(config(`${CONFIG}compression: maximum\n`), "electron-builder.yml compression: a key this check does not know");
+    has(config(edited('  identity: "-"\n', '  identity: "-"\n  entitlements: x.plist\n')), "electron-builder.yml mac.entitlements: a key this check does not know");
+    has(config(edited("  hardenedRuntime: false\n", "  hardenedRuntime: false\n  files:\n    - out/**/*\n")), "electron-builder.yml mac.files: a key this check does not know");
+  });
+
+  test("each key that would put more into the package is refused by name, wherever it is", () => {
+    has(config(`${CONFIG}extraFiles:\n  - from: out/x\n    to: x\n`), "electron-builder.yml extraFiles: refused");
+    has(config(`${CONFIG}asarUnpack:\n  - "**/*.py"\n`), "electron-builder.yml asarUnpack: refused");
+    has(config(`${CONFIG}extends: other.yml\n`), "electron-builder.yml extends: refused");
+    has(config(`${CONFIG}extraMetadata:\n  main: other.cjs\n`), "electron-builder.yml extraMetadata: refused");
+    has(config(edited("  output: release\n", "  output: release\n  app: elsewhere\n")), "electron-builder.yml directories.app: refused");
+    has(config(edited("win:\n", "win:\n  extraFiles:\n    - x\n")), "electron-builder.yml win.extraFiles: refused");
+  });
+
+  test("a value of the wrong type fails", () => {
+    has(config(edited("asar: true", 'asar: "true"')), "electron-builder.yml asar: not a boolean");
+    has(config(edited("icon: out/icon.png", "icon: [out/icon.png]")), "electron-builder.yml icon: not a string");
+    has(config(edited("  - package.json\n", "  - package.json\n  - [out/x]\n")), "electron-builder.yml files: not a list of strings");
+    has(config(edited("  target:\n    - target: dmg\n      arch: [arm64, x64]\n", "  target: dmg\n")), "electron-builder.yml mac.target: not a list");
+    has(config(edited("    - target: nsis\n      arch: [x64, arm64]\n", "    - nsis\n")), "electron-builder.yml win.target[0]: not a mapping");
+  });
+
+  test("a files pattern outside out/ and package.json fails, a way up out of out/ too", () => {
+    has(config(edited("  - package.json\n", "  - package.json\n  - node_modules/**\n")), "files: node_modules/** is outside out/ and package.json");
+    has(config(edited("  - package.json\n", "  - package.json\n  - out/../../../memory/**\n")), "files: out/../../../memory/** is outside out/ and package.json");
+    has(config(edited("  - package.json\n", "  - package.json\n  - out/..\\..\\..\\memory/**\n")), "is outside out/ and package.json");
+  });
+
+  test("files without the template's exclusion fails (it would be packed into app.asar too)", () => {
+    has(config(edited('  - "!out/workspace-template/**"\n', "")), "the template is not kept out of app.asar");
+  });
+
+  test("extraResources other than exactly the template's entry fails", () => {
+    has(config(edited("    to: workspace-template\n", "    to: elsewhere\n")), "extraResources: not exactly the template's entry");
+    has(config(edited("    to: workspace-template\n", "    to: workspace-template\n  - from: out/../../../memory\n    to: memory\n")), "extraResources: not exactly the template's entry");
+  });
+
+  test("YAML this reader does not read fails: an anchor, a tag, a flow mapping, a plain value it would split otherwise, an unclosed quote or list, a quoted key, a missing value, a duplicate key, a second document, odd indentation", () => {
+    has(config(edited("appId: ", "appId: &id ")), "a value this reader does not read");
+    has(config(edited("icon: out/icon.png", "icon: !!str out/icon.png")), "a value this reader does not read");
+    has(config(edited("publish: null", "publish: {provider: github}")), "a value this reader does not read");
+    has(config(edited("copyright: MIT License", "copyright: MIT: License")), "a value this reader does not read");
+    has(config(edited("copyright: MIT License", "copyright: it's MIT # extraFiles")), "a value this reader does not read");
+    has(config(edited("copyright: MIT License", "copyright: MIT:")), "a value this reader does not read");
+    has(config(edited("arch: [arm64, x64]", "arch: [arm64, x64")), "a flow list this reader does not read");
+    has(config(edited('identity: "-"', 'identity: "-')), "a double-quoted string this reader does not read");
+    has(config(edited('identity: "-"', "identity: '-")), "a single-quoted string this reader does not read");
+    has(config(edited("appId: ", '"appId": ')), "not a key this reader reads");
+    has(config(`${CONFIG}compression:\n`), "compression has no value");
+    has(config(edited("  - from: out/workspace-template\n    to: workspace-template\n", "  - from:\n")), "an empty value");
+    has(config(edited("  - package.json\n", "  - package.json\n  -\n")), "an empty list item");
+    has(config(`${CONFIG}asar: true\n`), "asar twice");
+    has(config(edited("    to: workspace-template\n", "    to: workspace-template\n    to: other\n")), "to twice");
+    has(config(`${CONFIG}---\nappId: x\n`), "a document marker");
+    has(config(edited("icon: out/icon.png\n", "icon: out/icon.png\n   extraFiles: x\n")), "indentation this reader does not read");
+  });
+
+  test("a control character fails anywhere: a tab, and a lone carriage return (a line break to electron-builder), in a comment too", () => {
+    has(config(edited("asar: true", "asar:\ttrue")), "a control character");
+    has(config(edited("publish: null\n", "publish: null\rextraFiles:\r  - x\n")), "a control character");
+    has(config(edited("# electron-builder configuration", "# electron-builder\rextraFiles:\r  - x\r# configuration")), "a control character");
+  });
+
+  test("a character other than printable ASCII outside a comment fails (inside one it is read past: line 2 holds one)", () => {
+    has(config(edited("productName: SuperResearch OS", "productName: SuperResearch OS")), "a character other than printable ASCII outside a comment");
+  });
+
+  test("package.json with a build key fails (electron-builder reads it in place of electron-builder.yml)", () => {
+    has(checkConfig(CONFIG, JSON.stringify({ ...pkg, build: { files: ["**/*"] } })), "package.json: a build key");
+  });
+
+  test("package.json with dependencies fails (they are packed into app.asar)", () => {
+    has(checkConfig(CONFIG, JSON.stringify({ ...pkg, dependencies: { leftpad: "1.0.0" } })), "package.json: dependencies");
+    has(checkConfig(CONFIG, JSON.stringify({ ...pkg, optionalDependencies: {} })), "package.json: optionalDependencies");
+  });
+
+  test("package.json naming react-scripts or electron-webpack fails (electron-builder then extends the configuration)", () => {
+    const dev = pkg.devDependencies as Record<string, string>;
+    has(checkConfig(CONFIG, JSON.stringify({ ...pkg, devDependencies: { ...dev, "electron-webpack": "2.8.2" } })), "package.json: electron-webpack");
+    has(checkConfig(CONFIG, JSON.stringify({ ...pkg, devDependencies: { ...dev, "react-scripts": "5.0.1" } })), "package.json: react-scripts");
+  });
+
+  test("package.json that is not JSON fails", () => {
+    has(checkConfig(CONFIG, "{"), "package.json: not JSON");
+  });
+});
+
+/** An asar archive whose header lists `paths` (files with no content; folders implied by the paths). */
+function asar(file: string, paths: string[]): void {
+  type Node = { files: Record<string, unknown> };
+  const index: Node = { files: {} };
+  for (const path of paths) {
+    let node = index;
+    const parts = path.split("/");
+    parts.forEach((part, i) => {
+      if (i === parts.length - 1) node.files[part] = { size: 0, offset: "0" };
+      else node = (node.files[part] ??= { files: {} }) as Node;
+    });
+  }
+  asarRaw(file, Buffer.from(JSON.stringify(index)));
+}
+
+/** An asar header around `json` as given (asar's pickle: payload size, string length, string, padding to 4). */
+function asarRaw(file: string, json: Buffer, length = json.length): void {
+  const padded = Math.ceil(json.length / 4) * 4;
+  const header = Buffer.alloc(8 + padded);
+  header.writeUInt32LE(4 + padded, 0);
+  header.writeUInt32LE(length, 4);
+  json.copy(header, 8);
+  const size = Buffer.alloc(8);
+  size.writeUInt32LE(4, 0);
+  size.writeUInt32LE(header.length, 4);
+  writeFileSync(file, Buffer.concat([size, header]));
+}
+
+describe("the packaged app's resources folder", () => {
+  function resources(extra: string[] = []): string {
+    const root = folder();
+    asar(join(root, "app.asar"), ["out/main.cjs", "out/renderer/index.html", "package.json"]);
+    template(join(root, "workspace-template"));
+    for (const name of extra) write(root, name, "x");
+    return root;
+  }
+
+  test("app.asar, the template, and the named entries pass", () => {
+    assert.deepEqual(checkPackaged(resources(["icon.icns"]), EXPECTED, HOST, { "icon.icns": "the app icon" }), []);
+  });
+
+  test("an entry beside app.asar that the table does not name fails", () => {
+    has(checkPackaged(resources(["icon.icns"]), EXPECTED, HOST, {}), "resources/icon.icns: not an entry the package may hold");
+  });
+
+  test("an OS with no table fails closed", () => {
+    has(checkPackaged(resources(), EXPECTED, "aix"), "no accepted entries for aix");
+  });
+
+  test("the template inside app.asar fails", () => {
+    const root = resources();
+    asar(join(root, "app.asar"), ["out/main.cjs", "out/workspace-template/os-ui/workspace-template/manifest.json"]);
+    has(checkPackaged(root, EXPECTED, HOST, {}), "resources/app.asar: holds out/workspace-template");
+  });
+
+  test("an asar header that cannot be read fails, each way", () => {
+    const root = resources();
+    const file = join(root, "app.asar");
+    writeFileSync(file, "not an archive");
+    has(checkPackaged(root, EXPECTED, HOST, {}), "not an asar header");
+    writeFileSync(file, Buffer.from([4, 0, 0, 0, 255, 255, 255, 0]));
+    has(checkPackaged(root, EXPECTED, HOST, {}), "an asar header of 16777215 bytes");
+    asarRaw(file, Buffer.from('{"files":{}}'), 4096);
+    has(checkPackaged(root, EXPECTED, HOST, {}), "an asar index longer than its header");
+    asarRaw(file, Buffer.from("{not json}"));
+    has(checkPackaged(root, EXPECTED, HOST, {}), "an asar index that is not JSON");
+    asarRaw(file, Buffer.from('{"out":{}}'));
+    has(checkPackaged(root, EXPECTED, HOST, {}), "an asar index without files");
+    asarRaw(file, Buffer.from("null"));
+    has(checkPackaged(root, EXPECTED, HOST, {}), "an asar index without files");
+  });
+
+  test("app.asar, missing, fails", () => {
+    const root = resources();
+    rmSync(join(root, "app.asar"));
+    has(checkPackaged(root, EXPECTED, HOST, {}), "resources/app.asar: missing");
+  });
+
+  test("an app.asar that is not a file fails", () => {
+    const root = resources();
+    rmSync(join(root, "app.asar"));
+    mkdirSync(join(root, "app.asar"));
+    has(checkPackaged(root, EXPECTED, HOST, {}), "resources/app.asar: a dir, not a file");
+  });
+
+  test("a workspace-template that is a link fails, even to a good template", (t) => {
+    const root = resources();
+    rmSync(join(root, "workspace-template"), { recursive: true });
+    if (!link(t, template(folder()), join(root, "workspace-template"))) return;
+    has(checkPackaged(root, EXPECTED, HOST, {}), "resources/workspace-template: a link, not a dir");
+  });
+
+  test("the template, missing, fails", () => {
+    const root = resources();
+    rmSync(join(root, "workspace-template"), { recursive: true });
+    has(checkPackaged(root, EXPECTED, HOST, {}), "resources/workspace-template: missing");
+  });
+
+  test("the packaged template is held to the expected map", () => {
+    const root = resources();
+    write(root, "workspace-template/planted.py", "x");
+    has(checkPackaged(root, EXPECTED, HOST, {}), "workspace-template/planted.py: not a file the template names");
+  });
+
+  test("the asar reader lists every path the header holds", () => {
+    const file = join(folder(), "app.asar");
+    asar(file, ["out/main.cjs", "out/plugins/a/plugin.json"]);
+    assert.deepEqual(asarPaths(file).sort(), ["out", "out/main.cjs", "out/plugins", "out/plugins/a", "out/plugins/a/plugin.json"]);
+  });
+});
+
+describe("the expected map, from new_workspace.py's own reader", () => {
+  test("it names each file the manifest implies, with the source's bytes and executable bit, and the bundle", () => {
+    const m = readManifest();
+    const expected = expectedTemplate();
+    const derived = new Set([
+      `${TEMPLATE}/new_workspace.py`,
+      `${TEMPLATE}/manifest.json`,
+      ...m.copies.files,
+      ...m.example.copies,
+      ...Object.values(m.stubs.files).map((src) => `${TEMPLATE}/${src}`),
+      ...Object.values(m.example.stubs).map((src) => `${TEMPLATE}/${src}`),
+    ]);
+    assert.deepEqual(Object.keys(expected.files).sort(), [...derived].sort());
+    assert.equal(expected.bundle, m.example.bundle);
+    for (const [rel, [digest, executable]] of Object.entries(expected.files)) {
+      const path = join(REPO, ...rel.split("/"));
+      assert.equal(digest, sha256(path), rel);
+      if (HOST !== "win32") assert.equal(executable, (lstatSync(path).mode & 0o100) !== 0, rel);
+    }
+  });
+
+  test("a source the reader refuses stops the check, with the reader's reason", () => {
+    const root = folder();
+    write(root, `${TEMPLATE}/new_workspace.py`, readFileSync(join(REPO, TEMPLATE, "new_workspace.py"), "utf8"));
+    write(root, `${TEMPLATE}/manifest.json`, JSON.stringify(readManifest())); // names files this folder does not hold
+    write(root, ".python-version", readFileSync(join(REPO, ".python-version"), "utf8"));
+    assert.throws(() => expectedTemplate(root), /new_workspace\.py's reader refused the source: \{"refused":"bad-manifest"/);
+  });
+});
