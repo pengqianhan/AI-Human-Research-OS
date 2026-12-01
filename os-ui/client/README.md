@@ -72,7 +72,16 @@ Windows, set such variables as user environment variables.
 ## Develop and build
 
 Run from `os-ui/client` (Node 22.18+; the build installs the frontend's
-packages on first use):
+packages on first use). Building also needs, unlike running the app:
+
+- [uv](https://docs.astral.sh/uv/getting-started/installation/), with the
+  pinned Python already installed (`uv python install "$(cat ../../.python-version)"`):
+  the build never downloads one and uses no other Python;
+- Git 2.45 or later, in a checkout whose `HEAD` holds the example project (a
+  clone of this repository does).
+
+Both serve the workspace template the installer carries (below). A build
+that misses one stops with one line that names it.
 
 ```bash
 npm ci
@@ -93,9 +102,183 @@ installers can only be built on their own OS.
 main process (`out/main.cjs`, bundled with the shared endpoints in
 [../frontend/server](../frontend/server/)), the preload, each bundled plugin's
 manifest from [../frontend/plugins](../frontend/plugins/) (`out/plugins/`;
-the build fails if one is missing), and the icon from
-[docs/brand](../../docs/brand/README.md). At start the app logs the plugins
-it loaded (`plugins: paper-wiki`) and any it could not, as `ERROR` lines.
+the build fails if one is missing), the icon from
+[docs/brand](../../docs/brand/README.md), and the workspace template
+(`out/workspace-template/`). At start the app logs the plugins it loaded
+(`plugins: paper-wiki`) and any it could not, as `ERROR` lines.
+
+The workspace template is a source that
+[new_workspace.py](../workspace-template/README.md) makes a workspace from,
+with no repository: every file the command opens to build one with and
+without the example, at its own path, and the example's bundle, built by this
+checkout's `new_workspace.py --build-example-bundle` through uv with the
+pinned Python ([scripts/workspace-template.ts](scripts/workspace-template.ts)).
+That is a Python of the pinned version chosen by uv, normally uv's managed
+one. uv is started from a new empty folder outside the checkout (real paths
+compared), with `--no-config` and without `VIRTUAL_ENV` and `CONDA_PREFIX`
+in its environment, so a `.venv` at the checkout's root does not choose it.
+A `.venv` in a parent of the temporary folder, or `UV_PYTHON_PREFERENCE`, can
+still choose another Python of that version.
+The installer carries it beside `app.asar`, as `workspace-template/` in the
+app's resources folder, since Python reads no file inside an asar
+(`extraResources` in [electron-builder.yml](electron-builder.yml)).
+
+electron-builder copies a folder through one walker that drops every file
+named `.gitkeep` or `.DS_Store`, whatever the patterns say (`WALKER_DROPS` in
+[scripts/check-installer.ts](scripts/check-installer.ts) names the source
+line), and the AppImage target copies the whole app folder through it a second
+time into its stage (`app-builder-lib/out/targets/appimage/appImageUtil.js`,
+lines 24 and 59), past anything `extraResources` could add. That copy makes no
+empty folder, adds read for everyone and execute for group and others where
+the owner has it, and `mksquashfs -all-root` makes root the owner. So the
+template holds no file with either name (its three `.gitkeep` placeholders
+come as stubs: [../workspace-template/README.md](../workspace-template/README.md),
+"What is copied"), and since a template folder with no file would not survive
+an AppImage, the manifest must never rely on one.
+
+### The installer check
+
+It catches files that reach the installer by mistake; it does not look
+inside the app's JavaScript bundles, and it trusts code the build runs.
+
+`node scripts/check-installer.ts`, after `npm run build`, holds `out/` and
+the packaging config to the files Git tracks and to their places. CI's
+required job runs it with its tests
+([test/checkInstaller.test.ts](test/checkInstaller.test.ts)), and every row
+of the desktop workflow runs it right after its build. What it holds:
+**bundles are held by place; every other file in `out/` is a file Git
+tracks, byte for byte, or the example's bundle.** Held by place means the
+check sees that the file is where a bundle belongs and does not read it. The
+bundles are `main.cjs` and `preload.cjs` (and their maps, which the package
+leaves out), `renderer/index.html` and the files under `renderer/assets/`,
+and each plugin's `site/main.js` where Git tracks its `site/main.ts`. "Git
+tracks" means the index (`ls-files -s`); on CI's checkout that is the
+commit. Node starts uv and nothing else; what Git tracks comes through the
+check's Python, by `project_git.py`'s guarded Git (read-only), as
+`check_workspace.py` reads it, and the probe keeps only the paths it needs
+before it decodes them. A source with no `.git`, or no Git by that rule,
+fails the check with one line; it never skips.
+
+- **`out/`** holds exactly the names the build writes, each of its kind, and
+  `plugins/` exactly the bundled plugins. `icon.png` is the tracked
+  `docs/brand/app-icon.png`; every other file of `renderer/` is the tracked
+  file at the same path under `os-ui/frontend/public/`; every other file of
+  `plugins/<id>/` is the tracked file at the same path under
+  `os-ui/frontend/plugins/<id>/`. An untracked or ignored file on disk is no
+  source, and neither is a tracked file's unstaged edit: an untracked file
+  of `public/` that the build copies into `out/renderer/` fails, and so does
+  a Windows checkout with `core.autocrlf=true`. The build removes the dev
+  server's `state.json` and `paper-wiki/` copy from `out/renderer/`, so those
+  ignored caches pass. vite copies all of `public/` into `out/renderer/`, so
+  anything named `assets` or `index.html` directly under the checkout's
+  `os-ui/frontend/public/` would land in a bundle place, where the check does
+  not read: the check fails on it with one line, tracked or not.
+  No file in `out/` is a link, has a second name (a hard link), or is named
+  `.gitkeep` or `.DS_Store`; and no link may sit under the checkout's
+  `os-ui/frontend/public/` or a plugin's `site/`.
+- **`out/workspace-template/`** holds exactly the files `new_workspace.py`'s
+  own reader (`read_plan` and `read_source`) needs to build a workspace with
+  and without the example, each with the source's bytes and executable bit
+  (the bit is not compared on Windows, where neither Node nor Python reports
+  one) and the bytes Git tracks at its path, and the bundle; no link and
+  nothing else. None of those files may be named `.gitkeep` or `.DS_Store`:
+  the line says why and to deliver it as a stub instead. The reader runs in
+  a Python of the pinned version chosen by uv, which the check starts as the
+  build does (above): from a new empty folder outside the checkout, real
+  paths compared, with `--no-config` and without `VIRTUAL_ENV` and
+  `CONDA_PREFIX`; a `.venv` in a parent of the temporary folder, or
+  `UV_PYTHON_PREFERENCE`, can still choose another Python of that version.
+  The check does not depend on which one runs it, because the reader's code
+  is the checkout's and the example's commit id is pinned. The check imports
+  nothing from the
+  assembler ([scripts/workspace-template.ts](scripts/workspace-template.ts)):
+  its hash, its lookup of uv and of the pin, and its paths are its own. Both
+  it and the build run `os-ui/frontend/plugins/bundled.ts` (the bundled
+  plugins' list) and this checkout's `new_workspace.py`.
+- **`electron-builder.yml`** holds only keys the check knows, at every
+  level, read by a strict reader of the YAML the file uses. The keys that
+  would add to the package (`extraFiles`, `asarUnpack`, `extends`,
+  `directories.app`, `extraMetadata`, a per-platform `files` or
+  `extraResources`) fail by name. `files` sources are only `out/…` and
+  `package.json`, with the template kept out of `app.asar`; `extraResources`
+  is exactly the template's folder. `artifactName`, the output folder, the
+  build-resources folder, the icon, `asar`, and `publish` (a plain `null`)
+  are pinned, and no other string holds a `${` macro (electron-builder
+  expands `${env.X}` from the environment).
+- **Beside `electron-builder.yml`**, nothing electron-builder reads with no
+  key naming it exists: `resources/` (it takes installer files from it by
+  name), `app/` or `www/` (it packages either in place of this folder when it
+  holds a `package.json`), and `electron-builder.env` (its command line loads
+  it into the environment of what it starts).
+- **`package.json`**'s `scripts` are exactly today's (a new one, such as a
+  `postbuild`, runs with npm and could write into `out/`); it has no `build`
+  key, no dependencies, and neither `react-scripts` nor `electron-webpack`
+  (electron-builder would extend the configuration with its preset).
+- **What was packaged**, on each row of the
+  [desktop workflow](../../.github/workflows/desktop.yml) after electron-builder
+  (`check-installer.ts packaged release`, then `installers release <scratch>`):
+  the unpacked app's resources folder, then the same folder inside each
+  installer the row built, opened under the runner's temporary folder (the
+  `.deb` with `dpkg-deb`, the AppImage with its own `--appimage-extract`, the
+  `.dmg` attached read-only with `hdiutil`, the NSIS `.exe` and the app
+  archive inside it with 7-Zip). Each holds `app.asar` (whose header lists no
+  `out/workspace-template`), `workspace-template/` held to the expected files
+  as above, and beside them only what the OS's table in the script names for
+  that form, each with what it is and each required one there:
+  `apparmor-profile` in the unpacked app and the `.deb` (optional in an
+  AppImage only: the deb target writes it while the AppImage copies, in
+  parallel), `elevate.exe` on Windows, `icon.icns` and Electron's empty
+  `*.lproj` locale folders on macOS. An installer it cannot open, or a kind
+  of installer the row should have built and did not, fails.
+
+What it trusts, and what it does not see:
+
+- **It is a check against mistakes, not against code written to defeat it.**
+  It runs in the build's own job and loads the same commit's code, so
+  anything that runs code during the build or the check (a build script, a
+  module either imports such as `bundled.ts`, npm or uv configuration, the
+  Python environment uv chooses, the toolchain) can write the checkout,
+  the check, or its inputs before the check reads them. What would close
+  that is a separate job on a fresh checkout that takes `out/` as an
+  artifact; it is not built (an option put to the Human Owner). The
+  repository is public, so every tracked file CI's checkout holds is already
+  public, and `human/private/` is ignored and never in CI: the check is
+  about what the product ships, not a confidentiality barrier.
+- **It answers**, for every file in `out/` that is not a bundle: is it the
+  file Git tracks at the path it comes from, byte for byte; for every
+  bundle: does it sit in its place; and for the packaging config and
+  `package.json`: can they put anything into the installer but `out/`'s app
+  files and the template? It does not say what a bundle holds.
+- **What stays open.** The contents of `main.cjs`, `preload.cjs`,
+  `renderer/index.html`, `renderer/assets/`, and each plugin's
+  `site/main.js`: an import of a file outside `os-ui/` passes, and so does a
+  build script that writes into one of those places. So does a stale,
+  untracked `site/main.js` left in a plugin whose tracked `site/main.ts` is
+  deleted on disk: the build copies it, and it sits in its place. Code that runs during
+  the build or the check, from the commit itself or from the toolchain a
+  lockfile names (vite, esbuild, electron-builder), is trusted not to work
+  against the check: such code can change what the check reads, the check
+  itself included, and a change that also edits the check, its tests, or the
+  workflow steps that run it is not caught by them. A `-c.<key>=` override
+  that a command line in a workflow or a script passes to electron-builder
+  is not read; on the desktop rows, the check of what was packaged sees what
+  it puts into the resources folder or the template, but not a file put
+  elsewhere in the app (`extraFiles` lands beside the executable), nor what
+  `app.asar` holds besides the template's absence.
+- **The assembled folder is as trusted as the app's own code.** Whoever can
+  write the installed app's resources can already replace `main.cjs`.
+  Nothing here defends that folder after install.
+- **The source is trusted as for a build.** The manifest's path rules and
+  `read_source`'s refusals apply unchanged, because the command itself reads
+  the assembled folder. A file with uncommitted edits in the checkout goes
+  into the template with them, as into a workspace built there
+  ([../workspace-template/README.md](../workspace-template/README.md),
+  Limits), and the check then fails: it holds each template file to the
+  tracked one too. `\r\n` line ends from a Windows checkout with
+  `core.autocrlf=true` fail it the same way. The desktop workflow turns
+  `core.autocrlf` off before its checkout on Windows, so every row's
+  installer carries the committed bytes, and both template steps print a
+  bytes-only digest that is the same on every row.
 
 Useful variables:
 
@@ -289,6 +472,8 @@ os-ui/client/
   DESIGN.md              # plan and settled design
   electron-builder.yml   # packaging targets per OS
   scripts/build.mjs      # frontend build + esbuild bundles → out/
+  scripts/workspace-template.ts  # assembles out/workspace-template/; the rows' probes
+  scripts/check-installer.ts     # the installer check
   src/main/              # main process: index.ts wires the modules
   src/preload/           # window.osDesktop bridge
   src/shared/            # IPC channel names

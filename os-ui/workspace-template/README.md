@@ -23,7 +23,8 @@ uv run --no-project --python 3.12 -- python -I -B os-ui/workspace-template/new_w
 
 The first makes a workspace, with the example project when `--example` names
 it. The second, the bundle-building command, writes the example's bundle for
-the installer (PR 7's `build.mjs`). [The example](#the-example) says what both
+the installer (the desktop client's
+[build.mjs](../client/scripts/build.mjs)). [The example](#the-example) says what both
 do with it. Without `--example`, the first does exactly what it did before the
 example existed, and reads none of the example's files.
 
@@ -147,6 +148,22 @@ manifest names at the same relative path, this folder's script and manifest
 included, so the same rule finds it there. A script whose folder is not
 `os-ui/workspace-template/` refuses to run (`bad-source`, rule `layout`). No
 option names another source.
+
+**The installer's folder** is a source with no repository. The desktop
+client's build assembles it as `out/workspace-template/`: every file this
+command opens to build a workspace with and without the example (the
+manifest's copies, its stubs and the example's editions, the example's idea
+file, this script, and the manifest), each at its own path with its mode,
+and the example's bundle at the manifest's `bundle` path, built from the
+checkout by the bundle-building command. With no `.git` there, the example
+comes from that bundle ([The example](#the-example)). `tests/`,
+`check_workspace.py`, this README, and the example's own folder are not in
+it. The installer carries it beside `app.asar`, and the client's installer
+check holds it to what this command's own reader lists
+([../client/README.md](../client/README.md), "The installer check"). The
+packagers copy it file by file and make no empty folder, and drop files named
+`.gitkeep` or `.DS_Store`, so the manifest names neither and never relies on
+a folder that holds no file ([What is copied](#what-is-copied-and-what-is-not)).
 
 ## Refresh a workspace
 
@@ -276,7 +293,8 @@ a screen shows belong to the app.
   stop sent after the last event changes neither the outcome nor the exit
   status. The block is the main thread's; a second layer covers a stop that
   reaches another thread once the last event is printing. This holds where
-  the platform can block signals: not on Windows, where none of it has run.
+  the platform can block signals: not on Windows, where no stop has been
+  sent to it.
 - A caller that must choose between them trusts the last event.
 - A usage error, such as a target together with `--build-example-bundle`, or
   neither, exits 2 with argparse's own message. So do `--refresh` with a
@@ -555,17 +573,28 @@ that kit is present. Where the source is a Git checkout, the tests also pin
 each copied folder: every file Git tracks there is either a copy or named
 under `not_copied`. A file added to the harness, the generator, the project
 template, or one of the five skills therefore fails the tests until it is
-classed. The five skills are copied whole, their tests included. Two kinds of
-file are left out:
+classed. The five skills are copied whole, their tests included. The manifest
+copies 65 files. Three kinds of file are left out:
 
 - the tests of the harness and the generator, which are the product's own;
-- `LICENSE`, an open question for the Human Owner.
+- `LICENSE`, an open question for the Human Owner;
+- the project template's three `.gitkeep` placeholders (`Code/`,
+  `Code/Datasets/`, `Figs/`). The desktop installer copies this folder with
+  electron-builder, whose folder copy drops every file named `.gitkeep` or
+  `.DS_Store`, so a copy of one would never reach a workspace built from an
+  installer. Each reaches every workspace instead as a stub of the same one
+  byte, kept as `stubs/projects-folder/templates/ai_research_template/.../gitkeep`
+  (a name no packager drops), and a test holds each stub to its source's
+  bytes. A refresh rewrites copies only, so it does not restore a deleted
+  placeholder. No file a workspace gets from this folder may have either
+  name; the tests and the client's installer check both refuse one.
 
 The stubs are the source of truth for a workspace's shape. The import kit's
 rehearsal stubs are a placeholder workspace with the example's row. A test
 holds them to the same headings, tables, defaults, and links while the kit is
 present. Each stub also differs from every file the source tracks outside
-this folder.
+this folder, unless it holds only whitespace: such a file carries no one's
+content (the three placeholders hold one newline, as other tracked files do).
 
 ## Check a workspace
 
@@ -624,10 +653,13 @@ The checks:
 
    So a copy swapped during the build fails.
 4. The `.git` is what `project_git.py`'s clean-init check accepts.
-5. Nothing of the source came along. No non-empty file other than a copy may
-   have the content of a file the source tracks outside this folder. This
-   folder's stubs are the workspace's by design, so they are not compared
-   with themselves. It is skipped for one reason only: a source that is not
+5. Nothing of the source came along. No file other than a copy that holds
+   more than whitespace may have the content of a file the source tracks
+   outside this folder. A file of whitespace only carries no one's content,
+   so it cannot be the owner's content coming along; the project template's
+   `.gitkeep` stubs, one newline each, are such files. This folder's stubs
+   are the workspace's by design, so they are not compared with themselves.
+   It is skipped for one reason only: a source that is not
    a Git checkout (`SKIP`, saying so). No Git by `project_git.py`'s rule,
    with the rule's reason, or `git ls-files` failing, fails it.
 6. The stubs, `AGENTS.md` included, have no relative link the workspace
@@ -819,6 +851,12 @@ A build needs Git, so without one the build tests fail with `no-git`.
   installer or a workspace built from a checkout with uncommitted edits
   carries those edits. Nothing checks for it. The example's idea file is a
   copy like the others; the example's own files are the committed ones.
+  - Line endings too: a Windows checkout with `core.autocrlf=true`, the
+    default of GitHub's Windows images and of many Git for Windows installs,
+    holds the copies with `\r\n`, and so does what is built from it. The
+    desktop workflow turns it off before its checkout, so every installer
+    carries the committed bytes; the installer check compares with the
+    checkout it runs in, so it would not see the difference.
 - **The source repository is read by two commands**, `git rev-parse` and
   `git archive`, with project_git's guards. The source's Git is trusted with
   the script itself.
@@ -878,16 +916,36 @@ A build needs Git, so without one the build tests fail with `no-git`.
     2.55.0, and Apple Git 2.54.0 from the developer folder.
   - CI's Ubuntu job, with the Git of CI's Ubuntu image, ran the tests and
     built and checked a workspace with the example at `621cf89`.
+  - The six rows of the desktop client's workflow (Linux x64 and arm64,
+    macOS arm64 and x64, Windows x64 and arm64) at `6a75572`:
+    - the client's build ran the bundle-building command from the checkout,
+      and the bundle's SHA-256 was the same on all six and on the Mac above
+      (Python 3.12.16 on the rows, 3.12.14 on the Mac);
+    - each row built a workspace without and with the example from a copy of
+      the installer's folder moved outside the checkout (the bundle route)
+      and from the checkout (the repository route), and the two were the
+      same file for file, the example at the pin;
+    - the Git project_git chose: `/usr/bin/git` 2.56.1 on Linux, Homebrew's
+      2.56.1 on macOS arm64, `/usr/local/bin/git` 2.55.0 on macOS x64, and
+      Git for Windows 2.56.1 (its ucrt64 build on x64, clangarm64 on arm64).
+  - The same six rows at `ef60806`, after the placeholders became stubs: the
+    folder the same bytes on every row (90 entries), and every installer
+    holding it whole, both AppImages included.
   - Git 2.45, the floor, did not.
   - Each command of a build took under 0.06 s, `rev-parse` included,
     against `project_git.py`'s 10 s deadline. The check's clone, `fsck`
     and `rev-parse` of the bundle took under 0.4 s together.
-- **Windows is unrun.**
+- **Windows: only the builds above have run.** That is the bundle-building
+  command, and a build without and with the example into a target that did
+  not exist, from the installer's folder and from a checkout. The rest is
+  unrun there:
   - A rename there cannot replace a folder, so an existing empty target is
     removed just before the rename and made again if the rename fails. That
-    is not one atomic step.
-  - Neither that nor the link fallback has run on Windows.
+    is not one atomic step, and it has not run.
+  - The link fallback has not run anywhere. On both Windows rows every
+    build made its ten skill links as links (`linked` 10, `copied` 0).
   - With the example: its `.git` and files are read back by path, not by
     descriptor, so a swap there is not closed. `adopt` writes `\r\n` line
-    ends there, so the `adopt` check cannot hold.
+    ends there, so the `adopt` check cannot hold. Neither
+    `check_workspace.py` nor this folder's tests have run there.
   - The refresh goes by path there too, and has not run on Windows.

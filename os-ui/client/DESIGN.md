@@ -781,13 +781,63 @@ display). A plain log lives in `<userData>/logs/main.log` (truncated past
   `SuperResearch-OS-<version>-<os>-<arch>.<ext>`.
 - Icon: `docs/brand/app-icon.png` (1024 px), copied to `out/icon.png` at build;
   electron-builder derives `.icns` and `.ico` from it.
-- The package holds `out/main.cjs`, `out/preload.cjs`, `out/renderer/` (the
+- `app.asar` holds `out/main.cjs`, `out/preload.cjs`, `out/renderer/` (the
   frontend build without `state.json` or a `paper-wiki/` copy), `out/plugins/`
   (each bundled plugin's `plugin.json`, and its `site/` folder if it has one;
   the build fails if a `BUNDLED_IDS` entry is missing), and the icon. A
   plugin's handler code is compiled into `main.cjs`, never read from its
-  folder. Python scripts and research files are always read from the chosen
-  workspace, never bundled.
+  folder.
+- Beside `app.asar`, as `workspace-template/` in the resources folder
+  (`process.resourcesPath`; `extraResources`), the package holds the workspace
+  template, `out/workspace-template/`: every file
+  [new_workspace.py](../workspace-template/README.md) opens to make a
+  workspace with and without the example, at its own path (that script, the
+  manifest, the files it copies, its stubs and the example's editions, the
+  example's idea file), and the example's bundle. It is a source with no
+  repository; Python reads no file inside an asar. These are the only Python
+  scripts the package carries, and the app does not run them yet: every other
+  script and every research file is read from the chosen workspace.
+  electron-builder's folder copies (`extraResources`, and the AppImage
+  target's second copy of the whole app) drop files named `.gitkeep` or
+  `.DS_Store` and make no empty folder, so the template holds no such file and
+  relies on no empty folder: the project template's placeholders come as
+  stubs. Beside `app.asar` and the template, the resources folder holds only
+  `apparmor-profile` (Linux; optional in an AppImage), `elevate.exe`
+  (Windows), or `icon.icns` and Electron's empty `*.lproj` folders (macOS).
+  The Windows rows check out with `core.autocrlf` off, so every installer's
+  template is the committed bytes.
+- The installer check ([README.md](README.md), "The installer check")
+  catches files that reach the installer by mistake; it does not look
+  inside the app's JavaScript bundles, and it trusts code the build runs. It
+  holds this list: `out/` and the packaging config in `ci.yml` and on every
+  `desktop.yml` row after its build; the unpacked app and each installer on
+  every row after packaging. Bundles are held by place (the check sees that
+  the file is where a bundle belongs and does not read it); every other file
+  in `out/` is a file Git tracks, byte for byte (read from the index by
+  `project_git.py`'s guarded Git; on CI's checkout the index is the commit),
+  or the example's bundle; an untracked or ignored file on disk is no
+  source. Anything named `assets` or `index.html` directly under the
+  checkout's `os-ui/frontend/public/` fails, since vite would copy it into a
+  bundle place. The check imports nothing from the assembler
+  (`scripts/workspace-template.ts`); both run `bundled.ts`, and both run the
+  checkout's `new_workspace.py` in a Python of the pinned version chosen by
+  uv, normally uv's managed one, started from a new empty folder outside the
+  checkout (real paths compared) with `--no-config` and without
+  `VIRTUAL_ENV` and `CONDA_PREFIX`. A `.venv` in a parent of the temporary
+  folder, or `UV_PYTHON_PREFERENCE`, can still choose another Python of that
+  version;
+  the check does not depend on which, because the reader's code is the
+  checkout's and the example's commit id is pinned. It is a check against
+  mistakes, not against code written to defeat it: anything that runs code
+  during the build or the check (a build script, a module either imports,
+  npm or uv configuration, the Python environment uv chooses, the
+  toolchain) can change what it reads. A separate job on a fresh checkout
+  taking `out/` as an artifact would close that; it is not built. Also open:
+  what `main.cjs`, `preload.cjs`, `renderer/index.html`,
+  `renderer/assets/`, and each plugin's `site/main.js` contain (an import of
+  a file outside `os-ui/`, a build script writing into one of those places,
+  or a stale untracked `site/main.js` beside a tracked `site/main.ts`
+  deleted on disk, passes).
 - Version skew: renderer and endpoint code are the app's, scripts are the
   workspace's. Settings shows the app version; rebuild the app after
   pulling os-ui changes.
@@ -805,7 +855,8 @@ display). A plain log lives in `<userData>/logs/main.log` (truncated past
 | Client modules | `node --test` | settings, workspace and real paths, env import and AppImage cleanup, Python choice per platform, generator serialization, input polling, notifier, doctor, protocol routing/traversal/symlinks/CSP/415/401, plugin sites and origin isolation (a second, fake plugin), the read channel on fixture plugins (routing, methods, dot paths, roots, link and junction escapes, listings, caps, headers), the navigation guard's targets, window bounds, menu |
 | E2E | Playwright `_electron` on a copy of the repository **without** `.git` in the system temp folder, a throwaway `HOME` (uv keeps its real Python and cache), its own settings folder, and the fake agent CLI | snapshot generated, Settings, a Root Agent turn without a token prompt, a project turn's commit lines on a repository with one commit and the hash's copy, the Code view (files, Git changes, selection to a reference chip, isolation), the Paper view (PDF.js draws `paper/main.pdf` lazily, pages and zoom, selection to a reference chip, every `paper/` state, a hostile PDF, text a PDF hides shown before Send, two Reloads at once, a stalled worker, a worker that never answers, a page over its time budget and time hidden not counted, a 300,000-page PDF and a page taller than the column, pictures and a non-embedded font read from the canvas, no FontFace, isolation, the worker under the plugin policy, the vendored files as shipped), endpoint refusals, Paper Wiki isolation (no bridge, no app API, no web), the viewer's Status buttons write the note, navigation guard, sidebar regenerate, settings, no CSP violations, unusable-folder welcome |
 | Package smoke | the same E2E (`OS_CLIENT_E2E_EXECUTABLE=release`) on the unpacked app | the asar layout starts, generates, and isolates the viewer |
-| CI | `ci.yml` (required) runs the shared-core tests; `desktop.yml` (advisory, path-filtered) runs everything above, those tests included, on six OS/arch rows and uploads installers as artifacts | |
+| Installer check | `scripts/check-installer.ts` on `out/` and the config (`ci.yml`, and every `desktop.yml` row after its build), and on the unpacked app and each installer, opened (`desktop.yml`) | every file in `out/` but the bundles is a file Git tracks, byte for byte; nothing reaches the resources folder but `app.asar`, the workspace template as `new_workspace.py`'s reader lists it, and the OS's named entries |
+| CI | `ci.yml` (required) runs the shared-core tests, the client's build, the installer check and its tests, and the workspace template's moved-copy comparison; `desktop.yml` (advisory, path-filtered) runs everything above, those tests included, on six OS/arch rows, with the installer check on what each row packaged, and uploads installers as artifacts | |
 
 `erasableSyntaxOnly` and `verbatimModuleSyntax` in both tsconfigs make `tsc`
 reject what Node's type stripping cannot run. The endpoint tests need Node

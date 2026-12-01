@@ -24,6 +24,11 @@ class CopiesTest(unittest.TestCase):
         self.copies = self.m["copies"]["files"]
         self.not_copied = s.not_copied(self.m)
 
+    def test_the_example_copies_its_idea_file_and_nothing_else(self):
+        """Added in PR 7: a file added to example.copies goes into every workspace with the example, and into the
+        installer; only the idea file may be there."""
+        self.assertEqual(self.m["example"]["copies"], [s.IDEA])
+
     def test_the_lists_are_sorted_and_disjoint(self):
         self.assertEqual(self.copies, sorted(set(self.copies)))
         self.assertEqual(set(self.copies) & set(self.not_copied), set())
@@ -366,14 +371,35 @@ class StubTest(unittest.TestCase):
         self.assertEqual(on_disk, set(self.m["stubs"]["files"].values()) | set(self.m["example"]["stubs"].values()))
 
     def test_no_stub_has_the_content_of_a_file_tracked_outside_this_folder(self):
+        """Changed in PR 7: a stub of whitespace only is exempt, as in check_workspace.py's own-content: it carries no
+        one's content (the project template's .gitkeep placeholders hold one newline, as other tracked files do)."""
         listing = s.tracked()
         theirs = {}
         for rel, (_mode, oid) in listing.items():
             if not rel.startswith(s.TEMPLATE_REL + "/"):
                 theirs.setdefault(oid, rel)
         for dest, data in self.stubs.items():
+            if not data.strip():
+                continue
             with self.subTest(stub=dest):
                 self.assertNotIn(s.blob_id(data), theirs, f"same content as {theirs.get(s.blob_id(data))}")
+
+    def test_a_stub_for_a_file_not_copied_has_that_files_bytes(self):
+        """Added in PR 7: the project template's three .gitkeep placeholders are not copied (the desktop installer's
+        folder copy drops any file of that name) but each reaches a workspace as a stub of its source's bytes."""
+        not_copied = set(s.not_copied(self.m))
+        standing = {dest: data for dest, data in self.stubs.items() if dest in not_copied}
+        template = "projects-folder/templates/ai_research_template"
+        self.assertEqual(sorted(standing), [f"{template}/Code/.gitkeep", f"{template}/Code/Datasets/.gitkeep", f"{template}/Figs/.gitkeep"])
+        for dest, data in standing.items():
+            with self.subTest(stub=dest):
+                self.assertEqual(data, (s.ROOT / dest).read_bytes())
+
+    def test_no_file_a_workspace_gets_from_this_folder_has_a_name_a_packager_drops(self):
+        """Added in PR 7: electron-builder's folder copy drops files named .gitkeep or .DS_Store, so none may be a
+        source the installer carries (the desktop client's installer check holds the same rule)."""
+        sources = [*self.m["copies"]["files"], *self.m["example"]["copies"], *self.m["stubs"]["files"].values(), *self.m["example"]["stubs"].values()]
+        self.assertEqual([rel for rel in sources if rel.split("/")[-1] in (".gitkeep", ".DS_Store")], [])
 
     def test_stub_links_resolve_inside_the_new_workspace(self):
         paths = s.workspace_paths(self.m)

@@ -117,7 +117,8 @@ done)
 (cd "$out" && py -I -B os-ui/workspace-template/check_workspace.py "$out-new-workspace")
 (cd "$out" && py os-ui/generator/generate.py)
 (cd "$out/os-ui/frontend" && npm ci && npm run typecheck && npm run build && npm test)
-(cd "$out/os-ui/client" && npm ci && npx tsc --noEmit -p . && npm test && npm run build)
+(cd "$out/os-ui/client" && npm ci && npx tsc --noEmit -p . && npm test && npm run build && node scripts/check-installer.ts)
+(cd "$out/os-ui/client" && node scripts/workspace-template.ts copy out/workspace-template "$out-template" && node scripts/workspace-template.ts compare "$out-template" "$out-template-builds")
 (cd "$out/os-ui/client" && npm run test:e2e)
 py os-build/import/import_check.py --export "$out" --patterns "$patterns"
 echo "import condition: met"
@@ -127,6 +128,16 @@ These are the steps of the product's `ci.yml` and the client's own, run on
 the export without a placeholder workspace. The end-to-end suite copies the
 checkout as its workspace, so it needs one at the root until step 3 gives it
 workspaces of its own; until then that line cannot pass on the real import.
+
+From PR 7 the client's two lines before it need the export to be a
+repository whose `HEAD` holds the example (a rehearsal commits the export in
+scratch first) and the example's idea file. The build assembles the
+workspace template the installer carries, the example's idea file among its
+files, and builds the example's bundle from the committed tree; the
+installer check's tests and the comparison read the template through
+`new_workspace.py` ([os-ui/client/README.md](../../os-ui/client/README.md),
+"The installer check"). The idea file travels with the example in PR 9;
+until then those lines cannot pass on the real import either.
 
 **The example project.** The export does not run
 `check_workspace.py --example`.

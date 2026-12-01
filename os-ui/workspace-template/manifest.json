@@ -22,11 +22,8 @@
       "projects-folder/templates/ai_research_template/.gitignore",
       "projects-folder/templates/ai_research_template/AGENTS.md",
       "projects-folder/templates/ai_research_template/Baselines/Baseline_readme.md",
-      "projects-folder/templates/ai_research_template/Code/.gitkeep",
-      "projects-folder/templates/ai_research_template/Code/Datasets/.gitkeep",
       "projects-folder/templates/ai_research_template/Code/README.md",
       "projects-folder/templates/ai_research_template/Code/README_zh.md",
-      "projects-folder/templates/ai_research_template/Figs/.gitkeep",
       "projects-folder/templates/ai_research_template/PROJECT_MEMORY.md",
       "projects-folder/templates/ai_research_template/idea_graph.md",
       "projects-folder/templates/ai_research_template/index.md",
@@ -106,11 +103,19 @@
         "files": [
           "LICENSE"
         ]
+      },
+      {
+        "reason": "The project template's empty-folder placeholders. The desktop installer copies the template's folder with electron-builder, whose folder copy drops every file named .gitkeep (builder-util/out/fs.js:68), so a copy of one would never reach a workspace built from an installer. Each reaches every workspace as a stub of the same bytes instead (stubs/projects-folder/templates/ai_research_template/.../gitkeep, held equal to its source by tests/test_manifest.py); a refresh, which rewrites copies only, does not restore one.",
+        "files": [
+          "projects-folder/templates/ai_research_template/Code/.gitkeep",
+          "projects-folder/templates/ai_research_template/Code/Datasets/.gitkeep",
+          "projects-folder/templates/ai_research_template/Figs/.gitkeep"
+        ]
       }
     ]
   },
   "stubs": {
-    "about": "New files kept in this folder, each written at the path on its left. They have the shape the workspace's programs read, hold no one's research, and differ from every file the source tracks outside this folder (pinned by tests/test_manifest.py). The .gitignore stub is kept as stubs/gitignore so that it is not an ignore file of the source.",
+    "about": "New files kept in this folder, each written at the path on its left. They have the shape the workspace's programs read, hold no one's research, and differ from every file the source tracks outside this folder (pinned by tests/test_manifest.py), unless they hold only whitespace: such a file carries no one's content. The .gitignore stub is kept as stubs/gitignore so that it is not an ignore file of the source; the project template's three placeholders are kept as stubs/.../gitkeep, a name no packager drops, with the bytes of the .gitkeep files they stand for (see not_copied).",
     "files": {
       ".gitignore": "stubs/gitignore",
       "AGENTS.md": "stubs/AGENTS.md",
@@ -125,7 +130,10 @@
       "paper-wiki/papers/index.md": "stubs/paper-wiki/papers/index.md",
       "paper-wiki/sources/index.md": "stubs/paper-wiki/sources/index.md",
       "paper-wiki/topics/index.md": "stubs/paper-wiki/topics/index.md",
-      "projects-folder/index.md": "stubs/projects-folder/index.md"
+      "projects-folder/index.md": "stubs/projects-folder/index.md",
+      "projects-folder/templates/ai_research_template/Code/.gitkeep": "stubs/projects-folder/templates/ai_research_template/Code/gitkeep",
+      "projects-folder/templates/ai_research_template/Code/Datasets/.gitkeep": "stubs/projects-folder/templates/ai_research_template/Code/Datasets/gitkeep",
+      "projects-folder/templates/ai_research_template/Figs/.gitkeep": "stubs/projects-folder/templates/ai_research_template/Figs/gitkeep"
     }
   },
   "links": {

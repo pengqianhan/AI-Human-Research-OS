@@ -31,8 +31,9 @@ The checks, each printed as OK, FAIL, REPORT (never fails), or SKIP with its rea
                  and each stub has its source's bytes and executable bit, each link its target, and viz.html
                  the bytes generate_visualization writes for the template's wiki stubs
   git-clean      the finished .git is what project_git's clean-init check accepts
-  own-content    no non-empty file of the workspace other than a copy has the content of a file the source
-                 tracks outside this template folder; skipped for one reason only, a source that is not a Git
+  own-content    no file of the workspace other than a copy, holding more than whitespace, has the content of a file
+                 the source tracks outside this template folder (a file of whitespace only carries no one's content,
+                 so it cannot be the owner's content coming along); skipped for one reason only, a source that is not a Git
                  checkout (NotACheckout); no Git by project_git's rule, or `git ls-files` failing, fails it
   stub-links     the stubs, AGENTS.md included, have no relative link the workspace lacks
   copy-links     the copies' relative links the workspace lacks (REPORT)
@@ -543,7 +544,7 @@ def checks(argv: Optional[List[str]], report: Report) -> int:
         clashes = []
         for rel, path in sorted(workspace_files(ws).items()):
             data = path.read_bytes()
-            if rel not in copies and rel not in exception and data and blob_id(data) in theirs:
+            if rel not in copies and rel not in exception and data.strip() and blob_id(data) in theirs:
                 clashes.append(f"{rel} has the content of {theirs[blob_id(data)]}")
         named = f"; named exception: the example's {len(exception)} files and its idea's copy" if ex is not None else ""
         report.check("own-content", clashes, f"{len(workspace_files(ws)) - len(copies)} files other than copies checked{named}")

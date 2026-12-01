@@ -10,7 +10,15 @@ directories:
 files:
   - out/**/*
   - "!out/**/*.map"
+  - "!out/workspace-template/**"
   - package.json
+# The workspace template (scripts/build.mjs) goes beside app.asar, not in it:
+# new_workspace.py runs from it in Python, which reads no file inside an asar.
+# electron-builder's folder copies drop every file named .gitkeep or .DS_Store
+# (WALKER_DROPS in scripts/check-installer.ts), so the template holds none.
+extraResources:
+  - from: out/workspace-template
+    to: workspace-template
 icon: out/icon.png
 asar: true
 publish: null
