@@ -120,11 +120,17 @@ written by Python. No Git runs `init`, nothing is added or committed, no
 - Which Git is found, its environment, its deadline, the empty repository's
   writer (`make_empty_repository`), and the check of what a clean init writes
   all come from `project_git.py`, executed as above. The writer makes each
-  entry exclusively and never through a link, and decides the four keys a
-  real init probes the file system for (`filemode`, `symlinks`, `ignorecase`,
-  `precomposeunicode`) by the same probes. `tests/test_git.py`'s
-  `EmptyRepositoryTest` holds it to a real guarded init, byte for byte, on
-  every CI row that has Git, the desktop rows included.
+  entry exclusively. Where there are directory descriptors it never writes
+  through a link; by path (Windows) a link swapped in after a folder's look
+  is followed, and only the check afterwards refuses what was written. It
+  decides the four keys a real init probes the file system for (`filemode`,
+  `symlinks`, `ignorecase`, `precomposeunicode`) by the same probes, removing
+  the probes' entries as it goes (best effort: one it cannot remove stays, and
+  the check refuses it). On Windows it writes `symlinks = false` without a
+  probe and hides `.git`, as Git for Windows 2.56.1 did on CI's rows.
+  `tests/test_git.py`'s `EmptyRepositoryTest` holds it to a real guarded init,
+  byte for byte, on every CI row that has Git, the desktop rows included,
+  with the hidden attribute on Windows.
 - The order:
   1. Git is found before anything is written, and finding it starts no Git
      process. With no Git by that rule the result is `no-git`, and nothing is
@@ -790,7 +796,13 @@ A build needs Git, so without one the build tests fail with `no-git`.
   project. The command's own code runs nothing of that agent's and reads
   nothing from the build folder but its own state. But the agent can still:
   - redirect the command's writes through a folder link, since only a file's
-    own name is guarded;
+    own name is guarded. A build can pass with such a link: a second
+    agent's review planted one at `projects-folder` or `os-harness` in the
+    build folder and the build ended `done` (10 of 10 and 20 of 20 tries, the
+    same on the code before the init change), with the files written into the
+    link's target and the link kept in the finished workspace. A link inside
+    the example's folder is refused (`example-not-clean`), but only after its
+    files have been written into the link's target;
   - keep a changed copy in the finished workspace (`check_workspace.py`'s
     `tree` would show it);
   - replace the workspace afterwards. The app then runs the workspace's
@@ -809,10 +821,12 @@ A build needs Git, so without one the build tests fail with `no-git`.
   5 on Apple Git 2.54); `core.hooksPath=/dev/null` did not stop it. It was
   closed by running no `git init`: `project_git.py` writes the empty
   repository itself, so the plant meets an exclusive write and the build is
-  `git-not-clean`. `tests/test_example.py`'s `InitPlantTest` plants it, a full
-  repository, a `.git` file naming one, and a `.git` in the build folder's
-  parent, at both repositories, with and without the example, and shows that
-  nothing runs. `git --version`, still run with the build folder as its
+  `git-not-clean`. `tests/test_example.py`'s `InitPlantTest` plants it at
+  both repositories, with and without the example, and shows that it is
+  refused and nothing runs; it also plants shapes that were not seen to fire
+  against a real init (a full repository, a `.git` file naming one, a `.git`
+  in the build folder's parent), which hold the refusal, or `--version`
+  starting nothing. `git --version`, still run with the build folder as its
   working folder, started nothing under those plants with Apple Git 2.54 and
   Git 2.55 on macOS, and opened neither a planted `HEAD` nor `config`; Linux
   is held by CI's run of that test, and Windows has not run it.
@@ -827,7 +841,8 @@ A build needs Git, so without one the build tests fail with `no-git`.
     `git read-tree` (a configured `post-index-change` hook); `bundle create
     <file>` (through a link at its file). None of these commands runs now.
   - A folder link still redirects Python's writes into the example, as the
-    first bullet concedes. The example's checks then refuse what they read.
+    first bullet concedes, and the build is not always refused then: see that
+    bullet for when it passes.
 - **`check_workspace.py` and a `<folder>` another process writes.** The
   check trusts its folder (Check a workspace). A third review raced a writer
   of `<folder>` against `check_workspace.py --example`. A
