@@ -928,6 +928,9 @@ A build needs Git, so without one the build tests fail with `no-git`.
     - the Git project_git chose: `/usr/bin/git` 2.56.1 on Linux, Homebrew's
       2.56.1 on macOS arm64, `/usr/local/bin/git` 2.55.0 on macOS x64, and
       Git for Windows 2.56.1 (its ucrt64 build on x64, clangarm64 on arm64).
+  - The same six rows at `ef60806`, after the placeholders became stubs: the
+    folder the same bytes on every row (90 entries), and every installer
+    holding it whole, both AppImages included.
   - Git 2.45, the floor, did not.
   - Each command of a build took under 0.06 s, `rev-parse` included,
     against `project_git.py`'s 10 s deadline. The check's clone, `fsck`

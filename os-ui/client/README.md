@@ -113,6 +113,10 @@ with no repository: every file the command opens to build one with and
 without the example, at its own path, and the example's bundle, built by this
 checkout's `new_workspace.py --build-example-bundle` through uv with the
 pinned Python ([scripts/workspace-template.ts](scripts/workspace-template.ts)).
+uv is started from a new empty folder outside the checkout, with
+`--no-config`: `uv run` takes a `.venv` (and uv's configuration) from the
+folder it starts in, and an uncommitted `.venv` in the checkout would
+otherwise answer in place of the pinned Python.
 The installer carries it beside `app.asar`, as `workspace-template/` in the
 app's resources folder, since Python reads no file inside an asar
 (`extraResources` in [electron-builder.yml](electron-builder.yml)).
@@ -133,35 +137,46 @@ an AppImage, the manifest must never rely on one.
 ### The installer check
 
 `node scripts/check-installer.ts`, after `npm run build`, holds `out/` and
-the packaging config to their sources and their places. CI's required job
-runs it, with its tests
-([test/checkInstaller.test.ts](test/checkInstaller.test.ts)). What it holds:
-**bundles are held by place; everything else in `out/` is held to a named
-source by bytes.** What a bundle holds it does not see (below). The bundles are `main.cjs` and `preload.cjs` (and their
-maps, which the package leaves out), `renderer/index.html` and
-`renderer/assets/`, and each plugin's `site/main.js` where its source is
-`site/main.ts`. The check reads the checkout's files on disk and starts uv
-and nothing else.
+the packaging config to the files Git tracks and to their places. CI's
+required job runs it with its tests
+([test/checkInstaller.test.ts](test/checkInstaller.test.ts)), and every row
+of the desktop workflow runs it right after its build. What it holds:
+**bundles are held by place; every other file in `out/` is a file Git
+tracks, byte for byte, or the example's bundle.** What a bundle holds it does
+not see (below). The bundles are `main.cjs` and `preload.cjs` (and their
+maps, which the package leaves out), `renderer/index.html` and the files
+under `renderer/assets/`, and each plugin's `site/main.js` where Git tracks
+its `site/main.ts`. Node starts uv and nothing else; what Git tracks comes
+through the check's Python, by `project_git.py`'s guarded Git (`ls-files -s`,
+read-only), as `check_workspace.py` reads it. A source with no `.git`, or no
+Git by that rule, fails the check with one line; it never skips.
 
 - **`out/`** holds exactly the names the build writes, each of its kind, and
-  `plugins/` exactly the bundled plugins. `icon.png` has the bytes of
-  `docs/brand/app-icon.png`; every other file of `renderer/` has the bytes of
-  the regular file at the same path under `os-ui/frontend/public/`; every
-  other file of `plugins/<id>/` has the bytes of the regular file at the same
-  path under `os-ui/frontend/plugins/<id>/`. No file in `out/` is a link,
-  has a second name (a hard link), or is named `.gitkeep` or `.DS_Store`; and
-  no link may sit anywhere under the checkout's `os-ui/frontend/public/` or a
-  plugin's `site/`, which the build would copy through.
+  `plugins/` exactly the bundled plugins. `icon.png` is the tracked
+  `docs/brand/app-icon.png`; every other file of `renderer/` is the tracked
+  file at the same path under `os-ui/frontend/public/`; every other file of
+  `plugins/<id>/` is the tracked file at the same path under
+  `os-ui/frontend/plugins/<id>/`. An untracked or ignored file on disk is no
+  source, and neither is a tracked file's unstaged edit: so a local build
+  whose `public/` caches (the dev server's `state.json`) reach `out/` fails,
+  and so does a Windows checkout with `core.autocrlf=true`. No file in
+  `out/` is a link, has a second name (a hard link), or is named `.gitkeep` or
+  `.DS_Store`; and no link may sit under the checkout's
+  `os-ui/frontend/public/` or a plugin's `site/`.
 - **`out/workspace-template/`** holds exactly the files `new_workspace.py`'s
-  own reader (`read_plan` and `read_source`, run through the pinned Python)
-  needs to build a workspace with and without the example, each with the
-  source's bytes and executable bit (the bit is not compared on Windows,
-  where neither Node nor Python reports one), and the bundle; no link and
+  own reader (`read_plan` and `read_source`) needs to build a workspace with
+  and without the example, each with the source's bytes and executable bit
+  (the bit is not compared on Windows, where neither Node nor Python reports
+  one) and the bytes Git tracks at its path, and the bundle; no link and
   nothing else. None of those files may be named `.gitkeep` or `.DS_Store`:
-  the line says why and to deliver it as a stub instead. The check shares no
-  code with the assembler ([scripts/workspace-template.ts](scripts/workspace-template.ts)):
-  its hash, its lookup of uv and of the pin, and its paths are its own, so it
-  reads neither the assembler's code nor its output to know what to expect.
+  the line says why and to deliver it as a stub instead. The reader runs in
+  the pinned Python through uv, started like the build's from a new empty
+  folder outside the checkout with `--no-config` (no `.venv` or uv
+  configuration in the checkout answers). The check imports nothing from the
+  assembler ([scripts/workspace-template.ts](scripts/workspace-template.ts)):
+  its hash, its lookup of uv and of the pin, and its paths are its own. Both
+  it and the build run `os-ui/frontend/plugins/bundled.ts` (the bundled
+  plugins' list) and this checkout's `new_workspace.py`.
 - **`electron-builder.yml`** holds only keys the check knows, at every
   level, read by a strict reader of the YAML the file uses. The keys that
   would add to the package (`extraFiles`, `asarUnpack`, `extends`,
@@ -200,26 +215,36 @@ and nothing else.
 
 What it trusts, and what it does not see:
 
-- **It guards the build script, the packaging config, and the template's
-  manifest, on a clean checkout** (CI's). It answers: does every file in
-  `out/` that is not a bundle have the bytes of the named source it comes
-  from, does every bundle sit in its place, and can the packaging config or
-  `package.json` put anything into the installer but `out/`'s app files and
-  the template? It does not say what a bundle holds.
+- **It is a check against mistakes, not against code written to defeat it.**
+  It runs in the build's own job and loads the same commit's code, so
+  anything that runs code during the build or the check (a build script, a
+  module either imports such as `bundled.ts`, npm or uv configuration, a
+  Python environment in the checkout, the toolchain) can write the checkout,
+  the check, or its inputs before the check reads them. What would close
+  that is a separate job on a fresh checkout that takes `out/` as an
+  artifact; it is not built (an option put to the Human Owner). The
+  repository is public, so every tracked file CI's checkout holds is already
+  public, and `human/private/` is ignored and never in CI: the check is
+  about what the product ships, not a confidentiality barrier.
+- **It answers**, for every file in `out/` that is not a bundle: is it the
+  file Git tracks at the path it comes from, byte for byte; for every
+  bundle: does it sit in its place; and for the packaging config and
+  `package.json`: can they put anything into the installer but `out/`'s app
+  files and the template? It does not say what a bundle holds.
 - **What stays open.** The contents of `main.cjs`, `preload.cjs`,
   `renderer/index.html`, `renderer/assets/`, and each plugin's
   `site/main.js`: an import of a file outside `os-ui/` passes, and so does a
-  build script that writes into one of those places. The toolchain a
-  lockfile names (vite, esbuild, electron-builder) is trusted as installed.
-  A change that also edits the check, its tests, or the workflow steps that
-  run it is not caught by them. A local build from a checkout that holds
-  untracked or ignored files (the frontend's `public/` caches, for one) is
-  checked against those files. A `-c.<key>=` override that a command line in
-  a workflow or a script passes to electron-builder is not read; on the
-  desktop rows, the check of what was packaged sees what it puts into the
-  resources folder or the template, but not a file put elsewhere in the app
-  (`extraFiles` lands beside the executable), nor what `app.asar` holds
-  besides the template's absence.
+  build script that writes into one of those places. Code that runs during
+  the build or the check, from the commit itself or from the toolchain a
+  lockfile names (vite, esbuild, electron-builder), is trusted not to work
+  against the check: such code can change what the check reads, the check
+  itself included, and a change that also edits the check, its tests, or the
+  workflow steps that run it is not caught by them. A `-c.<key>=` override
+  that a command line in a workflow or a script passes to electron-builder
+  is not read; on the desktop rows, the check of what was packaged sees what
+  it puts into the resources folder or the template, but not a file put
+  elsewhere in the app (`extraFiles` lands beside the executable), nor what
+  `app.asar` holds besides the template's absence.
 - **The assembled folder is as trusted as the app's own code.** Whoever can
   write the installed app's resources can already replace `main.cjs`.
   Nothing here defends that folder after install.
@@ -228,12 +253,12 @@ What it trusts, and what it does not see:
   the assembled folder. A file with uncommitted edits in the checkout goes
   into the template with them, as into a workspace built there
   ([../workspace-template/README.md](../workspace-template/README.md),
-  Limits); so do `\r\n` line ends from a Windows checkout with
-  `core.autocrlf=true`, which the check, comparing with that checkout, does
-  not see. The desktop workflow turns `core.autocrlf` off before its
-  checkout on Windows, so every row's installer carries the committed bytes,
-  and both template steps print a bytes-only digest that is the same on
-  every row.
+  Limits), and the check then fails: it holds each template file to the
+  tracked one too. `\r\n` line ends from a Windows checkout with
+  `core.autocrlf=true` fail it the same way. The desktop workflow turns
+  `core.autocrlf` off before its checkout on Windows, so every row's
+  installer carries the committed bytes, and both template steps print a
+  bytes-only digest that is the same on every row.
 
 Useful variables:
 
