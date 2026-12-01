@@ -30,6 +30,7 @@ This topic tracks agents that act directly on graphical interfaces — desktops,
 * [CarryOn](../papers/2610.18784.md) - a context runtime evaluated on the full OSWorld 2.0 set (500 steps) with Claude Opus 4.7's native computer-use interface: partial score 43.9% to 49.7%, binary 15.7% to 19.4%, input context held near 65K tokens where the baseline passes 200K, and cost per task down 35.9%.
 * [Hybrid Computer Use](../papers/2610.41432.md) - exposes code, accessibility (AX), and GUI channels to a general agent with compact AX views, batched actions with wait steps, AX diffs, and cross-channel guards; 72.37 Partial on the OSWorld 2.0 full set with GPT-6 Astra, and 2.94 to 12.90 points above CUA Driver on OSWorld 1.0 across four models, with models dividing the channels very differently.
 * [GUI-JEV](../papers/2611.35786.md) - a screenshot-only policy that predicts up to four actions per backbone pass through classification heads and a patch pointer with an 8x8 offset, with no reasoning text; 97.72 and 79.95 on ScreenSpot-v2 and ScreenSpot-Pro, 48.84 at 1.65 s per step on its own typing-free benchmark (Qwen3.8-27B: 53.50), and 62.33 on OSWorld-Verified with GPT-5.6 Sol supplying typed text.
+* [OS-Omni](../papers/2611.34232.md) - a live cross-platform benchmark of long-horizon computer-use tasks with final-state evaluators, where the best agent reaches 68.5% macro success against 77.3% for humans and trails most on iOS and macOS.
 
 # Synthesis
 

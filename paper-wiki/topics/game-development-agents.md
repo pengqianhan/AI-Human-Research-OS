@@ -18,6 +18,7 @@ This topic tracks agents whose output is a game: systems that generate a game fr
 
 * [RSIGame](../papers/2609.39045.md) - a local explore-diagnose-improve loop (controller, explorer, editor, verifier over a shared checklist) under a quality monitor that keeps the best build and stops at saturation, then fine-tunes the generator on verified development traces; on all 140 GameCraft-Bench tasks in Godot and Phaser it beats Play2Code at matched budgets.
 * [Recursive Game Creator](../papers/2610.08621.md) - a Designer, Builder, coding-native Player, and experience-oriented Reviewer, where the Player writes policies that play through the game's programmatic interface and the Reviewer turns trajectories, screenshots, and user preferences into revision feedback and an A/B version choice; it raises a 45-task GameCraft-Bench subset from 71.26 to 77.89 over three rounds.
+* [OpenGame](../papers/2604.18394.md) - an open agentic framework for end-to-end web game creation with an evolving Template and Debug Skill, a 27B game-coding model, and VLM-judged OpenGame-Bench scores.
 
 # Synthesis
 

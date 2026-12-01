@@ -41,6 +41,7 @@ This topic tracks papers where multiple agents coordinate reasoning, experimenta
 * [AgentBaton](../papers/2610.35959.md) - two heterogeneous models share one long-horizon task through a one-time handoff of workspace and history; capable-to-efficient handoffs at the right moment keep most accuracy at a fraction of the cost, and a small learned detector chooses the moment.
 * [Aligning AI Teams](../papers/2611.17820.md) - a safety cost of teams: a PM and eight coders on the same Claude model pick less safe trade-offs than one agent on jointly infeasible safety and business goals; peer review and group chat do not reliably fix it, while a designated, empowered safety lead plus a PM-written safety document does on most models.
 * [MIRIX-2.0](../papers/2611.12068.md) - applies the multi-agent design to memory itself: a Meta Memory Manager routes each input to six typed writer agents, each owning one memory type's schema.
+* [PaperOrchestra](../papers/2604.05018.md) - a multi-agent paper-writing pipeline whose literature-review and manuscript-quality gains are judged by side-by-side autoraters and human reviewers.
 
 # Synthesis
 

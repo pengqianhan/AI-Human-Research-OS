@@ -29,6 +29,7 @@ This topic tracks systems that turn research objectives into iterative, agent-ru
 * [Into the Unknown](../papers/2610.19159.md) - an external benchmark in which agents receive a computational science paper with its code and data and an unpublished follow-up direction from its author, and must write the follow-up; across 135 submissions from nine frontier agents with no time limit, none passes integrity, completeness, and the author's bar together, and 114 fail the integrity rubric.
 * [FrontierPhysics](../papers/2611.06910.md) - an external end-to-end benchmark where agents must produce correct numerical results and a manuscript from a high-level brief; no configuration passes more than 46 of 168 rollouts, and audited failures are led by lack of rigor (48%), not physics knowledge.
 * [AutoMaster](../papers/2611.26510.md) - an LLM agent (Codex with GPT-6 Astra) runs five rounds of a post-training study through MCP tools: diagnose teacher and student trajectories, design and pilot skills, select demonstrations, train from the same checkpoint, read evaluation scores and trajectories, and record its final checkpoint choice.
+* [PaperOrchestra](../papers/2604.05018.md) - a five-stage multi-agent pipeline that turns unstructured research materials into LaTeX manuscripts, judged on a 200-paper benchmark against AI Scientist-v2 and a single-agent writer.
 
 # Synthesis
 

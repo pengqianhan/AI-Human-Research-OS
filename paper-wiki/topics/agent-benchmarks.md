@@ -46,6 +46,7 @@ This topic tracks papers where the main object is *measurement* of LLM agents: n
 * [AgentRoboCritic](../papers/2611.26613.md) - moves robot-agent evaluation from episode success to per-action outcome and failure mode judged against the agent's stated intent; a 400-action human-labeled set shows the intent is what makes critique work (GPT-6 Astra failure-mode accuracy 80.68% with it, 25.00% without), and an open critic distilled on 12,844 actions reaches 74.24%.
 * [Agent Learning from Single-Feedback Deployment Experience](../papers/2611.35765.md) - DEAL: 4,200 tasks in two related streams (AI research from 252 arXiv papers with code, workspace assistance from Workspace-Bench files), run in a harness on real files with artifact deliverables, a rubric-holding user simulator that returns one score and comment per task, and a format gate against malformed deliverables.
 * [GUI-JEV](../papers/2611.35786.md) - OSWorld-JEV: 129 desktop tasks in six categories, each with a native evaluator and an execution-verified solution that needs no typing, reported with per-step time; the authors' model trains on about 100,000 examples from the same task family.
+* [OS-Omni](../papers/2611.34232.md) - a versioned cross-platform benchmark (Windows, Ubuntu, macOS, iOS, Android, Web, plus desktop-phone workflows) that checks durable final state rather than screenshots.
 
 # Synthesis
 
