@@ -571,7 +571,7 @@ Known limits of the channel, not yet handled:
 - Every choice is canonicalized with `realpath`, matching how os-harness
   records session folders (macOS `/var` → `/private/var`, symlinks, junctions,
   subst drives).
-- **File → Open Research OS Folder…** validates, confirms trust, saves, adds to
+- **File → Open Workspace…** validates, confirms trust, saves, adds to
   **Open Recent** (5 entries), restarts the generator, poller, and notifier,
   and reloads the window. When opens overlap, the latest wins: an earlier one
   still probing for Python is dropped.
@@ -746,16 +746,50 @@ turns it off (saved). Windows needs the app's AppUserModelID, set at start.
 
 | Check | Probe | Required |
 |---|---|---|
-| Research OS folder | markers in §4 | yes |
+| Research OS folder | markers in §4 (only with a workspace open) | yes |
 | uv | `uv --version` | recommended (else a system Python) |
-| Python ≥ 3.11 | `<python prefix> --version` | yes |
-| Git | `git --version` | no (history and activity only) |
-| Claude Code, Codex | `harness.py check` lines `name: version \| login` | at least one, logged in |
+| Python ≥ 3.11 | `<python prefix> --version`; before a workspace is open and with uv, none (below) | yes |
+| Git | `git --version`, 2.45 or later | yes |
+| Git name and email | `git --no-pager config --get user.name`, then `user.email` (below) | no |
+| Claude Code, Codex | `harness.py check` lines `name: version \| login` (only with a workspace open) | at least one, logged in |
 
 Each row is `ok`, `warn`, `missing`, or `error` with a version, one detail
-line, and an install link. Probes run in parallel with timeouts (Python 120 s,
-because uv may download the pinned interpreter on first use) and never fail
-the report as a whole. **Settings** (left navigation, or **Help → System and
+line, and an install link; step 3 ([its design](../../os-build/step3-split-and-git.md)
+§6 S1, S4) adds three states. The words and the two rules below are in
+[`src/lib/prerequisites.ts`](../frontend/src/lib/prerequisites.ts).
+
+- **Before a workspace is open** there is no Folder row, and Claude Code and
+  Codex read "Checked once a workspace is open." (`later`). The Python row
+  answers for what New workspace runs, the template's pin: with uv it is ok
+  without running anything, so the check downloads nothing (uv fetches the
+  pin when Create runs); without uv a system Python is probed.
+- **Git** is required, 2.45 or later; below that the row is `error` with its
+  version. Its text, "needed for projects, runs, and new workspaces: version
+  2.45 or later", holds in every state.
+- **Git name and email** is read, never written: the Git the app's own rule
+  finds runs `git --no-pager config --get user.name` (then `user.email`) in
+  the app's `userData` folder with `GIT_CEILING_DIRECTORIES` set to the folder
+  above it, so no repository is found; with the children's environment less
+  every `GIT_*` variable and those that choose the program, plus
+  `GIT_CONFIG_NOSYSTEM=1` and `GIT_TRACE2`, `GIT_TRACE2_EVENT`,
+  `GIT_TRACE2_PERF` set to `0`. So it reads the person's global configuration
+  (`~/.gitconfig`, `$XDG_CONFIG_HOME/git/config`, and the files they include;
+  `--global` would skip the second when the first exists, and every include),
+  10 s and 4 KiB at most each. It does not read the system configuration, a
+  repository's own, `GIT_AUTHOR_*` or `GIT_COMMITTER_*`, or a
+  `GIT_CONFIG_GLOBAL` of the person's, so what a commit carries can differ.
+  `ok` shows both; one or both missing is `notset`, with the two
+  `git config --global` lines and **Copy the two lines**; without Git,
+  `needsgit`.
+- **Ready** (the header): with a workspace open, the folder, Python, Git, and
+  one logged-in agent; before one is open, uv or Python, and Git. **Ready to
+  make a new workspace** (the report's `newWorkspace`, for step 3's pages):
+  uv or a system Python 3.12, Git 2.45, and the template; else the first of
+  `no-python`, `no-git`, `git-too-old`, `old-python`, `no-template`.
+
+Probes run in parallel with timeouts (Python 120 s,
+because uv may download the pinned interpreter on first use once a workspace
+is open) and never fail the report as a whole. **Settings** (left navigation, or **Help → System and
 Prerequisites**) shows them glance-first
 (cog-20260927-001): chips and versions, details on click; it also shows the
 folder, the last snapshot run, and, under **About**, versions, the Python in

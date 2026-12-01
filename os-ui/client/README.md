@@ -20,11 +20,13 @@ settings, and removing it leaves the OS unaffected.
 | A Research OS folder | everything | a clone of this repository (Git optional) |
 | [uv](https://docs.astral.sh/uv/getting-started/installation/) | the snapshot and every script (it fetches the pinned Python) | recommended; without it a system Python ≥ 3.11 is used |
 | [Claude Code](https://docs.claude.com/en/docs/claude-code/setup) or [Codex](https://developers.openai.com/codex/cli), logged in | agent conversations | at least one |
-| Git | Recent Activity and HEAD | optional |
+| Git 2.45 or later | projects, runs, new workspaces, and the Code tab's Changes | required |
 
 **Settings** (bottom of the left navigation, or **Help → System and
 Prerequisites**) checks each of these and links to the installer of anything
-missing.
+missing. It also shows the Git name and email your commits would carry, read
+from your global Git configuration (the app never sets them), with the two
+`git config --global` lines to set them when they are not.
 
 ## Install
 
@@ -56,7 +58,7 @@ Desktop client → a run → Artifacts), or build one yourself (below).
 3. **Home** appears once the snapshot is generated (the first run may take a
    minute while uv downloads the pinned Python).
 
-Switch folders with **File → Open Research OS Folder…** or **Open Recent**.
+Switch folders with **File → Open Workspace…** or **Open Recent**.
 **View → Regenerate Snapshot** (Ctrl/Cmd+Shift+R) refreshes on demand; the app
 also refreshes when the files the app reads change, when you come back
 to the window, and every five minutes. **View → Notify When Agent Turns End**
