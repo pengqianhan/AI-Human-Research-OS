@@ -648,9 +648,9 @@ class FailureTest(Base):
 
     def test_a_stop_right_after_git_is_forked_leaves_no_git_running(self):
         """The reviewer's injection: the stop arrives inside Popen, after the fork, before the runner holds the
-        process; for --version and for the init."""
+        process; for --version, the one Git run in the build folder (no Git runs init)."""
         fake = s.fake_git(self.tmp / "fake-bin")
-        for run in ("--version", "init"):
+        for run in ("--version",):
             with self.subTest(run=run):
                 module = self.module()
                 real_load, real_popen = module.load_git, subprocess.Popen
@@ -725,7 +725,7 @@ class FailureTest(Base):
             self.assertEqual(code, 0, events)
             self.assertIn(signal.SIGTERM, signal.pthread_sigmask(signal.SIG_BLOCK, []))
             self.assertIs(signal.getsignal(signal.SIGTERM), handler)
-            self.assertEqual([r["mask"] for r in s.fake_log(log)], [[], []], "Git inherited a blocked signal")
+            self.assertEqual([r["mask"] for r in s.fake_log(log)], [[]], "Git inherited a blocked signal (--version: no Git runs init)")
         finally:
             signal.pthread_sigmask(signal.SIG_SETMASK, before)
 

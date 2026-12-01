@@ -17,6 +17,7 @@ on:
       - "os-ui/**"
       - "os-harness/**"
       - "research-skills-hub/open-paper-skills/paper-wiki-manager/**"
+      - "research-skills-hub/open-paper-skills/research-project-manager/**"
       - ".python-version"
       - ".github/workflows/desktop.yml"
   push:
@@ -25,6 +26,7 @@ on:
       - "os-ui/**"
       - "os-harness/**"
       - "research-skills-hub/open-paper-skills/paper-wiki-manager/**"
+      - "research-skills-hub/open-paper-skills/research-project-manager/**"
       - ".python-version"
       - ".github/workflows/desktop.yml"
   workflow_dispatch: {}
@@ -143,6 +145,26 @@ jobs:
           node scripts/workspace-template.ts digest out/workspace-template
           node scripts/workspace-template.ts copy out/workspace-template "$RUNNER_TEMP/workspace-template"
           node scripts/workspace-template.ts compare "$RUNNER_TEMP/workspace-template" "$RUNNER_TEMP/template-builds"
+
+      # No Git runs `init` for a new workspace or project: research-project-
+      # manager's project_git.py writes the empty repository itself
+      # (make_empty_repository). This holds it to a real guarded init by this
+      # row's Git, entry for entry and byte for byte, and shows a real Git
+      # working in it; the log prints that Git's version and config bytes (and,
+      # on Windows, whether its .git is hidden). It must run both tests: a
+      # missing Git fails them (EMPTY_REPOSITORY_NEEDS_GIT), a pattern that
+      # matches nothing exits 5, and the log must say "Ran 2 tests" and a bare
+      # "OK", so nothing was skipped. It runs after the builds above, and even
+      # when one of them failed, so a red row shows both.
+      - name: The empty repository equals this row's git init
+        if: ${{ !cancelled() }}
+        env:
+          EMPTY_REPOSITORY_NEEDS_GIT: "1"
+        run: |
+          uv run --no-project --python "$(cat .python-version)" -- python -m unittest discover \
+            -s os-ui/workspace-template/tests -p test_git.py -k EmptyRepositoryTest -v 2>&1 | tee "$RUNNER_TEMP/empty-repository.log"
+          grep -q '^Ran 2 tests in ' "$RUNNER_TEMP/empty-repository.log"
+          grep -Eq $'^OK\r?$' "$RUNNER_TEMP/empty-repository.log"
 
       # Ubuntu 24.04 restricts unprivileged user namespaces, which Chromium's
       # sandbox needs; the test runs keep the sandbox on rather than disable it.

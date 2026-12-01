@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -31,6 +32,7 @@ SCRIPT = HERE / "manage_research_project.py"
 import project_git  # noqa: E402
 from project_git import find_git, git_env, init_command, init_project, locate, ls_files_command, tracked_count  # noqa: E402
 from test_manage_research_project import TEST_ROOT, make_repo  # noqa: E402  (the fixture workspace, the one root)
+from test_manage_research_project import run as run_in_process  # noqa: E402  (the command in this process, for patching)
 
 TEMP = Path(tempfile.mkdtemp(prefix="git-", dir=TEST_ROOT)).resolve()  # every fixture lives here, under the one root
 HOME = TEMP / "home"
@@ -266,6 +268,10 @@ class CommandTest(unittest.TestCase):
         self.assertNotIn("GIT_TEMPLATE_DIR", env)
         self.assertEqual(env["GIT_CONFIG_GLOBAL"], project_git.DEV_NULL)
         self.assertEqual(env["GIT_CONFIG_NOSYSTEM"], "1")
+        # Held by this pin only: no behaviour test plants a system attributes file, grafts, or a huge allocation.
+        self.assertEqual(env["GIT_ATTR_NOSYSTEM"], "1")
+        self.assertEqual(env["GIT_GRAFT_FILE"], project_git.DEV_NULL)
+        self.assertEqual(env["GIT_ALLOC_LIMIT"], "256m")
 
 
 class WhichGitTest(unittest.TestCase):
@@ -351,50 +357,84 @@ class FakeGitTest(unittest.TestCase):
         self.assertEqual(locate(workspace(), env=fake_env(FAKE_VERSION="something else"), git=FAKE), (None, "failed"))
         self.assertEqual(locate(workspace(), git=[str(TEMP / "no-such-git")]), (None, "failed"))
 
-    def test_the_deadline_bounds_the_lookup_and_the_init(self):
+    def test_the_deadline_bounds_the_lookup(self):
         env = fake_env(FAKE_SLEEP="5")
         start = time.monotonic()
         self.assertEqual(locate(workspace(), env=env, git=FAKE, deadline=1.0), (None, "timed-out"))
         self.assertLess(time.monotonic() - start, 1.0 + 2 * project_git.KILL_GRACE + 0.5)
-        ws = workspace()
-        project = ws / "projects-folder" / "P"
-        project.mkdir()
-        start = time.monotonic()
-        self.assertEqual(init_project(FAKE, project, ws / "projects-folder", env=env, deadline=1.0), "timed-out")
-        self.assertLess(time.monotonic() - start, 1.0 + 2 * project_git.KILL_GRACE + 0.5)
-        self.assertFalse((project / ".git").exists())
 
-    def test_a_failed_init_leaves_no_git(self):
+    def project(self):
         ws = workspace()
         project = ws / "projects-folder" / "P"
         project.mkdir()
+        return ws, project
+
+    def test_the_init_runs_no_git(self):
+        # The repository is Python's (make_empty_repository): a Git given to init_project that would mark, hang,
+        # and fail is never started, and the deadline bounds nothing there.
+        script, marker = planted("init-git")
+        ws, project = self.project()
+        start = time.monotonic()
+        self.assertEqual(init_project([str(script)], project, ws / "projects-folder", env=fake_env(FAKE_SLEEP="5"),
+                                      deadline=0.5), "")
+        self.assertLess(time.monotonic() - start, 0.5)
+        self.assertFalse(marker.exists(), "init_project started the Git it was given")
+        self.assertEqual(project_git.clean_init_problem_at(project / ".git"), "")
+
+    def test_a_failed_write_leaves_no_git(self):
+        ws, project = self.project()
         lines = []
-        reason = init_project(FAKE, project, ws / "projects-folder", env=fake_env(FAKE_EXIT="1"), log=lines.append)
+        with recording_private() as made, \
+                mock.patch.object(project_git, "make_empty_repository", side_effect=OSError(errno.ENOSPC, "no room here")):
+            reason = init_project(FAKE, project, ws / "projects-folder", log=lines.append)
         self.assertEqual(reason, "failed")
         self.assertFalse(os.path.lexists(project / ".git"))
-        self.assertTrue(any("exit 1" in line for line in lines), lines)  # Git's stderr reaches the log only
+        self.assertFalse(any(os.path.lexists(p) for p in made), "the private folder was left")
+        self.assertTrue(any("no room here" in line for line in lines), lines)  # the OS's words reach the log only
 
-    def fake_init(self, **env):
-        ws = workspace()
-        project = ws / "projects-folder" / "P"
-        project.mkdir()
-        return init_project(FAKE, project, ws / "projects-folder", env=fake_env(**env)), project
+    def changed_init(self, change):
+        """init_project with the empty repository changed by `change(git_fd)` in the private folder, after it is
+        written and before it is checked."""
+        ws, project = self.project()
+        real = project_git.make_empty_repository
 
+        def write_then_change(where):
+            problem = real(where)
+            fd = os.open(".git", project_git.O_DIR, dir_fd=where)
+            try:
+                change(fd)
+            finally:
+                os.close(fd)
+            return problem
+
+        with mock.patch.object(project_git, "make_empty_repository", write_then_change):
+            return init_project(FAKE, project, ws / "projects-folder"), project
+
+    @unittest.skipUnless(project_git.FD_SAFE, "the change is made through the descriptor the write is given")
     def test_the_check_after_the_init_refuses_each_thing_alone(self):
-        # The fake makes what a clean init makes, with the config given; each case breaks one thing only.
-        reason, project = self.fake_init()
-        self.assertEqual(reason, "")                          # the control: a clean one is taken
+        # Each case changes one thing in what Python wrote; the check in the private folder refuses it.
+        def config(text):
+            def change(fd):
+                handle = os.open("config", os.O_WRONLY | os.O_TRUNC, dir_fd=fd)
+                try:
+                    os.write(handle, text.encode())
+                finally:
+                    os.close(handle)
+            return change
+
+        reason, project = self.changed_init(lambda fd: None)
+        self.assertEqual(reason, "")                          # the control: what was written is taken
         cases = {
-            "worktree": dict(FAKE_CONFIG="[core]\n\tbare = false\n\tworktree = elsewhere\n"),
-            "user": dict(FAKE_CONFIG="[core]\n\tbare = false\n[user]\n\tname = x\n"),
-            "absolute path": dict(FAKE_CONFIG="[core]\n\tbare = false\n\texcludesFile = /x\n"),
-            "bare": dict(FAKE_CONFIG="[core]\n\tbare = true\n"),
-            "no bare line": dict(FAKE_CONFIG="[core]\n\tfilemode = true\n"),
-            "shape": dict(FAKE_NO_REFS="1"),
+            "worktree": config("[core]\n\tbare = false\n\tworktree = elsewhere\n"),
+            "user": config("[core]\n\tbare = false\n[user]\n\tname = x\n"),
+            "absolute path": config("[core]\n\tbare = false\n\texcludesFile = /x\n"),
+            "bare": config("[core]\n\tbare = true\n"),
+            "no bare line": config("[core]\n\tfilemode = true\n"),
+            "shape": lambda fd: shutil.rmtree("refs", dir_fd=fd),
         }
-        for name, env in cases.items():
+        for name, change in cases.items():
             with self.subTest(name):
-                reason, project = self.fake_init(**env)
+                reason, project = self.changed_init(change)
                 self.assertEqual(reason, "not-clean")
                 self.assertFalse(os.path.lexists(project / ".git"))
 
@@ -682,14 +722,26 @@ class InitTest(unittest.TestCase):
               env=fixture_env())
         written = (control / ".git" / "config").read_text(encoding="utf-8")
         fired(self, "worktree" in written, "write core.worktree")
-        # The guard: the same init through init_project is caught by the check after it and taken back.
-        real_command = project_git.init_command
+        # The guard: that line in what init_project's write left in the private folder is caught by the check
+        # after it, and nothing is moved in.
+        real = project_git.make_empty_repository
 
-        def elsewhere(git, folder):
-            command = real_command(git, folder)
-            return [f"--work-tree={other}" if a.startswith("--work-tree=") else a for a in command]
+        def write_then_add(where):
+            problem = real(where)
+            path = (Path(where) if isinstance(where, Path) else None)
+            if path is None:
+                fd = os.open(".git", project_git.O_DIR, dir_fd=where)
+                handle = os.open("config", os.O_WRONLY | os.O_APPEND, dir_fd=fd)
+                os.close(fd)
+            else:
+                handle = os.open(path / ".git" / "config", os.O_WRONLY | os.O_APPEND)
+            try:
+                os.write(handle, f"\tworktree = {other.as_posix()}\n".encode())
+            finally:
+                os.close(handle)
+            return problem
 
-        with mock.patch.object(project_git, "init_command", elsewhere):
+        with mock.patch.object(project_git, "make_empty_repository", write_then_add):
             self.assertEqual(self.init(), "not-clean")
         self.assertFalse(os.path.lexists(self.project / ".git"))
 
@@ -846,37 +898,37 @@ class HostileCliTest(unittest.TestCase):
     def fresh(self) -> Path:
         return folder()
 
-    def test_global_template_dir_and_default_branch(self):
-        # With GIT_CONFIG_GLOBAL=/dev/null removed alone, this fails only through assert_empty_repository's
-        # sharedrepository check: --template= and --initial-branch=main still hold against these two keys.
+    def test_the_repository_takes_nothing_from_a_hostile_setting(self):
+        # In place of the tests that pinned the init's guards against each hostile setting (no Git runs an init
+        # now): every setting at once, each shown to reach a plain `git init` by its control; then each project's
+        # .git must be byte for byte, mode for mode, what make_empty_repository writes in a folder of its own, and
+        # nothing ran. It fails if the repository is ever made again by a Git that reads them, or by a writer that
+        # reads the environment or a config.
         d = self.fresh()
-        plain(d, "init", "-q", env=self.h.env())            # the control: a plain init under the hostile HOME
+        plain(d, "init", "-q", env=self.h.env())            # the controls: a plain init under the hostile HOME
         fired(self, (d / ".git" / "hooks" / "post-checkout").exists(), "copy init.templateDir's hooks")
         fired(self, (d / ".git" / "HEAD").read_text(encoding="utf-8") == "ref: refs/heads/evil\n",
               "take init.defaultBranch")
-        self.h.clear()
-        self.run_both(self.h.env())
-
-    def test_global_hooks_path(self):
-        # With GIT_CONFIG_GLOBAL=/dev/null removed alone, this fails only through assert_empty_repository's
-        # sharedrepository check: -c core.hooksPath=/dev/null still keeps the hook from running.
-        d = self.fresh()
-        plain(d, "init", "-q", "--template=", env=self.h.env())  # the control: core.hooksPath's reference-transaction
+        fired(self, "sharedrepository" in (d / ".git" / "config").read_text(encoding="utf-8").lower(),
+              "take core.sharedRepository from the global config")
         fired(self, "hook-reference-transaction" in self.h.fired(), "run core.hooksPath's hook during init")
+        target = self.h.elsewhere / "control.git"
+        plain(self.fresh(), "init", "-q", env=clean_env(GIT_DIR=str(target)))
+        fired(self, target.is_dir(), "make the repository at GIT_DIR")
+        shutil.rmtree(target)
         self.h.clear()
-        self.run_both(self.h.env())
-
-    def test_global_shared_repository(self):
-        # Pins GIT_CONFIG_GLOBAL=/dev/null on its own: no other guard keeps this key out of init.
-        d = self.fresh()
-        plain(d, "init", "-q", "--template=", env=self.h.env())  # the control: a plain init writes it
-        written = (d / ".git" / "config").read_text(encoding="utf-8").lower()
-        fired(self, "sharedrepository" in written, "take core.sharedRepository from the global config")
-        self.h.clear()
-        self.run_both(self.h.env())                           # assert_empty_repository: no sharedrepository
+        control = self.fresh()
+        self.assertEqual(project_git.make_empty_repository(control), "")
+        want = git_tree(control / ".git")
+        self.run_both(self.h.env(GIT_TEMPLATE_DIR=str(self.h.template), GIT_DIR=str(self.h.elsewhere / "all.git"),
+                                 GIT_WORK_TREE=str(self.h.elsewhere), GIT_CONFIG_GLOBAL=str(self.h.global_file)))
+        for project in (self.root / "projects-folder" / "Demo", self.hand):
+            self.assertEqual(git_tree(project / ".git"), want, project.name)
+        self.assertEqual(os.listdir(self.h.elsewhere), [], "something was made where GIT_DIR or GIT_WORK_TREE pointed")
 
     def test_env_git_trace(self):
-        # Pins the GIT_* drop on its own: nothing else in the environment Git gets removes GIT_TRACE.
+        # Pins the GIT_* drop on its own for the Git runs left (--version, and adopt's ls-files): nothing else in
+        # the environment Git gets removes GIT_TRACE.
         d, trace = self.fresh(), self.h.base / "trace-control.txt"
         plain(d, "init", "-q", "--template=", env=clean_env(GIT_TRACE=str(trace)))
         fired(self, trace.exists(), "write the GIT_TRACE file")
@@ -885,67 +937,13 @@ class HostileCliTest(unittest.TestCase):
         self.assertFalse(planted.exists(), "Git wrote the trace file the environment named")
 
     def test_outcome_no_fsmonitor_runs(self):
-        """An outcome check, no guard of its own: init reads no index, so fsmonitor cannot start through new
-        or adopt. The plain status afterwards shows the fixture is live, not that a guard works; the guard,
-        core.fsmonitor=false, is pinned by TrackedTest.test_hostile_workspace_config."""
+        """An outcome check of two layers: the init runs no Git, and adopt's ls-files under the hostile HOME is
+        held by GIT_CONFIG_GLOBAL=/dev/null and core.fsmonitor=false together (removing either alone leaves it
+        green; removing both makes it fail, shown when the init moved to Python). The plain status afterwards shows
+        the fixture is live; core.fsmonitor=false alone is pinned by TrackedTest.test_hostile_workspace_config."""
         self.run_both(self.h.env())
         plain(self.root / "projects-folder" / "Demo", "status", "--porcelain", env=self.h.env())
         fired(self, "fsmonitor" in self.h.fired(), "run core.fsmonitor on status")
-
-    def test_outcome_no_clean_filter_runs(self):
-        """An outcome check, no guard of its own: a .gitattributes in the folder names the filter, but init adds
-        nothing, so no filter can run through new or adopt. The plain add shows the fixture is live."""
-        self.run_both(self.h.env())
-        for project in (self.root / "projects-folder" / "Demo", self.hand):
-            self.h.clear()
-            plain(project, "add", "-A", env=self.h.env())
-            fired(self, "filter" in self.h.fired(), f"run the clean filter on add in {project.name}")
-
-    def test_outcome_no_identity_is_written(self):
-        """An outcome check, no guard of its own: init writes no identity, whatever the config names. The
-        control shows the hostile HOME names one; the config check's user rule is pinned by
-        FakeGitTest.test_the_check_after_the_init_refuses_each_thing_alone."""
-        out = plain(self.fresh(), "config", "--get", "user.name", env=self.h.env()).stdout
-        fired(self, out.strip() == "Hostile Name", "read the hostile user.name")  # the control: Git would read it
-        self.h.clear()
-        self.run_both(self.h.env())                           # assert_empty_repository: no user. entry
-
-    def test_env_git_template_dir(self):
-        d = self.fresh()
-        plain(d, "init", "-q", env=clean_env(GIT_TEMPLATE_DIR=str(self.h.template)))
-        fired(self, (d / ".git" / "hooks" / "post-checkout").exists(), "copy GIT_TEMPLATE_DIR's hooks")
-        self.h.clear()
-        self.run_both(clean_env(GIT_TEMPLATE_DIR=str(self.h.template)))
-
-    def test_env_git_dir(self):
-        d = self.fresh()
-        target = self.h.elsewhere / "control.git"
-        plain(d, "init", "-q", env=clean_env(GIT_DIR=str(target)))
-        fired(self, target.is_dir() and not (d / ".git").exists(), "make the repository at GIT_DIR")
-        planted_dir = self.h.elsewhere / "planted.git"
-        self.run_both(clean_env(GIT_DIR=str(planted_dir)))
-        self.assertFalse(planted_dir.exists())
-
-    def test_env_git_work_tree(self):
-        d = self.fresh()
-        plain(d, "init", "-q", env=clean_env(GIT_DIR=str(d / ".git"), GIT_WORK_TREE=str(self.h.elsewhere)))
-        written = (d / ".git" / "config").read_text(encoding="utf-8")
-        fired(self, "worktree" in written, "write core.worktree from GIT_WORK_TREE")
-        self.run_both(clean_env(GIT_WORK_TREE=str(self.h.elsewhere)))   # assert_empty_repository: no worktree
-
-    def test_env_git_config_global(self):
-        d = self.fresh()
-        plain(d, "init", "-q", env=clean_env(GIT_CONFIG_GLOBAL=str(self.h.global_file)))
-        fired(self, (d / ".git" / "hooks" / "post-checkout").exists() and "hook-reference-transaction" in self.h.fired(),
-              "read GIT_CONFIG_GLOBAL")
-        self.h.clear()
-        self.run_both(clean_env(GIT_CONFIG_GLOBAL=str(self.h.global_file)))
-
-    def test_everything_at_once(self):
-        env = self.h.env(GIT_TEMPLATE_DIR=str(self.h.template), GIT_DIR=str(self.h.elsewhere / "all.git"),
-                         GIT_WORK_TREE=str(self.h.elsewhere), GIT_CONFIG_GLOBAL=str(self.h.global_file))
-        self.run_both(env)
-        self.assertFalse((self.h.elsewhere / "all.git").exists())
 
     def test_planted_git(self):
         bin_dir = self.root / "bin"
@@ -1040,44 +1038,20 @@ class recording_private:
         self.patch.stop()
 
 
-RACE_GIT = r'''
-import os, subprocess, sys
-args = sys.argv[1:]
-how = os.environ.get("RACE_HOW", "")
-if "init" in args and how in ("plant-config", "plant-repo"):   # a writer in the private folder, after Git
-    code = subprocess.run([os.environ["RACE_REAL_GIT"]] + args).returncode
-    git_dir = next(a.split("=", 1)[1] for a in args if a.startswith("--git-dir="))
-    if how == "plant-config":
-        with open(os.path.join(git_dir, "config"), "a") as handle:
-            handle.write("[include]\n\tpath = hostile.inc\n[core]\n\tfsmonitor = touch marker\n")
-        with open(os.path.join(git_dir, "hostile.inc"), "w") as handle:
-            handle.write("[user]\n\tname = Attacker\n")
-    else:                                                          # a repository with a commit of its own
-        os.makedirs(os.path.join(git_dir, "objects", "ab"))
-        open(os.path.join(git_dir, "objects", "ab", "cdef"), "w").write("x")
-        open(os.path.join(git_dir, "refs", "heads", "main"), "w").write("ab" * 20 + "\n")
-    sys.exit(code)
-if "init" in args:
-    project, victim, how = os.environ["RACE_PROJECT"], os.environ["RACE_VICTIM"], os.environ["RACE_HOW"]
-    if how == "swap":                       # the project folder becomes a link to a repository outside
-        os.rename(project, project + ".moved")
-        os.symlink(victim, project)
-    elif how == "git-link":
-        os.symlink(victim, os.path.join(project, ".git"))
-    elif how == "git-file":
-        open(os.path.join(project, ".git"), "w").write("gitdir: " + victim + "\n")
-    elif how == "git-dir":
-        os.mkdir(os.path.join(project, ".git"))
-    elif how == "git-upper":                 # .git in another case
-        os.mkdir(os.path.join(project, ".GIT"))
-os.execv(os.environ["RACE_REAL_GIT"], [os.environ["RACE_REAL_GIT"]] + args)
-'''
+def _append(dir_fd: int, name: str, data: bytes) -> None:
+    handle = os.open(name, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644, dir_fd=dir_fd)
+    try:
+        os.write(handle, data)
+    finally:
+        os.close(handle)
 
 
 @needs_git
 @posix
 class RaceTest(unittest.TestCase):
-    """F1 and F2 made deterministic: a git that performs the swap itself when run as init, then runs the real init."""
+    """F1 and F2 made deterministic, in the command's own process: the write of the empty repository performs the
+    race itself (in the project folder before it writes, or in the private folder's new .git after), then the
+    command goes on. Before no Git ran the init, a Git placed on PATH did the same when run as init."""
 
     def setUp(self):
         self.root = make_repo(folder())
@@ -1088,23 +1062,46 @@ class RaceTest(unittest.TestCase):
         git(self.victim, "commit", "-qm", "victim")
         self.empty_victim = folder()                         # a folder outside, for the .git link and file
         self.before = (tree(self.victim), tree(self.empty_victim))
-        bin_dir = folder()
-        (bin_dir / "race.py").write_text(RACE_GIT, encoding="utf-8")
-        (bin_dir / "git").write_text(f'#!/bin/sh\nexec "{sys.executable}" "{bin_dir / "race.py"}" "$@"\n',
-                                     encoding="utf-8")
-        (bin_dir / "git").chmod(0o755)
-        self.bin = bin_dir
 
     def run_with(self, how: str, argv, name: str):
         project = self.root / "projects-folder" / name
         victim = self.victim if how == "swap" else self.empty_victim
-        env = clean_env(PATH=str(self.bin), RACE_PROJECT=str(project), RACE_VICTIM=str(victim),
-                        RACE_HOW=how, RACE_REAL_GIT=FOUND)
-        return cli(self.root, *argv, name, env=env)
+        real = project_git.make_empty_repository
+
+        def racing(where):
+            if how == "swap":                               # the project folder becomes a link to a repository outside
+                os.rename(project, f"{project}.moved")
+                os.symlink(victim, project)
+            elif how == "git-link":
+                os.symlink(victim, project / ".git")
+            elif how == "git-file":
+                (project / ".git").write_text(f"gitdir: {victim}\n", encoding="utf-8")
+            elif how == "git-dir":
+                (project / ".git").mkdir()
+            elif how == "git-upper":                        # .git in another case
+                (project / ".GIT").mkdir()
+            problem = real(where)
+            if how in ("plant-config", "plant-repo"):        # a writer in the private folder, after the write
+                git_fd = os.open(".git", project_git.O_DIR, dir_fd=where)
+                try:
+                    if how == "plant-config":
+                        _append(git_fd, "config", b"[include]\n\tpath = hostile.inc\n[core]\n\tfsmonitor = touch marker\n")
+                        _append(git_fd, "hostile.inc", b"[user]\n\tname = Attacker\n")
+                    else:                                    # a repository with a commit of its own
+                        os.mkdir("objects/ab", dir_fd=git_fd)
+                        _append(git_fd, "objects/ab/cdef", b"x")
+                        _append(git_fd, "refs/heads/main", b"ab" * 20 + b"\n")
+                finally:
+                    os.close(git_fd)
+            return problem
+
+        with mock.patch.object(project_git, "make_empty_repository", racing):
+            return run_in_process(self.root, *argv, name)
 
     def check(self, done, why: str, name: str):
-        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
-        self.assertIn(f"error: git init in projects-folder/{name}/ failed: {project_git.REASONS[why]}.", done.stderr)
+        code, out, err = done
+        self.assertEqual(code, 1, out + err)
+        self.assertIn(f"error: git init in projects-folder/{name}/ failed: {project_git.REASONS[why]}.", err)
         self.assertEqual((tree(self.victim), tree(self.empty_victim)), self.before, "the victim changed")
 
     def test_the_project_folder_swapped_for_a_link(self):
@@ -1256,6 +1253,342 @@ print(project_git.clean_init_problem_at(project_git.Path(git_dir)))
 '''
 
 
+def git_tree(git_dir: Path) -> dict:
+    """Every entry of a .git: its kind, its permission bits (POSIX), and a file's bytes."""
+    found = {".": stat.S_IMODE(os.lstat(git_dir).st_mode) if os.name != "nt" else None}
+    for dirpath, dirnames, filenames in os.walk(git_dir):
+        for name in dirnames + filenames:
+            path = Path(dirpath) / name
+            info = os.lstat(path)
+            found[path.relative_to(git_dir).as_posix()] = (
+                stat.S_IFMT(info.st_mode), stat.S_IMODE(info.st_mode) if os.name != "nt" else None,
+                path.read_bytes() if stat.S_ISREG(info.st_mode) else None)
+    return found
+
+
+@needs_git
+class EmptyRepositoryTest(unittest.TestCase):
+    """make_empty_repository: the .git a guarded init writes, made by Python, each entry exclusively and never
+    through a link, by descriptors and by path. Where one test is held by two layers it says so: it cannot fail
+    on either layer alone."""
+
+    def forms(self) -> list:
+        return ["descriptors", "paths"] if project_git.FD_SAFE else ["paths"]
+
+    def make(self, form: str, where) -> str:
+        with mock.patch.object(project_git, "FD_SAFE", form == "descriptors"):
+            return project_git.make_empty_repository(where)
+
+    def folder_class(self, form: str):
+        return project_git._FdFolder if form == "descriptors" else project_git._PathFolder
+
+    def work(self) -> Path:
+        work = folder() / "w"
+        work.mkdir()
+        return work
+
+    def test_it_writes_what_the_guarded_init_writes(self):
+        real = self.work()
+        subprocess.run(init_command([FOUND], real), cwd=real, env=git_env(), capture_output=True, check=True)
+        want = git_tree(real / ".git")
+        for form in self.forms():
+            with self.subTest(form):
+                ours = self.work()
+                self.assertEqual(self.make(form, ours), "")
+                self.assertEqual(git_tree(ours / ".git"), want)
+                self.assertEqual(os.listdir(ours), [".git"])
+                self.assertEqual(project_git.clean_init_problem_at(ours / ".git"), "")
+        if project_git.FD_SAFE:                                 # and through a descriptor of the folder
+            ours = self.work()
+            fd = os.open(ours, project_git.O_DIR)
+            try:
+                self.assertEqual(project_git.make_empty_repository(fd), "")
+            finally:
+                os.close(fd)
+            self.assertEqual(git_tree(ours / ".git"), want)
+
+    def test_a_real_git_works_in_it(self):
+        work = self.work()
+        self.assertEqual(project_git.make_empty_repository(work), "")
+        (work / "a.txt").write_text("a\n", encoding="utf-8")
+        git(work, "add", "a.txt")
+        git(work, "commit", "-qm", "first")
+        self.assertEqual(git(work, "log", "--format=%s").stdout, "first\n")
+        self.assertEqual(git(work, "status", "--porcelain", "--branch").stdout, "## main\n")
+        git(work, "fsck", "--strict")
+
+    def test_a_git_already_there_is_refused_and_left_as_it_was(self):
+        # A .git folder, and .GIT on a case-folding volume: the exclusive mkdir alone. A .git file, a link to a
+        # folder, a dangling link: two layers (the exclusive mkdir, then the open that follows no link), so this
+        # test cannot fail on either alone.
+        for form in self.forms():
+            for case in ("folder", "file", "link to a folder", "dangling link", "another case"):
+                with self.subTest(form=form, case=case):
+                    base = folder()
+                    work, victim = base / "w", base / "victim"
+                    work.mkdir()
+                    victim.mkdir()
+                    if case == "folder":
+                        (work / ".git").mkdir()
+                    elif case == "file":
+                        (work / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
+                    elif case == "link to a folder":
+                        os.symlink(victim, work / ".git", target_is_directory=True)
+                    elif case == "dangling link":
+                        os.symlink(base / "nowhere", work / ".git")
+                    else:
+                        (work / ".GIT").mkdir()
+                        if not os.path.lexists(work / ".git"):
+                            self.skipTest("this volume tells names apart by case")
+                    before = sorted(os.listdir(work))
+                    problem = self.make(form, work)
+                    if case in ("folder", "another case"):
+                        self.assertEqual(problem, ".git exists")
+                    else:                                       # two layers: either one refuses, in its own words
+                        self.assertIn(problem, (".git exists", ".git is not the folder made"))
+                    self.assertEqual(sorted(os.listdir(work)), before)
+                    self.assertEqual(os.listdir(victim), [], "written through the link")
+                    if case in ("folder", "another case"):
+                        self.assertEqual(os.listdir(work / before[0]), [], "written into the folder there")
+                    if case == "file":
+                        self.assertEqual((work / ".git").read_text(encoding="utf-8"), "gitdir: elsewhere\n")
+
+    def plant_after_entering(self, form: str, work: Path, plants: dict):
+        """Right after the function enters a folder (.git, objects, refs), make the entries `plants` names for it."""
+        cls = self.folder_class(form)
+        real = cls.child
+
+        def child(folder_, name):
+            entered = real(folder_, name)
+            for rel in plants.get(name, ()):
+                path = work / ".git" / rel
+                if rel.endswith("/"):
+                    path.mkdir()
+                else:
+                    path.write_bytes(b"planted\n")
+            return entered
+
+        return mock.patch.object(cls, "child", child)
+
+    def test_an_entry_already_inside_is_refused(self):
+        # O_EXCL alone holds a file, the exclusive mkdir alone a folder: an entry made between two steps.
+        cases = {"config": {".git": ["config"]}, "HEAD": {".git": ["HEAD"]}, "objects": {".git": ["objects/"]},
+                 "refs": {".git": ["refs/"]}, "objects/pack": {"objects": ["objects/pack/"]},
+                 "refs/tags": {"refs": ["refs/tags/"]}}
+        for form in self.forms():
+            for name, plants in cases.items():
+                with self.subTest(form=form, entry=name):
+                    work = self.work()
+                    with self.plant_after_entering(form, work, plants):
+                        self.assertEqual(self.make(form, work), f"{name} exists")
+                    if name in ("config", "HEAD"):
+                        self.assertEqual((work / ".git" / name).read_bytes(), b"planted\n", "written into it")
+
+    def test_a_link_swapped_in_on_the_way_is_refused_and_nothing_goes_through_it(self):
+        # The open that follows no link alone holds each of these (by path: the kind looked at before entering).
+        for form in self.forms():
+            for name, rel in ((".git", ".git"), ("objects", "objects"), ("refs", "refs")):
+                with self.subTest(form=form, folder=name):
+                    base = folder()
+                    work, elsewhere = base / "w", base / "elsewhere"
+                    work.mkdir()
+                    elsewhere.mkdir()
+                    cls = self.folder_class(form)
+                    real = cls.mkdir
+
+                    def mkdir_then_swap(folder_, made, name=name):
+                        real(folder_, made)
+                        if made == name:
+                            path = work / made if made == ".git" else work / ".git" / made
+                            os.rename(path, base / "moved")
+                            os.symlink(elsewhere, path, target_is_directory=True)
+
+                    with mock.patch.object(cls, "mkdir", mkdir_then_swap):
+                        self.assertEqual(self.make(form, work), f"{rel} is not the folder made")
+                    self.assertEqual(os.listdir(elsewhere), [], "written through the link")
+        for form in self.forms():                               # the folder given is a link itself
+            with self.subTest(form=form, folder="the folder given"):
+                base = folder()
+                (base / "elsewhere").mkdir()
+                os.symlink(base / "elsewhere", base / "w", target_is_directory=True)
+                self.assertEqual(self.make(form, base / "w"), "the folder given is a link or not a folder")
+                self.assertEqual(os.listdir(base / "elsewhere"), [])
+
+    def git_listing(self, work: Path) -> list:
+        return sorted(os.listdir(work / ".git")) if (work / ".git").is_dir() else []
+
+    def test_each_probe_refuses_what_answers_in_its_place(self):
+        # The link probe does not run on Windows (symlinks is written false there): its two cases are skipped there.
+        for form in self.forms():
+            cls = self.folder_class(form)
+            with self.subTest(form=form, probe="the link's name taken"):
+                if project_git.WINDOWS:
+                    self.skipTest("no link probe on Windows")
+                work = self.work()
+                with mock.patch.object(project_git.secrets, "token_hex", return_value="abcdef"), \
+                        self.plant_after_entering(form, work, {".git": ["tabcdef"]}):
+                    self.assertEqual(self.make(form, work), "tabcdef exists")
+            with self.subTest(form=form, probe="the link made is not a link"):
+                if project_git.WINDOWS:
+                    self.skipTest("no link probe on Windows")
+                work = self.work()
+                real_symlink = cls.symlink
+
+                def symlink_then_swap(folder_, target, name):
+                    real_symlink(folder_, target, name)
+                    folder_.unlink(name)
+                    os.close(folder_.create(name))              # a file in its place, as a racer would leave
+
+                with mock.patch.object(cls, "symlink", symlink_then_swap):
+                    self.assertEqual(self.make(form, work)[-20:], "is not the link made")
+                self.assertEqual([n for n in self.git_listing(work) if n.startswith("t")], [], "the probe's entry stayed")
+            with self.subTest(form=form, probe="CoNfIg another file"):
+                work = self.work()
+                other = folder() / "other"
+                other.write_text("x", encoding="utf-8")
+                real_lstat = cls.lstat
+
+                def lstat(folder_, name):
+                    return os.lstat(other) if name == "CoNfIg" else real_lstat(folder_, name)
+
+                with mock.patch.object(cls, "lstat", lstat):
+                    self.assertEqual(self.make(form, work), "CoNfIg is another file than config")
+        # The precompose probe runs on macOS only; its refusal, called directly on any OS.
+        probe_dir = self.work()
+        fd = os.open(probe_dir, project_git.O_DIR) if project_git.FD_SAFE else None
+        target = project_git._FdFolder(fd, True) if fd is not None else project_git._PathFolder(probe_dir)
+        try:
+            other = folder() / "other"
+            other.write_text("x", encoding="utf-8")
+            real_lstat = type(target).lstat
+            with mock.patch.object(type(target), "lstat",
+                                   lambda f, n: os.lstat(other) if n == project_git.NFD_NAME else real_lstat(f, n)):
+                with self.assertRaises(project_git._InTheWay):
+                    project_git._precompose_probe(target)
+            self.assertEqual(os.listdir(probe_dir), [], "the precompose probe's file stayed")
+            with mock.patch.object(type(target), "lstat",
+                                   lambda f, n: os.lstat(probe_dir / project_git.NFC_NAME) if n == project_git.NFD_NAME
+                                   else real_lstat(f, n)):
+                self.assertEqual(project_git._precompose_probe(target), "true")
+            def absent(folder_, name):
+                raise FileNotFoundError(errno.ENOENT, "absent", name)
+
+            with mock.patch.object(type(target), "lstat", absent):
+                self.assertEqual(project_git._precompose_probe(target), "false")
+            self.assertEqual(os.listdir(probe_dir), [])
+        finally:
+            target.close()
+
+    def test_the_probes_other_answers_write_the_lines_git_writes(self):
+        # Shown in scratch with Apple Git 2.54 and Git 2.55 under macOS's sandbox-exec, which made each probe
+        # fail: "symlinks = false" goes after logallrefupdates, "filemode = false" in filemode's place.
+        work = self.work()
+        self.assertEqual(project_git.make_empty_repository(work), "")
+        base = (work / ".git" / "config").read_bytes()
+        form = self.forms()[0]
+        cls = self.folder_class(form)
+
+        def refused(*args, **kwargs):
+            raise PermissionError(errno.EPERM, "refused by the test")
+
+        cases = {
+            "no link can be made": (mock.patch.object(cls, "symlink", refused),
+                                    base.replace(b"\tlogallrefupdates = true\n",
+                                                 b"\tlogallrefupdates = true\n\tsymlinks = false\n")),
+            "a chmod that is refused": (mock.patch.object(cls, "chmod", refused),
+                                        base.replace(b"filemode = true", b"filemode = false")),
+            "a chmod that does not stick": (mock.patch.object(cls, "chmod", lambda *a: None),
+                                            base.replace(b"filemode = true", b"filemode = false")),
+        }
+        if not project_git.WINDOWS:                             # Windows: filemode false and symlinks false already
+            self.assertIn(b"\tfilemode = true\n", base)
+            self.assertNotIn(b"symlinks", base)
+        for name, (patch, want) in cases.items():
+            with self.subTest(name):
+                if project_git.WINDOWS and name == "no link can be made":
+                    self.skipTest("no link probe on Windows: symlinks is written false there")
+                work = self.work()
+                with patch:
+                    self.assertEqual(self.make(form, work), "")
+                self.assertEqual((work / ".git" / "config").read_bytes(), want)
+                self.assertEqual(project_git.clean_init_problem_at(work / ".git"), "")
+
+    def test_the_probes_entries_go_on_an_error_too(self):
+        if project_git.WINDOWS:
+            self.skipTest("no link probe on Windows")
+        for form in self.forms():
+            with self.subTest(form):
+                work = self.work()
+                cls = self.folder_class(form)
+                real_lstat = cls.lstat
+
+                def lstat(folder_, name):
+                    if name.startswith("t"):
+                        raise OSError(errno.EIO, "refused by the test")
+                    return real_lstat(folder_, name)
+
+                with mock.patch.object(cls, "lstat", lstat), self.assertRaises(OSError):
+                    self.make(form, work)
+                self.assertEqual(self.git_listing(work), ["config"], "the link probe's entry stayed")
+
+    def test_on_windows_symlinks_is_written_false_and_the_git_is_hidden_with_no_link_made(self):
+        # Git for Windows 2.56.1 wrote "symlinks = false" on runners that can make links, and hid its .git: on
+        # Windows the writer writes the same without the link probe, and hides .git right after making it. Staged
+        # here with the module's WINDOWS switched on and the hiding recorded (no kernel32 here); whether the
+        # attribute is really set is shown only by a Windows row (test_git.py's EmptyRepositoryTest compares it).
+        for form in self.forms():
+            with self.subTest(form):
+                work = self.work()
+                cls = self.folder_class(form)
+
+                def no_link(*args, **kwargs):
+                    raise AssertionError("the link probe ran on Windows")
+
+                with mock.patch.object(project_git, "WINDOWS", True), mock.patch.object(cls, "symlink", no_link), \
+                        mock.patch.object(project_git, "_hide") as hide:
+                    self.assertEqual(self.make(form, work), "")
+                config = (work / ".git" / "config").read_bytes()
+                self.assertIn(b"\tlogallrefupdates = true\n\tsymlinks = false\n", config)
+                self.assertEqual([call.args[1] for call in hide.call_args_list], [".git"])
+                self.assertEqual(project_git.clean_init_problem_at(work / ".git"), "")
+        work = self.work()                                      # the hiding itself: best effort, never a refusal
+        (work / ".git").mkdir()
+        self.assertIsNone(project_git._hide(project_git._PathFolder(work), ".git"))
+        if not project_git.WINDOWS:                             # nothing is set up for it off Windows
+            self.assertIsNone(project_git.ATTRIBUTE_CALLS)
+
+    def test_only_a_plain_folder_is_hidden(self):
+        # The set-or-skip decision on the attribute word GetFileAttributesW read; the real calls run on Windows only
+        # (test_git.py's EmptyRepositoryTest compares .git's hidden attribute with Git for Windows' there).
+        hidden = project_git.hidden_attributes
+        self.assertEqual(hidden(0x10), 0x12)                    # a folder
+        self.assertEqual(hidden(0x30), 0x32)                    # a folder, archive bit kept
+        self.assertEqual(hidden(0x12), 0x12)                    # already hidden
+        self.assertIsNone(hidden(0x410))                        # a reparse point: a junction or link for .git
+        self.assertIsNone(hidden(0x20))                         # a file
+        self.assertIsNone(hidden(0x80))                         # FILE_ATTRIBUTE_NORMAL: a file
+        self.assertIsNone(hidden(0xFFFFFFFF))                   # INVALID_FILE_ATTRIBUTES: nothing could be read
+
+    def test_the_precompose_probes_names_are_one_name_in_two_forms(self):
+        # Nothing on disk holds this (on a volume that does not normalise names, both spellings simply differ).
+        import unicodedata
+        self.assertNotEqual(project_git.NFC_NAME, project_git.NFD_NAME)
+        self.assertEqual(unicodedata.normalize("NFC", project_git.NFD_NAME), project_git.NFC_NAME)
+        self.assertEqual(unicodedata.normalize("NFD", project_git.NFC_NAME), project_git.NFD_NAME)
+
+    def test_any_other_refusal_is_raised(self):
+        work = self.work()
+        os.chmod(work, 0o555)
+        self.addCleanup(os.chmod, work, 0o755)
+        if os.access(work, os.W_OK):
+            self.skipTest("this account writes a folder made read-only (root?)")
+        for form in self.forms():
+            with self.subTest(form), self.assertRaises(PermissionError):
+                self.make(form, work)
+        with self.assertRaises(FileNotFoundError):
+            self.make("paths", work / "absent")
+
+
 @needs_git
 class PinnedInitTest(unittest.TestCase):
     def setUp(self):
@@ -1320,9 +1653,11 @@ class PinnedInitTest(unittest.TestCase):
     def test_the_private_folder_goes_in_every_outcome(self):
         before = private_leftovers()
         with recording_private() as made:
-            self.assertEqual(self.init(git=FAKE, env=fake_env(FAKE_EXIT="1")), "failed")
-            self.assertEqual(self.init(git=FAKE, env=fake_env(FAKE_SLEEP="5"), deadline=1.0), "timed-out")
-            with mock.patch.object(project_git, "_run", side_effect=KeyboardInterrupt):
+            with mock.patch.object(project_git, "make_empty_repository", side_effect=OSError(errno.EIO, "refused")):
+                self.assertEqual(self.init(), "failed")
+            with mock.patch.object(project_git, "make_empty_repository", return_value=".git exists"):
+                self.assertEqual(self.init(), "not-clean")
+            with mock.patch.object(project_git, "make_empty_repository", side_effect=KeyboardInterrupt):
                 with self.assertRaises(KeyboardInterrupt):
                     self.init()
             self.assertFalse(os.path.lexists(self.project / ".git"))
@@ -1330,6 +1665,59 @@ class PinnedInitTest(unittest.TestCase):
         self.assertEqual(len(made), 4, "each init runs in a private folder of its own")
         self.assertFalse(any(os.path.lexists(p) for p in made), "a private folder was left")
         self.assertEqual(private_leftovers(), before)
+
+    def test_a_git_planted_in_the_private_folder_before_the_write_starts_nothing(self):
+        # The plant that ran a hook when Git ran the init (os-ui/workspace-template/README.md, Limits, what the review
+        # found): a .git holding only a config that names a reference-transaction hook, directly and through
+        # include.path, plus core.hooksPath, core.fsmonitor, and an alias, put in `w` before the repository is made.
+        # The write meets it (.git exists): not-clean, nothing moved in, and nothing ran. By descriptors and by path.
+        marks = folder()
+        included = folder() / "included"
+        included.write_text(f'[hook "inc"]\n\tcommand = : > {marks.as_posix()}/inc\n\tevent = reference-transaction\n',
+                            encoding="utf-8")
+        config = (f"[core]\n\trepositoryformatversion = 0\n\tfsmonitor = : > {marks.as_posix()}/fsmonitor\n"
+                  f"\thooksPath = {marks.as_posix()}\n[include]\n\tpath = {included.as_posix()}\n"
+                  f"[alias]\n\tversion = !: > {marks.as_posix()}/alias\n"
+                  f'[hook "c"]\n\tcommand = : > {marks.as_posix()}/cfg\n\tevent = reference-transaction\n').encode()
+        real = project_git.make_empty_repository
+
+        def plant_then_write(where):
+            base = Path(where) if isinstance(where, Path) else None
+            if base is None:
+                os.mkdir(".git", dir_fd=where)
+                git_fd = os.open(".git", project_git.O_DIR, dir_fd=where)
+                try:
+                    _append(git_fd, "config", config)
+                finally:
+                    os.close(git_fd)
+            else:
+                (base / ".git").mkdir()
+                (base / ".git" / "config").write_bytes(config)
+            return real(where)
+
+        forms = [True, False] if project_git.FD_SAFE else [False]
+        for descriptors in forms:
+            with self.subTest("descriptors" if descriptors else "paths"):
+                lines = []
+                with recording_private() as made, mock.patch.object(project_git, "FD_SAFE", descriptors), \
+                        mock.patch.object(project_git, "make_empty_repository", plant_then_write):
+                    self.assertEqual(self.init(log=lines.append), "not-clean")
+                self.assertIn("empty repository: .git exists, in the private folder", lines)
+                self.assertFalse(os.path.lexists(self.project / ".git"))
+                self.assertFalse(any(os.path.lexists(p) for p in made), "the private folder was left")
+                self.assertEqual(os.listdir(marks), [], "a planted hook, alias, or command ran")
+
+    def test_a_clean_git_in_the_private_folder_before_the_write_is_refused_not_reused(self):
+        # A .git that would pass every check after it: the write's own refusal is what stops the init (not-clean).
+        real = project_git.make_empty_repository
+
+        def plant_then_write(where):
+            self.assertEqual(real(where), "")                 # a clean one, made before the init's own
+            return real(where)
+
+        with mock.patch.object(project_git, "make_empty_repository", plant_then_write):
+            self.assertEqual(self.init(), "not-clean")
+        self.assertFalse(os.path.lexists(self.project / ".git"))
 
     def place_class(self):
         return project_git._Pinned if project_git.FD_SAFE else project_git._ByPath
@@ -1366,10 +1754,10 @@ class PinnedInitTest(unittest.TestCase):
 
     def test_a_listing_that_changes_between_reads_is_read_once(self):
         # D1: a .git listed on one read and gone on the next must not pass as success with no repository, at
-        # either site: before the init (the listings before Git runs change) and just before the rename (the
-        # listings after it). Which listing changes is tied to whether Git has run, not to a count of reads.
+        # either site: before the init (the listings before the write change) and just before the rename (the
+        # listings after it). Which listing changes is tied to whether the write has run, not to a count of reads.
         cls = self.place_class()
-        real_run = project_git._run
+        real_write = project_git.make_empty_repository
         for where in ("before the init", "before the rename"):
             with self.subTest(where):
                 project = self.projects / where.replace(" ", "-")
@@ -1379,11 +1767,11 @@ class PinnedInitTest(unittest.TestCase):
                 def names(place):
                     return next(flips, []) if bool(ran) == (where == "before the rename") else []
 
-                def run(*args, **kwargs):
+                def write(*args, **kwargs):
                     ran.append(1)
-                    return real_run(*args, **kwargs)
+                    return real_write(*args, **kwargs)
 
-                with mock.patch.object(cls, "names", names), mock.patch.object(project_git, "_run", run):
+                with mock.patch.object(cls, "names", names), mock.patch.object(project_git, "make_empty_repository", write):
                     reason = init_project([FOUND], project, self.projects)
                 if reason == "":                             # a .git gone for good: a real repository is fine
                     assert_empty_repository(self, project)
@@ -1502,13 +1890,14 @@ class PrivatePlaceTest(unittest.TestCase):
         assert_empty_repository(self, self.project)
 
     def test_no_private_folder_when_beside_cannot_hold_it(self):
-        # No second place: with the workspace's parent unwritable, nothing is made anywhere and Git never runs.
+        # No second place: with the workspace's parent unwritable, nothing is made anywhere and nothing is written.
         self.beside_unavailable()
         before = private_leftovers()
-        with recording_private() as made, mock.patch.object(project_git, "_run") as run:
+        with recording_private() as made, \
+                mock.patch.object(project_git, "make_empty_repository", wraps=project_git.make_empty_repository) as write:
             self.assertEqual(self.init(), "no-private-folder")
         self.assertEqual(made, [])
-        self.assertFalse(run.called, "Git ran with no private folder")
+        self.assertFalse(write.called, "the repository was written with no private folder")
         self.assertFalse(os.path.lexists(self.project / ".git"))
         self.assertEqual(private_leftovers(), before)
 
@@ -1592,7 +1981,7 @@ class PrivatePlaceTest(unittest.TestCase):
 
     def test_the_private_folder_swapped_for_a_link_after_it_is_made_is_refused(self):
         # It is opened following no link: a link put in its place between the mkdir and the open (by a writer
-        # of the workspace's parent, outside the claim's premise) is refused, and Git never runs there.
+        # of the workspace's parent, outside the claim's premise) is refused, and nothing is written there.
         victim = folder()
         real_mkdir = os.mkdir
 
@@ -1603,9 +1992,10 @@ class PrivatePlaceTest(unittest.TestCase):
                 os.rename(name, name + ".moved", src_dir_fd=base, dst_dir_fd=base)
                 os.symlink(str(victim), name, dir_fd=base)
 
-        with mock.patch.object(os, "mkdir", mkdir), mock.patch.object(project_git, "_run") as run:
+        with mock.patch.object(os, "mkdir", mkdir), \
+                mock.patch.object(project_git, "make_empty_repository", wraps=project_git.make_empty_repository) as write:
             self.assertEqual(self.init(), "no-private-folder")
-        self.assertFalse(run.called, "Git ran")
+        self.assertFalse(write.called, "the repository was written")
         self.assertEqual(os.listdir(victim), [], "something was made through the link")
         self.assertFalse(os.path.lexists(self.project / ".git"))
 
@@ -1625,9 +2015,11 @@ class PrivatePlaceTest(unittest.TestCase):
             with self.subTest(form):
                 before = open_fds()
                 with mock.patch.object(project_git, "FD_SAFE", form == "descriptors"), \
-                        mock.patch.object(os, "mkdir", mkdir), mock.patch.object(project_git, "_run") as run:
+                        mock.patch.object(os, "mkdir", mkdir), \
+                        mock.patch.object(project_git, "make_empty_repository",
+                                          wraps=project_git.make_empty_repository) as write:
                     self.assertEqual(self.init(), "no-private-folder")
-                self.assertFalse(run.called, "Git ran with no private folder")
+                self.assertFalse(write.called, "the repository was written with no private folder")
                 self.assertEqual(self.prefixed(self.parent), [], "the private folder was left")
                 self.assertEqual(open_fds(), before, "a descriptor was left open")
 
@@ -1667,25 +2059,90 @@ class PrivatePlaceTest(unittest.TestCase):
         self.assertFalse(os.path.lexists(self.project / ".git"))
         self.assertEqual(self.prefixed(self.parent), [])
 
-    def test_w_swapped_after_git_is_refused(self):
-        # The rename's source is opened relative to the pinned private folder, following no link.
+    def test_w_swapped_for_a_link_before_or_after_the_write(self):
+        # `w` is opened, following no link, before the write, and everything after goes through that descriptor;
+        # by path (no descriptors: Windows, here with FD_SAFE off) its kind is looked at again after the write,
+        # where the one look stood when Git ran the init. The victim holds a clean empty repository, so that only
+        # that look, not the clean-init check, can refuse a swap after the write.
         victim = folder()
-        git(victim, "init", "-q", "--template=", ".")
+        self.assertEqual(project_git.make_empty_repository(victim), "")
         before = tree(victim)
-        real_run = project_git._run
+        real_make, real_write = project_git.make_private, project_git.make_empty_repository
 
-        def run_then_swap(command, cwd, *args, **kwargs):
-            result = real_run(command, cwd, *args, **kwargs)
-            work = Path(cwd)
+        def swap(work: Path) -> None:
             os.rename(work, work.parent / "w.orig")
-            os.symlink(victim, work)
-            return result
+            os.symlink(victim, work, target_is_directory=True)
 
-        with mock.patch.object(project_git, "_run", run_then_swap):
-            self.assertEqual(self.init(), "private-changed")
-        self.assertEqual(tree(victim), before)
-        self.assertFalse(os.path.lexists(self.project / ".git"))
-        self.assertEqual(self.prefixed(self.parent), [])
+        def made_then_swapped(*args, **kwargs):
+            private = real_make(*args, **kwargs)
+            swap(Path(private.path) / "w")
+            return private
+
+        def written_then_swapped(where):
+            problem = real_write(where)
+            for private in made:
+                swap(private / "w")
+            return problem
+
+        cases = {"before the write, by descriptors": (True, mock.patch.object(project_git, "make_private", made_then_swapped), "private-changed"),
+                 "after the write, by descriptors": (True, mock.patch.object(project_git, "make_empty_repository", written_then_swapped), ""),
+                 "after the write, by path": (False, mock.patch.object(project_git, "make_empty_repository", written_then_swapped), "private-changed")}
+        for name, (descriptors, patch, want) in cases.items():
+            with self.subTest(name):
+                with recording_private() as made, mock.patch.object(project_git, "FD_SAFE", descriptors), patch:
+                    self.assertEqual(self.init(), want)
+                self.assertEqual(tree(victim), before, "the victim changed")
+                if want:
+                    self.assertFalse(os.path.lexists(self.project / ".git"))
+                else:                                        # the descriptor held w: the .git written is the one moved in
+                    assert_empty_repository(self, self.project)
+                    shutil.rmtree(self.project / ".git")
+                self.assertEqual(self.prefixed(self.parent), [])
+
+    def test_w_swapped_for_a_link_before_the_write_by_path(self):
+        # By path (Windows; here with FD_SAFE off) a link swapped in for `w` is refused at each look, and followed
+        # between them. Pinned, conceded: swapped before init_project's look, or before the write's own look at the
+        # folder it is given, nothing is written; swapped after that look (here: as the write makes .git), the
+        # whole .git is written into the link's target, the look after the write refuses it (private-changed),
+        # and what was written stays there. Nothing reaches the project folder in any case.
+        real_make, real_mkdir = project_git.make_private, project_git._PathFolder.mkdir
+        real_write = project_git.make_empty_repository
+
+        def swap(work: Path, victim: Path) -> None:
+            os.rename(work, work.parent / "w.orig")
+            os.symlink(victim, work, target_is_directory=True)
+
+        for when, want, written in (("before init_project's look", "private-changed", False),
+                                    ("before the write's own look", "not-clean", False),
+                                    ("after the write's own look", "private-changed", True)):
+            with self.subTest(when):
+                victim = folder()                            # an empty folder of the racer's choosing
+
+                def made_then_swapped(*args, **kwargs):
+                    private = real_make(*args, **kwargs)
+                    swap(Path(private.path) / "w", victim)
+                    return private
+
+                def swapped_then_written(where):
+                    swap(Path(where), victim)
+                    return real_write(where)
+
+                def swapped_then_mkdir(folder_, name):
+                    if name == ".git" and folder_.path.name == "w":
+                        swap(folder_.path, victim)
+                    return real_mkdir(folder_, name)
+
+                patch = {"before init_project's look": mock.patch.object(project_git, "make_private", made_then_swapped),
+                         "before the write's own look": mock.patch.object(project_git, "make_empty_repository",
+                                                                          swapped_then_written),
+                         "after the write's own look": mock.patch.object(project_git._PathFolder, "mkdir",
+                                                                         swapped_then_mkdir)}[when]
+                with mock.patch.object(project_git, "FD_SAFE", False), patch:
+                    self.assertEqual(self.init(), want)
+                self.assertFalse(os.path.lexists(self.project / ".git"))
+                self.assertEqual(self.prefixed(self.parent), [])
+                self.assertEqual(sorted(os.listdir(victim)), [".git"] if written else [],
+                                 "what was written into the link's target")
 
 
 @needs_git
@@ -1718,7 +2175,7 @@ class ExampleFlowTest(unittest.TestCase):
 class RecordingGitTest(unittest.TestCase):
     """The twin rule within the skill: every Git run goes through the runner, and only these commands exist."""
 
-    def test_only_version_init_and_ls_files_run(self):
+    def test_only_version_and_ls_files_run(self):
         root = make_repo(folder())
         git(root, "init", "-q", "--template=", ".")
         hand = root / "projects-folder" / "Hand"
@@ -1749,23 +2206,17 @@ class RecordingGitTest(unittest.TestCase):
         adopt = run("adopt", "Hand")
         again = run("adopt", "Demo")                          # its .git is a folder: no Git command in it
         for calls in (new, adopt, again):
-            self.assertLessEqual({subcommand(a) for a in calls}, {"--version", "init", "ls-files"})
-        self.assertEqual([subcommand(a) for a in new], ["--version", "init"])
-        self.assertEqual([subcommand(a) for a in adopt], ["--version", "ls-files", "init"])
+            self.assertLessEqual({subcommand(a) for a in calls}, {"--version", "ls-files"})
+        self.assertEqual([subcommand(a) for a in new], ["--version"])   # the repository is Python's: no init runs
+        self.assertEqual([subcommand(a) for a in adopt], ["--version", "ls-files"])
         self.assertEqual([subcommand(a) for a in again], ["--version", "ls-files"])
-        demo_git = str(root / "projects-folder" / "Demo" / ".git")
-        self.assertFalse(any(demo_git in arg for a in again for arg in a), again)
-        init_new = next(a for a in new if subcommand(a) == "init")
-        init_adopt = next(a for a in adopt if subcommand(a) == "init")
-        # The init names only a private folder outside the workspace, never a path inside it.
-        for argv in (init_new, init_adopt):
-            work = Path(next(a for a in argv if a.startswith("--work-tree=")).split("=", 1)[1])
-            self.assertEqual(argv, init_command([], work))
-            self.assertTrue(work.parent.name.startswith(".research-os-init-"), work)
-            self.assertFalse(work.resolve().is_relative_to(root), work)
-            self.assertFalse(work.parent.exists(), "the private folder was left behind")
-            self.assertFalse(any(str(root) in arg for arg in argv), argv)
-        self.assertNotEqual(init_new, init_adopt)  # a fresh private folder each time
+        for argv in (*new, *adopt, *again):                   # no Git is given a project's or a private folder's path
+            self.assertFalse(any(".git" in arg and "projects-folder" in arg for arg in argv), argv)
+            self.assertFalse(any(project_git.PRIVATE_PREFIX in arg for arg in argv), argv)
+        for name in ("Demo", "Hand"):
+            assert_empty_repository(self, root / "projects-folder" / name)
+        self.assertEqual([n for n in os.listdir(root.parent) if n.startswith(project_git.PRIVATE_PREFIX)], [],
+                         "a private folder was left behind")
 
 
 if __name__ == "__main__":

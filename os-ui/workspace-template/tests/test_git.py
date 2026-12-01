@@ -1,8 +1,11 @@
-"""The workspace is a Git repository with no commit, made by research-project-manager's guarded rule
-(scripts/project_git.py), used as it is. These tests pin every project_git name new_workspace.py uses, the
-outcome of a real init, and each Git failure. The failures use a fake Git placed first on PATH; the outcome
-and the hostile-environment tests use the Git the rule finds, and skip, with the reason, where it finds none.
-No test writes a name or an email into any config."""
+"""The workspace is a Git repository with no commit, made by research-project-manager's rule
+(scripts/project_git.py), used as it is: Git is found and held to its floor, and the empty repository is written by
+project_git's make_empty_repository (no Git runs init). These tests pin every project_git name new_workspace.py
+uses, that empty repository against a real guarded init (EmptyRepositoryTest, which CI also runs on the desktop
+rows), and each failure. The failures use a fake Git placed first on PATH; the outcome and the
+hostile-environment tests use the Git the rule finds, and skip, with the reason, where it finds none (except
+EmptyRepositoryTest when EMPTY_REPOSITORY_NEEDS_GIT=1, as on CI's rows). No test writes a name or an email into
+any config."""
 
 from __future__ import annotations
 
@@ -13,6 +16,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -24,8 +28,8 @@ from unittest import mock
 
 import support as s
 
-USED = {"find_git", "git_env", "guard_args", "locate", "init_command", "clean_init_problem_at", "_run", "_Small", "_Stop",
-        "DEADLINE", "MIN_GIT"}  # and its reason strings, which GIT_REASONS maps (checked against REASONS below)
+USED = {"find_git", "git_env", "guard_args", "locate", "make_empty_repository", "clean_init_problem_at", "_run", "_Small",
+        "_Stop", "DEADLINE", "MIN_GIT"}  # and its reason strings, which GIT_REASONS maps (checked against REASONS below)
 
 
 class ProjectGitNamesTest(unittest.TestCase):
@@ -57,7 +61,7 @@ class ProjectGitNamesTest(unittest.TestCase):
         self.shape("guard_args", "git_dir", "work_tree")
         self.assertIn("--no-optional-locks", self.pg.guard_args(Path("g"), Path("w")), "project_git.guard_args changed")
         self.shape("locate", "workspace", "env", "git", "deadline", "log")
-        self.shape("init_command", "git", "folder")
+        self.shape("make_empty_repository", "where")
         self.shape("clean_init_problem_at", "git_dir")
         self.shape("_run", "command", "cwd", "env", "until", "sink", "step", "log")
 
@@ -87,9 +91,12 @@ class ProjectGitNamesTest(unittest.TestCase):
         command, reason = self.pg.locate(tmp, git=git, deadline=self.pg.DEADLINE, log=lambda line: None)
         self.assertEqual((command, reason), (git, ""), "project_git.locate no longer answers (command, '')")
         (tmp / "w").mkdir()
-        result = self.pg._run(self.pg.init_command(git, tmp / "w"), tmp / "w", self.pg.git_env(),
-                              time.monotonic() + self.pg.DEADLINE, self.pg._Small(), "init", lambda line: None)
-        self.assertEqual(result.code, 0, "project_git._run no longer returns the finished process")
+        sink = self.pg._Small()
+        result = self.pg._run([*git, "--version"], tmp / "w", self.pg.git_env(), time.monotonic() + self.pg.DEADLINE, sink,
+                              "--version", lambda line: None)
+        self.assertEqual((result.code, sink.text()), (0, "git version 2.99.0"), "project_git._run no longer answers so")
+        self.assertEqual(self.pg.make_empty_repository(tmp / "w"), "", "project_git.make_empty_repository no longer answers ''")
+        self.assertEqual(self.pg.make_empty_repository(tmp / "w"), ".git exists", "its answer for a .git in the way changed")
         self.assertEqual(self.pg.clean_init_problem_at(tmp / "w" / ".git"), "", "a clean .git no longer passes the check")
 
 
@@ -144,13 +151,14 @@ class FailureTest(Base):
         self.assertEqual(self.steps(events)[-1], "git-init")
         self.assertEqual(os.listdir(self.out), [])
 
-    def test_a_failing_init_is_refused_with_its_stderr_in_the_log(self):
+    def test_a_failing_version_check_is_refused_with_its_stderr_in_the_log(self):
         code, events, stderr = self.run_fake("fail")
         self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "git-failed"}))
+        self.assertEqual(self.steps(events)[-1], "git-init")
         self.assertIn("FAKE-GIT-FAILED", stderr)
         self.assertEqual(os.listdir(self.out), [])
 
-    def test_an_init_past_the_deadline_is_stopped(self):
+    def test_a_version_check_past_the_deadline_is_stopped(self):
         module = self.module()
         real = module.load_git
 
@@ -167,11 +175,64 @@ class FailureTest(Base):
         self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "git-timed-out"}))
         self.assertEqual(os.listdir(self.out), [])
 
-    def test_an_init_that_writes_more_than_a_clean_one_is_refused(self):
-        code, events, stderr = self.run_fake("hooks")
+    def with_writer(self, wrap):
+        """The module, its project_git's make_empty_repository replaced by wrap(the real one)."""
+        module = self.module()
+        real = module.load_git
+
+        def loaded(plan):
+            pg = real(plan)
+            pg.make_empty_repository = wrap(pg.make_empty_repository)
+            return pg
+
+        return module, mock.patch.object(module, "load_git", side_effect=loaded)
+
+    def test_a_repository_holding_more_than_a_clean_init_is_refused(self):
+        def wrap(write):
+            def write_then_add(folder):
+                problem = write(folder)
+                (folder / ".git" / "hooks").mkdir()
+                return problem
+            return write_then_add
+
+        module, patch = self.with_writer(wrap)
+        err = io.StringIO()
+        with patch, mock.patch.object(sys, "stderr", err):
+            code, events = self.in_process(module, self.out / "ws", {"PATH": f"{self.fake}{os.pathsep}{os.environ['PATH']}"})
         self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "git-not-clean"}))
         self.assertEqual(self.steps(events)[-1], "git-init")
-        self.assertIn("hooks", stderr)
+        self.assertIn("hooks", err.getvalue())
+        self.assertEqual(os.listdir(self.out), [])
+
+    def test_a_clean_git_already_in_the_build_folder_is_refused_not_reused(self):
+        """A .git that would pass the clean-init check, put there before the write: the write's own refusal is what
+        stops the build (git-not-clean); the check after it would take that .git."""
+        module = self.module()
+        real = module.git_init
+
+        def plant_then_init(pg_, git_, folder):
+            self.assertEqual(pg_.make_empty_repository(folder), "")   # a clean one, made before the build's own
+            return real(pg_, git_, folder)
+
+        err = io.StringIO()
+        with mock.patch.object(module, "git_init", side_effect=plant_then_init), mock.patch.object(sys, "stderr", err):
+            code, events = self.in_process(module, self.out / "ws", {"PATH": f"{self.fake}{os.pathsep}{os.environ['PATH']}"})
+        self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "git-not-clean"}))
+        self.assertIn("empty repository: .git exists", err.getvalue())
+        self.assertEqual(os.listdir(self.out), [])
+
+    def test_an_os_refusal_while_writing_the_repository_is_cannot_write(self):
+        def wrap(write):
+            def refused(folder):
+                raise PermissionError(13, "Permission denied")
+            return refused
+
+        module, patch = self.with_writer(wrap)
+        with patch, mock.patch.object(sys, "stderr", io.StringIO()):
+            code, events = self.in_process(module, self.out / "ws", {"PATH": f"{self.fake}{os.pathsep}{os.environ['PATH']}"})
+        self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "cannot-write", "os_reason": "Permission denied",
+                                                   "errno": "EACCES"}))
+        self.assertEqual(self.steps(events)[-1], "git-init")
         self.assertEqual(os.listdir(self.out), [])
 
     def test_a_git_changed_during_the_build_is_refused_before_the_rename(self):
@@ -205,7 +266,7 @@ class FailureTest(Base):
 
 
 class WhereGitRunsTest(Base):
-    def test_git_runs_twice_both_times_in_the_build_folder(self):
+    def test_git_runs_once_in_the_build_folder_and_never_init(self):
         """Where Git runs is what the fake Git itself sees (os.getcwd() inside it), not the argument passed."""
         module = self.module()
         real = module.load_git
@@ -228,19 +289,17 @@ class WhereGitRunsTest(Base):
                                                                      "FAKE_GIT_LOG": str(log)})
         self.assertEqual(code, 0, events)
         seen = s.fake_log(log)
-        self.assertEqual(len(seen), 2, seen)
-        (cwd1, last1), (cwd2, last2) = [(r["cwd"], r["last"]) for r in seen]
-        for record in seen:  # Git inherits no blocked signal and no handler: each stop has its default action
-            self.assertEqual(record["mask"], [], record)
-            self.assertEqual(record["dispositions"], {"SIGINT": "default_int_handler", "SIGTERM": "SIG_DFL",
-                                                      "SIGHUP": "SIG_DFL", "SIGQUIT": "SIG_DFL"}, record)
-        self.assertEqual((last1, last2), ("--version", "--initial-branch=main"))
-        self.assertEqual(cwd1, cwd2)
-        build = Path(cwd1)
+        self.assertEqual(len(seen), 1, seen)                # --version only: the repository is Python's
+        record = seen[0]
+        self.assertEqual(record["mask"], [], record)        # Git inherits no blocked signal and no handler
+        self.assertEqual(record["dispositions"], {"SIGINT": "default_int_handler", "SIGTERM": "SIG_DFL",
+                                                  "SIGHUP": "SIG_DFL", "SIGQUIT": "SIG_DFL"}, record)
+        self.assertEqual(record["last"], "--version")
+        build = Path(record["cwd"])
         self.assertTrue(build.name.startswith(".new-workspace-") and build.parent == self.out, build)
         git = str(self.fake / "git")
-        self.assertEqual(calls, [[git, "--version"], s.project_git().init_command([git], build)])
-        self.assertIn(f"--git-dir={build / '.git'}", calls[1])
+        self.assertEqual(calls, [[git, "--version"]])
+        self.assertEqual(s.project_git().clean_init_problem_at(self.out / "ws" / ".git"), "")
 
     def test_the_script_turns_bytecode_off_before_anything_else(self):
         """Every start here carries -I -B; the script's own first statement keeps a start without them from
@@ -264,7 +323,7 @@ class WhereGitRunsTest(Base):
 
 
 class OutcomeTest(Base):
-    """A real init, by the Git the rule finds."""
+    """A build by the Git the rule finds, under a hostile HOME and environment (only `--version` meets them now)."""
 
     def test_the_workspace_is_a_clean_repository_with_no_commit(self):
         self.real_git()
@@ -303,8 +362,10 @@ class OutcomeTest(Base):
         monitor = self.tmp / "monitor.sh"
         monitor.write_text(f"#!/bin/sh\ntouch {marker}\n")
         os.chmod(monitor, 0o755)
+        trace2 = self.tmp / "trace2-event"  # --version writes it when a global config names it: GIT_CONFIG_GLOBAL=/dev/null
         hostile = (f"[init]\n\ttemplateDir = {template}\n\tdefaultBranch = master\n"
-                   f"[core]\n\thooksPath = {template / 'hooks'}\n\tfsmonitor = {monitor}\n")
+                   f"[core]\n\thooksPath = {template / 'hooks'}\n\tfsmonitor = {monitor}\n"
+                   f"[trace2]\n\teventTarget = {trace2}\n")
         (home / ".config" / "git").mkdir(parents=True)
         (home / ".gitconfig").write_text(hostile)
         (home / ".config" / "git" / "config").write_text(hostile)
@@ -325,6 +386,117 @@ class OutcomeTest(Base):
         self.assertEqual(os.listdir(elsewhere), [])
         self.assertFalse(marker.exists())
         self.assertFalse(trace.exists(), "a GIT_* variable reached Git")
+        self.assertFalse(trace2.exists(), "Git read the global config (trace2.eventTarget)")
+
+
+def git_tree(git_dir: Path) -> dict:
+    """Every entry of a .git by relative path: its kind, its permission bits (not on Windows), and a file's bytes."""
+    found = {".": (None, stat.S_IMODE(os.lstat(git_dir).st_mode) if os.name != "nt" else None, None)}
+    for dirpath, dirnames, filenames in os.walk(git_dir):
+        for name in dirnames + filenames:
+            path = Path(dirpath) / name
+            info = os.lstat(path)
+            kind = "link" if stat.S_ISLNK(info.st_mode) else "dir" if stat.S_ISDIR(info.st_mode) else "file"
+            found[path.relative_to(git_dir).as_posix()] = (
+                kind, stat.S_IMODE(info.st_mode) if os.name != "nt" else None,
+                path.read_bytes() if kind == "file" else None)
+    return found
+
+
+HIDDEN = 0x2  # FILE_ATTRIBUTE_HIDDEN
+
+
+def windows_attributes(git_dir: Path) -> dict:
+    """Windows: each entry's file attributes, the .git folder's own at "."."""
+    found = {".": os.lstat(git_dir).st_file_attributes}
+    for dirpath, dirnames, filenames in os.walk(git_dir):
+        for name in dirnames + filenames:
+            path = Path(dirpath) / name
+            found[path.relative_to(git_dir).as_posix()] = os.lstat(path).st_file_attributes
+    return found
+
+
+class EmptyRepositoryTest(unittest.TestCase):
+    """project_git's make_empty_repository against a real guarded init (init_command, run by the Git the rule finds)
+    in a scratch folder: entry for entry and byte for byte, the permission bits too where they exist; then a real Git
+    working in it. CI runs this class on every desktop row (Linux, macOS, Windows), where EMPTY_REPOSITORY_NEEDS_GIT=1
+    makes a missing Git a failure, not a skip. Each run prints Git's version and both configs' bytes for the log. On
+    Windows it also compares the hidden attribute of the two .git folders (Git for Windows hides its .git, and so does
+    the writer there) and prints every entry's attributes on both sides, so a row shows any other difference. That
+    part runs on Windows only (no row here can run it); elsewhere it is not reached."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="template-empty-repository-")).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.pg = s.project_git()
+        command, reason = self.pg.locate(self.tmp)
+        if command is None:
+            if os.environ.get("EMPTY_REPOSITORY_NEEDS_GIT") == "1":
+                self.fail(f"no Git by project_git's rule ({reason}), and this run needs one")
+            self.skipTest(f"no Git by project_git's rule ({reason})")
+        self.git = command
+
+    def version(self) -> str:
+        sink = self.pg._Small()
+        self.pg._run([*self.git, "--version"], self.tmp, self.pg.git_env(), time.monotonic() + self.pg.DEADLINE, sink,
+                     "--version", lambda line: None)
+        return sink.text()
+
+    def test_it_is_what_a_real_guarded_init_writes(self):
+        real = self.tmp / "real"
+        real.mkdir()
+        log = []
+        self.pg._run(self.pg.init_command(self.git, real), real, self.pg.git_env(), time.monotonic() + self.pg.DEADLINE,
+                     self.pg._Small(), "init", log.append)
+        want = git_tree(real / ".git")
+        sys.stderr.write(f"\n[{self.version()} on {sys.platform}: Git's guarded init wrote {sorted(want)}; config "
+                         f"{want['config'][2]!r}]\n")
+        forms = {"by path": self.tmp / "ours"}
+        if self.pg.FD_SAFE:
+            forms["through a descriptor"] = self.tmp / "ours-fd"
+        for form, ours in forms.items():
+            with self.subTest(form):
+                ours.mkdir()
+                if form == "by path":
+                    problem = self.pg.make_empty_repository(ours)
+                else:
+                    fd = os.open(ours, self.pg.O_DIR)
+                    try:
+                        problem = self.pg.make_empty_repository(fd)
+                    finally:
+                        os.close(fd)
+                self.assertEqual(problem, "")
+                got = git_tree(ours / ".git")
+                if got != want:
+                    sys.stderr.write(f"\n[Python wrote {sorted(got)}; config {got.get('config', (None, None, None))[2]!r}]\n")
+                self.assertEqual(sorted(got), sorted(want), "the entries differ")
+                for rel in sorted(want):
+                    self.assertEqual(got[rel], want[rel], rel)
+                self.assertEqual(os.listdir(ours), [".git"])
+                self.assertEqual(self.pg.clean_init_problem_at(ours / ".git"), "")
+                if os.name == "nt":
+                    theirs, mine = windows_attributes(real / ".git"), windows_attributes(ours / ".git")
+                    sys.stderr.write(f"\n[{form}: Windows attributes, Git's {theirs}; Python's {mine}]\n")
+                    self.assertEqual(mine["."] & HIDDEN, theirs["."] & HIDDEN, ".git's hidden attribute differs")
+        self.assertEqual(self.pg.clean_init_problem_at(real / ".git"), "")
+
+    def test_a_real_git_works_in_it(self):
+        work = self.tmp / "work"
+        work.mkdir()
+        self.assertEqual(self.pg.make_empty_repository(work), "")
+        (work / "a.txt").write_bytes(b"a\n")
+
+        def run(*args: str) -> str:
+            done = subprocess.run([*self.git, "-c", "user.name=test", "-c", "user.email=test@example.invalid", *args],
+                                  cwd=work, env=self.pg.git_env(), capture_output=True, timeout=60)
+            self.assertEqual(done.returncode, 0, f"git {args}: {done.stderr.decode(errors='replace')[:400]}")
+            return done.stdout.decode()
+
+        self.assertEqual(run("status", "--porcelain", "--branch", "--untracked-files=all"), "## No commits yet on main\n?? a.txt\n")
+        run("add", "a.txt")
+        run("commit", "-q", "-m", "first")
+        self.assertEqual(run("log", "--format=%s %an <%ae>"), "first test <test@example.invalid>\n")
+        self.assertEqual(run("status", "--porcelain", "--branch"), "## main\n")
 
 
 if __name__ == "__main__":

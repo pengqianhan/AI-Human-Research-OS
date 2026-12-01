@@ -1,13 +1,16 @@
-"""Guarded Git for research-project-manager: which Git, `git init` for a project, and one read.
+"""Guarded Git for research-project-manager: which Git, a project's empty repository, and one read.
 
     locate(workspace)                         -> (command, "") or (None, reason)
     init_project(command, folder, projects)   -> "" or reason
     tracked_count(command, workspace, rel)    -> (count, "") or (None, reason)
+    make_empty_repository(folder)             -> "" or what was in the way
 
-This is the first place a program runs a Git write for the user, so every
-command runs under the guards below, named beside the line that enforces them.
-It never commits, never runs `git add`, and writes no config beyond what
-`git init` itself writes (never a name or an email). Git's stderr is kept,
+Every Git command here runs under the guards below, named beside the line that
+enforces them. No Git runs `init`: the project's empty repository is written by
+Python (make_empty_repository) as a guarded `git init` writes it, so that no Git
+reads a .git someone else may have planted where it is made (see "The empty
+repository"). Git is still found and held to MIN_GIT first. Nothing commits,
+runs `git add`, or writes a name or an email. Git's stderr is kept,
 capped, for the caller's `log` only; what the user reads is a fixed text.
 
 The twin of os-harness/git_state.py (which Git, the environment, the guard
@@ -28,9 +31,18 @@ is one that failed then. "Pinned by the argv test only" means only a test that
 compares the command line or the environment to a list failed. "Second
 layer" means no test failed; the reason it stays is given. "Outcome check"
 names a test that shows nothing hostile happened without exercising a guard.
- 1. Which repository. Git never runs on a path inside the workspace: it runs in
-    a private folder beside the workspace, and the .git is moved into the
-    project folder. What that closes and what it does not is item 10's claim.
+"No longer reached" marks a guard of the Git init, which no Git runs now: the
+empty repository is Python's (make_empty_repository). Its own rules, each
+removed alone, fail a named EmptyRepositoryTest case (shown when the init moved
+to Python), except where two layers hold: a .git file or link (the exclusive
+mkdir, then the open that follows no link), and a link at a file's name
+(O_EXCL refuses it before O_NOFOLLOW, which no test can fail on alone); and the
+Windows-only steps (symlinks written false, .git hidden), which only a Windows
+row's EmptyRepositoryTest shows, by comparing with Git for Windows.
+ 1. Which repository. Nothing is written on a path inside the workspace but the
+    final rename: the empty repository is written by Python in a private folder
+    beside the workspace, and the .git is moved into the project folder. No Git
+    is given a path for it. What that closes and what it does not is item 10's claim.
     The project folder is pinned by a no-follow descriptor chain
     (InitTest.test_a_linked_folder_is_refused) and must be the folder the caller
     checked (PinnedInitTest.test_the_folder_checked_is_the_folder_inited; adopt
@@ -38,10 +50,10 @@ names a test that shows nothing hostile happened without exercising a guard.
     in any case, listed once (test_a_listing_that_changes_between_reads_is_read_
     once), is refused just before the rename (RaceTest.test_a_git_link_file_or_
     folder_placed_during_the_init); the same check before the init is a second
-    layer (the later one refuses the same; this one spares a Git run).
+    layer (the later one refuses the same; this one spares the write).
     The private folder goes beside the workspace only (PrivatePlaceTest.test_
     the_private_folder_is_made_beside_the_workspace); when the workspace's
-    parent cannot hold it, nothing is made anywhere and Git never runs
+    parent cannot hold it, nothing is made anywhere and nothing is written
     (test_no_private_folder_when_beside_cannot_hold_it), and a TMPDIR, TEMP, or
     TMP naming a folder inside the workspace, however spelled, changes nothing
     (test_a_tmpdir_inside_the_workspace_changes_nothing). The parent is taken
@@ -56,8 +68,14 @@ names a test that shows nothing hostile happened without exercising a guard.
     no link right after it is made (test_the_private_folder_swapped_for_a_link_
     after_it_is_made_is_refused). A private folder whose `w` cannot be made is
     removed and its descriptor closed (test_a_private_folder_whose_w_cannot_
-    be_made_is_removed); `w` is opened relative to it, following no link
-    (test_w_swapped_after_git_is_refused); a rename refused with EXDEV is the
+    be_made_is_removed); `w` is opened relative to it, following no link,
+    before the write, and the write, the check, and the rename go through that
+    descriptor; by path, `w`'s kind is looked at before the write and again
+    after it (test_w_swapped_for_a_link_before_or_after_the_write), and a link
+    swapped in after a look is followed: before the write it takes the whole
+    write into the link's target, which the look after refuses (private-changed)
+    but does not take back (conceded, as below); a rename
+    refused with EXDEV is the
     no-private-folder outcome
     (test_a_rename_across_mounts_is_the_no_private_folder_outcome). Second layer
     there: the identity check before the private folder is removed (it keeps
@@ -77,7 +95,8 @@ names a test that shows nothing hostile happened without exercising a guard.
     after_git_is_refused): entries by name and by kind, none missing; HEAD
     exactly the ref to main; files of one name; config of one [core] section,
     Git's line shape, allowed keys and values, no key twice, and the required
-    keys. Each file is opened without blocking and confirmed by fstat to be
+    keys. (RaceTest's plant now goes into what Python wrote, after the write.)
+    Each file is opened without blocking and confirmed by fstat to be
     the one the walk looked at (CleanInitTest.test_a_fifo_swapped_in_during_
     the_walk_does_not_block: a FIFO with no writer put in its place would hold
     the check). Second layers there: the size rule (the read itself stops one
@@ -86,11 +105,10 @@ names a test that shows nothing hostile happened without exercising a guard.
     or a byte outside ASCII, fails the value rule anyway), the read's
     O_NOFOLLOW (a link swapped in opens another file, which the fstat refuses,
     or the file looked at), and the check that what lands is the .git moved in
-    (the identity check right after the rename refuses it first). --object-format=sha1 and --ref-format=files: pinned by
-    the argv test only. --git-dir: every init test. --work-tree: pinned by the
-    argv test only (with --git-dir given and GIT_WORK_TREE dropped, Git takes
-    its working folder, the same folder; test_a_work_tree_elsewhere_... also
-    fails, but only because its own patch edits that argument). The path form's
+    (the identity check right after the rename refuses it first). The init's
+    --object-format=sha1, --ref-format=files, --git-dir, and --work-tree: no
+    longer reached (a core.worktree line in what was written is refused by the
+    check: test_a_work_tree_elsewhere_writes_core_worktree_and_is_refused). The path form's
     real-path rule (test_the_path_form_refuses_a_linked_spelling); its device
     check on the private folder's place is a second layer (another device makes
     the rename fail with EXDEV, the same no-private-folder outcome); and
@@ -119,37 +137,49 @@ names a test that shows nothing hostile happened without exercising a guard.
     case-folding volume a PATH entry spelling a folder inside the workspace in
     another case is not recognised as inside, and an entry in a folder the
     expected writer can write (a temporary folder) is accepted like any other.
- 3. Configuration. GIT_CONFIG_GLOBAL=/dev/null: HostileCliTest.test_global_
-    shared_repository and the other hostile-HOME tests. --template=: InitTest and
-    every HostileCliTest (hooks/ stays empty). --initial-branch=main: every test
-    that reads HEAD. -c core.fsmonitor=false: TrackedTest.test_hostile_
-    workspace_config. GIT_CONFIG_NOSYSTEM=1 and -c core.hooksPath=/dev/null:
-    pinned by the argv test only (no test can plant a system config without
-    writing outside its folder, and with global config and GIT_* kept out no
-    hook path reaches init); they stay as the second wall the design asks
-    for. -c core.attributesFile=/dev/null: pinned by the argv test only, and
-    GIT_ATTR_NOSYSTEM=1 is a second layer: init and ls-files --cached read no
-    attributes. Signing: not applicable, nothing here commits.
+ 3. Configuration. The empty repository reads no config and no environment:
+    HostileCliTest.test_the_repository_takes_nothing_from_a_hostile_setting (an
+    outcome check of the write, under every hostile setting at once, each shown
+    live by its control on a plain init). The init's --template=,
+    --initial-branch=main, and -c core.hooksPath=/dev/null: no longer reached.
+    GIT_CONFIG_GLOBAL=/dev/null: its tests were the init's (hostile-HOME tests,
+    replaced by that one), and it still matters for --version: without it, a
+    global config naming trace2.eventTarget makes --version write that file
+    (shown on Apple Git 2.54 and Git 2.55 by the review); held by
+    os-ui/workspace-template/tests/test_git.py's OutcomeTest.test_a_hostile_
+    home_and_environment_change_nothing. For ls-files it is not re-derived.
+    -c core.fsmonitor=false: TrackedTest.test_hostile_workspace_config.
+    GIT_CONFIG_NOSYSTEM=1: pinned by the argv test only (no test can plant a
+    system config without writing outside its folder); it stays as the second
+    wall the design asks for. GIT_ATTR_NOSYSTEM=1 is held by the pin only
+    (CommandTest.test_environment): ls-files
+    --cached reads no attributes, but new_workspace.py's `git archive` of the
+    example does, and a system attributes file could change what it gives
+    (refused as example-converted) or name a filter. -c core.attributesFile=
+    /dev/null: test_example.ArchiveRuleTest.test_the_sources_attributes_file_
+    is_not_read (the source's own config naming one makes the archive drop a
+    file). Signing: not applicable, nothing here commits.
  4. What gets committed: not applicable; nothing is committed or added, so no
     file, link, size, or .env is staged. Every HostileCliTest asserts no commit.
- 5. Identity: init writes none, whatever the config names: an outcome check,
-    HostileCliTest.test_outcome_no_identity_is_written. The check after the
-    init refuses any section but [core] (CleanInitTest, as in 1).
+ 5. Identity: the empty repository holds none, whatever a config names: an
+    outcome check, HostileCliTest.test_the_repository_takes_nothing_from_a_
+    hostile_setting (byte for byte). The check after the write refuses any
+    section but [core] (CleanInitTest, as in 1).
  6. Concurrency: by instruction only. SKILL.md tells the root agent to check
     the Write Lease (`H sessions --json`) before adopt; this file reads no
     harness session.
- 7. Environment. The GIT_* drop: HostileCliTest.test_env_git_trace alone (the
-    GIT_DIR, GIT_WORK_TREE, and GIT_TEMPLATE_DIR tests pin it only together with
-    the flags that override the same variables). DEVELOPER_DIR, SDKROOT,
+ 7. Environment. The GIT_* drop, for --version and ls-files:
+    HostileCliTest.test_env_git_trace. DEVELOPER_DIR, SDKROOT,
     TOOLCHAINS, xcrun_* in any case, DYLD_*, LD_*: RunnerTest.test_variables_
     that_choose_the_program_are_dropped, and on macOS, test_developer_dir_does_
-    not_choose_the_git. GIT_GRAFT_FILE and GIT_ALLOC_LIMIT: second layer
-    (init and ls-files --cached read no grafts and allocate little; kept as the
-    twin has them). -c core.autocrlf=false and -c core.longpaths=true: pinned
+    not_choose_the_git. GIT_GRAFT_FILE and GIT_ALLOC_LIMIT: held by the pin
+    only (CommandTest.test_environment); ls-files --cached reads no grafts and
+    allocates little; kept as the twin has them. -c core.autocrlf=false and -c core.longpaths=true: pinned
     by the argv test only; line endings and Windows long paths do not apply to
-    an init with no commit and a read of the index.
- 8. Bounds. One deadline per operation (FakeGitTest.test_the_deadline_bounds_
-    the_lookup_and_the_init, TrackedTest.test_a_config_that_hangs_...); its own
+    a read of the index.
+ 8. Bounds. One deadline per Git operation (FakeGitTest.test_the_deadline_
+    bounds_the_lookup, TrackedTest.test_a_config_that_hangs_...); the init runs
+    no Git and has none (FakeGitTest.test_the_init_runs_no_git); its own
     process group, killed at the deadline (RunnerTest.test_a_git_past_the_
     deadline_is_killed_with_its_group) and even after its leader exits
     (test_a_child_left_holding_the_pipe_is_killed_with_the_group); a pipe held
@@ -166,13 +196,13 @@ names a test that shows nothing hostile happened without exercising a guard.
     FakeGitTest.test_the_version_output_is_capped, test_stderr_is_capped,
     test_entry_cap; an ls-files entry cut without its NUL is refused
     (test_entry_cap). --no-lazy-fetch, --no-replace-objects, --no-optional-locks,
-    --literal-pathspecs, -c protocol.allow=never, and init's --quiet: pinned by
-    the argv test only (nothing init or ls-files --cached does fetches, reads a
+    --literal-pathspecs, and -c protocol.allow=never: pinned by
+    the argv test only (nothing ls-files --cached does fetches, reads a
     replaced object, writes an index, or reads a pattern; a project name cannot
     hold pathspec magic); kept as the twin has them.
  9. Twin: new and adopt run every Git command through this file, and only
-    --version, init, and ls-files; the init names only a private folder; none
-    names an existing project's .git. RecordingGitTest.
+    --version and ls-files; none is given a project's or a private folder's
+    path, nor an existing project's .git. RecordingGitTest.
 10. Threat model. The project folder (an agent may write its .gitattributes or
     .git, or swap the folder during the init), the user's HOME, and the
     environment are hostile inputs; PATH is trusted. The workspace's
@@ -190,15 +220,25 @@ names a test that shows nothing hostile happened without exercising a guard.
     the adapter excludes neither). That writer can write the xcrun cache in the
     temporary folder, which picks the program the macOS /usr/bin/git shim runs,
     so the shim is never run (item 2). The claim:
-    - closed by construction against that writer, because Git is given paths
-      only in a folder that writer cannot write: the private folder, made
-      beside the workspace in the folder that holds it, and nowhere else. The
-      premise is that the folder holding the workspace is not one that writer
-      can write.
+    - closed by construction against that writer, because the repository is
+      written only in a folder that writer cannot write: the private folder,
+      made beside the workspace in the folder that holds it, and nowhere else.
+      No Git runs an init, so none reads a .git planted there. The premise is
+      that the folder holding the workspace is not one that writer can write.
     - Conceded: a workspace kept directly in a folder that writer can write (a
-      temporary folder) is not covered. There it can make Git write an empty
+      temporary folder) is not covered. There it could make Git write an empty
       repository into another folder (299 of 300 races with the racer watching
-      that folder, round 3) and change the new .git after the check.
+      that folder, round 3, against the Git init). Against the write by
+      descriptors the second review ran it: `w` swapped for a link once it
+      appeared, 20 of 20 tries on each of two Gits; the init passed with a
+      correct .git, the victim stayed empty, and the write followed `w`'s
+      descriptor into the folder the racer had renamed `w` to, from where the
+      .git was renamed into the project. By path
+      (Windows) a link it swaps in for `w` before the write takes the whole
+      write into the link's target, refused afterwards and left there
+      (PrivatePlaceTest.test_w_swapped_for_a_link_before_the_write_by_path).
+      It can change the new .git after the check. A hook named in a .git it planted there no longer
+      runs: no Git runs the init.
     - Such a writer can still read the private folder. A descriptor it opened
       there gave it, after the rename, only what its path rights already gave,
       and no earlier: run on macOS under a sandbox-exec profile that denies
@@ -208,7 +248,8 @@ names a test that shows nothing hostile happened without exercising a guard.
       refused throughout). Not run under Codex's own sandbox or on Linux,
       where Codex confines with Landlock.
     - A writer in the workspace can make an init fail (a .git put there first,
-      or a write into the new one before the check); it cannot make one pass.
+      an entry in the way of the write, or a write into the new one before the
+      check); it cannot make one pass.
     - A process with the user's full file access (a `full`-mode agent, any
       unconfined program) needs no race and is out of scope.
     Conceded: whoever can rewrite the workspace's .git/index can
@@ -317,7 +358,7 @@ def guard_args(git_dir: Path, work_tree: Path) -> List[str]:
         "-c",
         "core.fsmonitor=false",  # no fsmonitor hook or daemon (reading an index would start one)
         "-c",
-        f"core.hooksPath={DEV_NULL}",  # no hook found (init runs reference-transaction)
+        f"core.hooksPath={DEV_NULL}",  # no hook found in the hooks folder (a hook named in a config is not stopped)
         "-c",
         f"core.attributesFile={DEV_NULL}",  # no global attributes file
         "-c",
@@ -328,7 +369,8 @@ def guard_args(git_dir: Path, work_tree: Path) -> List[str]:
 
 
 def init_command(git: Sequence[str], folder: Path) -> List[str]:
-    """The one command that makes a project's repository."""
+    """The guarded `git init` whose result make_empty_repository writes. Nothing here runs it: it is the command
+    the tests run with a real Git to hold the two equal."""
     return [
         *git,
         *guard_args(folder / ".git", folder),
@@ -755,7 +797,11 @@ def repository_shape(git_dir: Path) -> bool:
 # changes; GIT_HASH_SHA1_LEGACY is GIT_HASH_SHA1, so an explicit sha1 writes no
 # extension, setup.c v2.56.1 lines 2460-2467). Git for Windows' own patches were
 # not read.
-CLEAN_ENTRIES = {"HEAD": "file", "config": "file", "objects": "dir", "objects/info": "dir",
+# No Git writes this any more: make_empty_repository (below, "The empty repository")
+# writes exactly what that init wrote, and init_command stays only as the command the
+# tests run to hold it equal (os-ui/workspace-template/tests/test_git.py,
+# EmptyRepositoryTest). The check still accepts this set from any writer, and nothing else.
+CLEAN_ENTRIES ={"HEAD": "file", "config": "file", "objects": "dir", "objects/info": "dir",
                  "objects/pack": "dir", "refs": "dir", "refs/heads": "dir", "refs/tags": "dir"}
 CLEAN_HEAD = b"ref: refs/heads/main\n"
 CLEAN_CONFIG = {
@@ -912,26 +958,385 @@ def clean_init_problem_at(git_dir: Path) -> str:
         tree.close()
 
 
-# --- The init: Git never runs on a path inside the workspace -------------------
+# --- The init: nothing is written on a path inside the workspace but the rename ----
 #
 # On POSIX, the project folder is pinned by a chain of descriptors opened without
-# following a link (the workspace root, then projects-folder, then <Name>). Git
-# runs only in a private 0700 folder outside the workspace on the project's file
-# system (see "Where the private folder goes"), pinned at creation; the finished
-# .git is checked there, opened relative to that folder, and moved into the
-# pinned project folder by one rename through both descriptors, which never
-# follows a link at the destination (a .git link or file there makes it fail);
-# then it is checked again where it landed. Cleanup goes through
+# following a link (the workspace root, then projects-folder, then <Name>). The
+# empty repository is written (make_empty_repository, below; no Git runs) only in
+# a private 0700 folder outside the workspace on the project's file system (see
+# "Where the private folder goes"), pinned at creation, through the descriptor of
+# its `w` opened before the write; the finished .git is checked there, and moved
+# into the pinned project folder by one rename through both descriptors, which
+# never follows a link at the destination (a .git link or file there makes it
+# fail); then it is checked again where it landed. Cleanup goes through
 # the same descriptors and removes only the .git this call moved in. Windows has
 # no directory descriptors: there the same steps run by path, with the checks
-# before and after, so a swap during the init is not closed there, and nothing
-# here has run on Windows.
+# before and after (`w`'s kind is looked at before the write and again after it),
+# so a swap during the init is not closed there: a link swapped in for `w` after a
+# look takes what is written next into its target, and the look after the write
+# refuses it without taking it back. Nothing here has run on Windows but the
+# empty repository's own steps (tests/test_git.py's EmptyRepositoryTest, on CI).
 
 O_DIR = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
 FD_SAFE = (os.name != "nt" and hasattr(os, "O_DIRECTORY") and hasattr(os, "O_NOFOLLOW")
            and os.rename in os.supports_dir_fd and os.stat in os.supports_dir_fd
            and os.listdir in os.supports_fd and shutil.rmtree.avoids_symlink_attacks)
 PRIVATE_PREFIX = ".research-os-init-"  # the private folder's name starts so
+
+
+# --- The empty repository: Python writes it, and no Git runs `init` ----------------
+#
+# make_empty_repository writes the .git that init_command, run by a real Git, writes, so that no Git process
+# reads a .git where the init happens. Why: a process that could write that folder planted a .git holding only
+# a config, and from Git 2.54 a reference-transaction hook that config named ran as the user when `git init`
+# made HEAD; core.hooksPath=/dev/null did not stop it (os-ui/workspace-template/README.md tells the finding).
+# Git is still found and held to MIN_GIT first (locate): a repository is of no use without it.
+#
+# What a guarded init wrote, run in scratch with Apple Git 2.54.0 and Git 2.55.0 on macOS under umasks 022,
+# 077, and 002: the entries of CLEAN_ENTRIES, folders 0777 and files 0666 less the umask, HEAD as CLEAN_HEAD,
+# and config's keys in this order: repositoryformatversion, filemode, bare, logallrefupdates, then symlinks,
+# ignorecase, precomposeunicode where written. git-config(1) says init probes the file system for four keys;
+# Git's own probe code (the setup.c and precompose_utf8.c functions named above) was not read. The probes here,
+# each inside the new .git only:
+#  - filemode: config's owner execute bit flipped and read back, then flipped back; "false" when it does not
+#    stick or the flip is refused. (Shown: macOS's sandbox-exec denying a chmod of .git/config made both Gits
+#    write "filemode = false" in the same place.)
+#  - symlinks: a link made and seen as a link, then removed; "symlinks = false" when none can be made. (Shown
+#    the same way, denying link creation: both Gits write the line between logallrefupdates and ignorecase.)
+#    On Windows no link is made: "symlinks = false" is written, because Git for Windows 2.56.1 wrote it on two
+#    CI rows under this guarded environment (no system or global config) although those runners can make links.
+#    Why it does (it makes links only when core.symlinks is already configured true, which here it never is) is
+#    from memory of its source, not read.
+#  - ignorecase: "CoNfIg" names config itself (the same device and inode); absent, no line.
+#  - precomposeunicode, on macOS only (git-config(1): "only used by Mac OS implementation of Git"): a file
+#    made under the NFC spelling of a name and looked up under its NFD spelling.
+# On Windows the new .git is also marked hidden, as Git for Windows 2.56.1 marked its own on those rows (its
+# core.hideDotFiles default); best effort: an attribute that cannot be set is no refusal. kernel32's two calls
+# are set up when this module loads (on Windows only; nothing is imported or loaded elsewhere), so between the
+# mkdir of .git and the next step there is one GetFileAttributesW and one SetFileAttributesW, by path, and
+# nothing else; the set is skipped unless what was read is a plain folder (not a reparse point: no junction or
+# link swapped in). Between the get and the set a swap is still followed, by path: conceded, as Git for
+# Windows' own init does the same.
+# tests/test_git.py's EmptyRepositoryTest, in os-ui/workspace-template/, holds this to a real guarded init on
+# every CI row that runs it (Linux, macOS, and Windows on the desktop rows), the hidden attribute included on
+# Windows. Linux and Windows were not run here.
+#
+# Every entry is created exclusively and never through a link: .git with one mkdir (any .git there already, in
+# any case, folder, file, or link, fails it), each file with O_EXCL (O_NOFOLLOW beside it is a second layer:
+# O_EXCL already refuses a link at the name, and no test fails without O_NOFOLLOW), each folder opened following
+# no link before anything is made in it. A .git file or link is held by two layers, the exclusive mkdir and the
+# open that follows no link, so no test can fail on either alone. Where there are no directory descriptors
+# (Windows) the same steps run by path, a folder's kind looked at before it is entered: a link swapped in after
+# that look is followed, so what is written next lands in the link's target, and only the check afterwards
+# refuses it (what was written stays there). The probes' own entries are removed here, best effort: where the
+# removal is refused they stay, and the clean-init check refuses them. The answer is never the judge: every
+# caller runs the clean-init check on what was written.
+
+NOT_A_FOLDER = frozenset(code for code in (errno.ELOOP, errno.ENOTDIR, getattr(errno, "EMLINK", None)) if code)
+O_NEW = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+EMPTY_FOLDERS = (("objects", ("info", "pack")), ("refs", ("heads", "tags")))
+NFC_NAME, NFD_NAME = "\u00e4", "a\u0308"  # one name in two Unicode forms (NFC, NFD): the precompose probe
+LINK_TARGET = "testing"  # what the symlink probe's link names; it is never followed
+WINDOWS = os.name == "nt"  # Git for Windows' answers, below, are written without the probes that would differ
+FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT = 0x2, 0x10, 0x400
+INVALID_FILE_ATTRIBUTES = 0xFFFFFFFF
+
+
+class _InTheWay(Exception):
+    """An entry already there, a link where a folder was made, or a probe answered by another file."""
+
+
+class _FdFolder:
+    """A folder of the new repository held by a descriptor: every step relative to it, following no link."""
+
+    def __init__(self, fd: int, owned: bool):
+        self.fd, self.owned = fd, owned
+
+    def mkdir(self, name: str) -> None:
+        os.mkdir(name, 0o777, dir_fd=self.fd)
+
+    def child(self, name: str) -> "_FdFolder":
+        return _FdFolder(os.open(name, O_DIR, dir_fd=self.fd), True)
+
+    def create(self, name: str, mode: int = 0o666) -> int:
+        return os.open(name, O_NEW, mode, dir_fd=self.fd)
+
+    def lstat(self, name: str) -> os.stat_result:
+        return os.stat(name, dir_fd=self.fd, follow_symlinks=False)
+
+    def symlink(self, target: str, name: str) -> None:
+        os.symlink(target, name, dir_fd=self.fd)
+
+    def unlink(self, name: str) -> None:
+        os.unlink(name, dir_fd=self.fd)
+
+    def chmod(self, name: str, fd: int, mode: int) -> None:
+        os.chmod(fd, mode)
+
+    def close(self) -> None:
+        if self.owned:
+            os.close(self.fd)
+
+
+class _PathFolder:
+    """The same steps by path, where there are no directory descriptors (Windows)."""
+
+    def __init__(self, path: Path):
+        self.path = path
+
+    def mkdir(self, name: str) -> None:
+        os.mkdir(self.path / name, 0o777)
+
+    def child(self, name: str) -> "_PathFolder":
+        if entry_kind(self.path / name) != "folder":
+            raise NotADirectoryError(errno.ENOTDIR, "not the folder made", str(self.path / name))
+        return _PathFolder(self.path / name)
+
+    def create(self, name: str, mode: int = 0o666) -> int:
+        return os.open(self.path / name, O_NEW, mode)
+
+    def lstat(self, name: str) -> os.stat_result:
+        return os.lstat(self.path / name)
+
+    def symlink(self, target: str, name: str) -> None:
+        os.symlink(target, self.path / name)
+
+    def unlink(self, name: str) -> None:
+        os.unlink(self.path / name)
+
+    def chmod(self, name: str, fd: int, mode: int) -> None:
+        os.chmod(fd if os.chmod in os.supports_fd else self.path / name, mode)  # Windows: by path, read-only bit only
+
+    def close(self) -> None:
+        pass
+
+
+def make_empty_repository(where) -> str:
+    """The .git a guarded `git init` writes (init_command), made by Python in the folder `where`: a descriptor of
+    it, or its path, opened following no link where there are descriptors. "" when made; else what was in the
+    way. Any other refusal of the OS is raised as OSError. A .git begun and not finished is left for the caller
+    to remove, as a failed init's was; the probes' own entries are removed here, best effort (an entry whose
+    removal is refused stays, and the clean-init check refuses it)."""
+    opened: Optional[int] = None
+    try:
+        if isinstance(where, int):
+            top = _FdFolder(where, False)
+        elif FD_SAFE:
+            try:
+                opened = os.open(str(where), O_DIR)
+            except OSError as exc:
+                if exc.errno in NOT_A_FOLDER:
+                    return "the folder given is a link or not a folder"
+                raise
+            top = _FdFolder(opened, False)
+        else:
+            kind = entry_kind(Path(where))
+            if kind == "absent":
+                raise FileNotFoundError(errno.ENOENT, "no such folder", str(where))
+            if kind != "folder":
+                return "the folder given is a link or not a folder"
+            top = _PathFolder(Path(where))
+        try:
+            _write_repository(top)
+        except _InTheWay as way:
+            return str(way)
+        return ""
+    finally:
+        if opened is not None:
+            os.close(opened)
+
+
+def _write_repository(top) -> None:
+    try:
+        top.mkdir(".git")  # exclusive: a .git already there, in any case, folder, file, or link, fails it
+    except FileExistsError:
+        raise _InTheWay(".git exists")
+    if WINDOWS:
+        _hide(top, ".git")
+    git = _enter(top, ".git", ".git")
+    try:
+        _write_files(git)
+        for name, leaves in EMPTY_FOLDERS:
+            _make(git, name, name)
+            sub = _enter(git, name, name)
+            try:
+                for leaf in leaves:
+                    _make(sub, leaf, f"{name}/{leaf}")
+            finally:
+                sub.close()
+    finally:
+        git.close()
+
+
+def _make(folder, name: str, rel: str) -> None:
+    try:
+        folder.mkdir(name)
+    except FileExistsError:
+        raise _InTheWay(f"{rel} exists")
+
+
+def _enter(folder, name: str, rel: str):
+    try:
+        return folder.child(name)  # following no link: a link swapped in after the mkdir is refused
+    except OSError as exc:
+        if exc.errno in NOT_A_FOLDER:
+            raise _InTheWay(f"{rel} is not the folder made")
+        raise
+
+
+def _create(folder, name: str, mode: int = 0o666) -> int:
+    try:
+        return folder.create(name, mode)
+    except FileExistsError:
+        raise _InTheWay(f"{name} exists")
+    except OSError as exc:
+        if exc.errno in NOT_A_FOLDER:
+            raise _InTheWay(f"{name} is a link")
+        raise
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        view = view[os.write(fd, view):]
+
+
+def _attribute_calls():
+    """Windows: kernel32's GetFileAttributesW and SetFileAttributesW, set up once; None anywhere else (nothing is
+    imported or loaded there) and when the setup fails."""
+    if not WINDOWS:
+        return None
+    try:
+        import ctypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        get, put = kernel32.GetFileAttributesW, kernel32.SetFileAttributesW
+        get.argtypes, get.restype = [ctypes.c_wchar_p], ctypes.c_uint32
+        put.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32]
+        return get, put
+    except Exception:
+        return None
+
+
+ATTRIBUTE_CALLS = _attribute_calls()  # at load, so the window after the mkdir of .git holds no import and no load
+
+
+def hidden_attributes(attributes: int) -> Optional[int]:
+    """The attribute word that hides the new .git, or None to leave it as it is: only a plain folder is hidden,
+    never a word that could not be read, a reparse point (a junction or link swapped in for .git), or a file.
+    The invalid word has every bit set, the reparse-point bit among them, so the comparison with
+    INVALID_FILE_ATTRIBUTES is a second layer: no test can fail on it alone."""
+    if (attributes == INVALID_FILE_ATTRIBUTES or attributes & FILE_ATTRIBUTE_REPARSE_POINT
+            or not attributes & FILE_ATTRIBUTE_DIRECTORY):
+        return None
+    return attributes | FILE_ATTRIBUTE_HIDDEN
+
+
+def _hide(folder, name: str) -> None:
+    """Windows: mark the new .git hidden, as Git for Windows' own init did: one get and one set by path, the set
+    only for a plain folder (hidden_attributes). Best effort: no calls (any other platform), and any failure,
+    leave it as it is; nothing is raised past it."""
+    calls = ATTRIBUTE_CALLS
+    if calls is None:
+        return
+    try:
+        get, put = calls
+        path = str(folder.path / name)
+        attributes = hidden_attributes(get(path))
+        if attributes is not None:
+            put(path, attributes)
+    except Exception:
+        pass
+
+
+def _unlink_quietly(folder, name: str) -> None:
+    """Remove a probe's entry; when that fails, the clean-init check refuses what is left."""
+    try:
+        folder.unlink(name)
+    except OSError:
+        pass
+
+
+def _write_files(git) -> None:
+    """config, its keys decided by the probes, then HEAD."""
+    fd = _create(git, "config")
+    try:
+        filemode = _filemode_probe(git, fd)
+        symlinks = False if WINDOWS else _symlink_probe(git)  # Windows: Git for Windows' answer, no probe (above)
+        ignorecase = _ignorecase_probe(git, fd)
+        precompose = _precompose_probe(git) if sys.platform == "darwin" else None
+        text = ("[core]\n\trepositoryformatversion = 0\n\tfilemode = " + filemode
+                + "\n\tbare = false\n\tlogallrefupdates = true\n")
+        if not symlinks:
+            text += "\tsymlinks = false\n"
+        if ignorecase:
+            text += "\tignorecase = true\n"
+        if precompose is not None:
+            text += "\tprecomposeunicode = " + precompose + "\n"
+        _write_all(fd, text.encode("ascii"))
+    finally:
+        os.close(fd)
+    fd = _create(git, "HEAD")
+    try:
+        _write_all(fd, CLEAN_HEAD)
+    finally:
+        os.close(fd)
+
+
+def _filemode_probe(git, fd: int) -> str:
+    first = os.fstat(fd)
+    try:
+        git.chmod("config", fd, stat.S_IMODE(first.st_mode) ^ stat.S_IXUSR)
+        kept = os.fstat(fd).st_mode != first.st_mode
+        if kept:
+            git.chmod("config", fd, stat.S_IMODE(first.st_mode))
+    except OSError:
+        return "false"
+    return "true" if kept else "false"
+
+
+def _symlink_probe(git) -> bool:
+    name = "t" + secrets.token_hex(3)
+    try:
+        git.symlink(LINK_TARGET, name)
+    except FileExistsError:
+        raise _InTheWay(f"{name} exists")
+    except (OSError, NotImplementedError):
+        return False  # no link can be made here: "symlinks = false"
+    try:
+        if not stat.S_ISLNK(git.lstat(name).st_mode):
+            raise _InTheWay(f"{name} is not the link made")
+    finally:
+        _unlink_quietly(git, name)
+    return True
+
+
+def _ignorecase_probe(git, fd: int) -> bool:
+    try:
+        other = git.lstat("CoNfIg")
+    except FileNotFoundError:
+        return False
+    if identity(other) != identity(os.fstat(fd)):
+        raise _InTheWay("CoNfIg is another file than config")
+    return True
+
+
+def _precompose_probe(git) -> str:
+    fd = _create(git, NFC_NAME, 0o600)
+    try:
+        try:
+            made = os.fstat(fd)
+        finally:
+            os.close(fd)
+        try:
+            seen = git.lstat(NFD_NAME)
+        except FileNotFoundError:
+            return "false"
+        if identity(seen) != identity(made):
+            raise _InTheWay("the precompose probe's other spelling is another file")
+        return "true"
+    finally:
+        _unlink_quietly(git, NFC_NAME)
 
 
 class _Pinned:
@@ -1291,12 +1696,15 @@ def init_project(
     log: Log = _quiet,
     expect: Optional[Tuple[int, int]] = None,
 ) -> str:
-    """`git init` for `folder`, with no commit: "" when done, else one of REASONS.
+    """The project's empty repository, with no commit: "" when done, else one of REASONS.
 
     `projects` is the workspace's real projects-folder/; `expect` is the
     folder's (device, inode) when the caller checked it. Runs only when the
     folder has no `.git` in any case; never re-initialises. After a reason in
     LEAVES_GIT a .git is still in the folder; after any other, none this call made.
+    The .git is written by make_empty_repository, and no Git runs: `git`, `env`,
+    and `deadline` are not used. They stay for the callers, which find Git and
+    hold it to the floor with locate() first.
     """
     try:
         place = pin(folder, projects)
@@ -1328,12 +1736,21 @@ def _init_pinned(place, git, workspace: Path, env, until: float, log: Log, expec
     src = None
     try:
         work = private.path / "w"
-        _run(init_command(git, work), work, git_env(env), until, _Small(), "init", log)  # cwd and paths: private only
         try:
             src = private.open_work()  # relative to the pinned private folder, following no link
         except OSError as exc:
             log(f"private folder: w is no longer the folder made: {exc}")
             return "private-changed"
+        problem = make_empty_repository(src)  # through w's descriptor (by path where there are none); no Git runs
+        if problem:
+            log(f"empty repository: {problem}, in the private folder")
+            return "not-clean"
+        if not FD_SAFE:
+            try:
+                src = private.open_work()  # by path, w is looked at again after the write, where the one look stood
+            except OSError as exc:
+                log(f"private folder: w is no longer the folder made: {exc}")
+                return "private-changed"
         made = work / ".git"
         problem = clean_init_problem_at(made) if not FD_SAFE else _clean_below(src)  # an early exit
         if problem:
@@ -1365,8 +1782,6 @@ def _init_pinned(place, git, workspace: Path, env, until: float, log: Log, expec
             return "not-clean" if gone else "not-clean-git-left"
         placed = None
         return ""
-    except _Stop as stop:
-        return stop.reason
     except BaseException as exc:
         if placed is not None:
             _take_out(place, placed, log)

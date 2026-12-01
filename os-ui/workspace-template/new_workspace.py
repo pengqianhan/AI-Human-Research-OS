@@ -15,19 +15,15 @@ with --example, also the example (below). What lies in the folder after the rena
 This code starts no program from the build folder and no child Python, and reads nothing from the build folder
 but its own state (the folder's stat as it is made, renamed, or removed, the clean-init check of its
 .git, which follows no link, and, with --example, the example's .git and files, read back without following
-a link to be checked). Git is the only program the command itself starts (what Git can be made to start is in
-README.md, Limits), and on macOS, when PATH's first git is the
-/usr/bin/git shim, /usr/bin/xcode-select -p, which project_git.py runs to find the developer folder's Git. The
-one Git command run on the build folder is `init`: once, and twice with --example (`git --version` has the
-build folder as its working folder too). Git itself can be made to
-start a program there: a process that can write the target's parent can plant a .git holding only a config
-before either init, and from Git 2.54 a hook that config names for reference-transaction then runs as the
-user (core.hooksPath=/dev/null does not stop it). The build is refused afterwards (git-not-clean, or
-git-failed when the hook exits non-zero) and nothing lands. Not fixed here: the guard is project_git.py's
-(README.md, Limits). Two files of the
+a link to be checked). Git is the only program the command itself starts, and on macOS, when PATH's first git
+is the /usr/bin/git shim, /usr/bin/xcode-select -p, which project_git.py runs to find the developer folder's
+Git. No Git runs `init`: the workspace's empty repository, and the example's, are written by project_git.py's
+make_empty_repository in this process, so no Git reads a .git planted in the build folder. The one Git command
+with the build folder as its working folder is `git --version`, the floor's check; under a planted .git it
+started nothing on the Gits it was run with (README.md, Limits). Two files of the
 source are read once each, compiled, and executed in this process, never through an import loader, so no
 bytecode is read or written: research-project-manager's scripts/project_git.py (which Git, its
-environment, its runner, the init's command line, the clean-init check) and paper-wiki-manager's
+environment, its runner, the empty repository's writer, the clean-init check) and paper-wiki-manager's
 scripts/generate_viz.py, whose functions render viz.html, as its generate_visualization chains them, from
 the template's own wiki stubs in the source. The workspace's copy of each is written from the same bytes.
 Every name used from them is pinned by tests/test_git.py and tests/test_render.py.
@@ -52,16 +48,16 @@ loss leave it beside the target. A stop during a Git run is recorded and takes e
 returned, within project_git.py's deadline, so a stop never leaves Git running (a SIGKILL sent sooner than
 that deadline, while Git hangs, does: README.md). The system's temporary folder is never used.
 
-The workspace is a Git repository with no commit: `git init` on branch main, with an empty template.
-Git is found before anything is written and finding it starts no Git, so `no-git` writes nothing;
-`git --version` and the init run only with the build folder as their working folder (with --example, the
-two reads of the source run in the source root, and the example's init in its folder inside the build
-folder). No `git add`, no Git-made commit, no `git config`, no name or email.
+The workspace is a Git repository with no commit, on branch main: the .git a guarded `git init` with an empty
+template writes, written by Python. Git is found before anything is written and finding it starts no Git, so
+`no-git` writes nothing; then `git --version` holds it to the floor with the build folder as its working folder
+(with --example, the two reads of the source run in the source root). No `git init`, no `git add`, no
+Git-made commit, no `git config`, no name or email.
 
 With --example, the workspace also holds the manifest's example project, a Git repository of one commit whose id
 the manifest pins (README.md, "The example"). Git runs two read-only commands in the source (from a repository
 only): `git rev-parse --verify --end-of-options HEAD:<source>`, the committed tree's id, and `git archive
---format=tar HEAD:<source>`, its files; in the build folder it runs `init` and nothing else. Python makes the
+--format=tar HEAD:<source>`, its files; in the build folder it runs nothing but `--version`. Python makes the
 objects and the commit from that archive (its tree must be the committed one, example-converted otherwise, and
 then the commit the pin, example-commit otherwise), writes the bundle (a pack with
 no deltas), and is the bundle's only reader, also of a bundle at the manifest's place where the source has no
@@ -136,8 +132,8 @@ REFRESH_PREFIX = ".new-workspace-refresh-"  # a copy's new file, beside its name
 MARKERS = ("AGENTS.md", "os-harness/harness.py", "os-ui/generator/generate.py")  # a workspace, as the app tells one
 # research-project-manager's guarded Git, used as it is (the manifest must copy it).
 GIT_MODULE = "research-skills-hub/open-paper-skills/research-project-manager/scripts/project_git.py"
-GIT_NAMES = ("find_git", "git_env", "guard_args", "locate", "init_command", "clean_init_problem_at", "_run", "_Small", "_Stop",
-             "DEADLINE", "MIN_GIT")
+GIT_NAMES = ("find_git", "git_env", "guard_args", "locate", "make_empty_repository", "clean_init_problem_at", "_run", "_Small",
+             "_Stop", "DEADLINE", "MIN_GIT")
 # The example (README.md, "The example").
 EXAMPLE_REF = "refs/heads/main"
 TAR_CAP = 64 << 20  # bytes of `git archive` output: the example's is about 1.5 MiB
@@ -809,21 +805,31 @@ def git_refused(pg, reason: str) -> Refused:
 
 
 def git_init(pg, git: List[str], folder: Path) -> None:
-    """`git --version` (the floor), then the guarded init, each within project_git's deadline and with the
-    build folder as its working folder, then the check that .git holds only what a clean init writes."""
+    """`git --version` (the floor), within project_git's deadline and with the build folder as its working folder,
+    then the empty repository Python writes (write_repository: no Git runs init) and its clean-init check."""
     with stops_deferred():
         command, reason = pg.locate(folder, git=git, deadline=pg.DEADLINE, log=_log)
     if command is None:
         raise git_refused(pg, reason)
-    until = time.monotonic() + pg.DEADLINE
-    stopped = None
+    write_repository(pg, folder)
+
+
+def write_repository(pg, folder: Path) -> None:
+    """project_git's make_empty_repository in `folder`, then the check that .git holds only what a clean init writes.
+    A .git or an entry already in the way is git-not-clean, as is what the check refuses; any other refusal of the OS
+    is cannot-write. The stops are deferred across the write as across a Git run: a second layer (a stop raised in it
+    would leave a half-written .git in the build folder, which the cleanup removes anyway; no test fails without it)."""
+    problem, refused = "", None
     with stops_deferred():
         try:
-            pg._run(pg.init_command(command, folder), folder, pg.git_env(), until, pg._Small(), "init", _log)
-        except pg._Stop as stop:
-            stopped = stop.reason
-    if stopped is not None:
-        raise git_refused(pg, stopped)
+            problem = pg.make_empty_repository(folder)
+        except OSError as exc:
+            refused = exc
+    if refused is not None:
+        raise cannot_write(refused)
+    if problem:
+        _log(f"empty repository: {problem}")
+        raise Refused("git-not-clean")
     check_git(pg, folder)
 
 
@@ -863,24 +869,16 @@ def run_git(pg, git: List[str], repo: Path, args: List[str], sink, step: str) ->
 
 
 def init_repo(pg, git: List[str], folder: Path) -> None:
-    """project_git's init in `folder`, made here first, then its clean-init check, as for the workspace."""
-    until = time.monotonic() + pg.DEADLINE
-    stopped = None
-    with stops_deferred():
-        try:
-            pg._run(pg.init_command(git, folder), folder, pg.git_env(), until, pg._Small(), "init", _log)
-        except pg._Stop as stop:
-            stopped = stop.reason
-    if stopped is not None:
-        raise git_refused(pg, stopped)
-    check_git(pg, folder)
+    """The example's empty repository in `folder`, made here first, as for the workspace (write_repository).
+    `git` is not used: no Git runs there."""
+    write_repository(pg, folder)
 
 
 # --- The example: one commit, pinned, from the source's committed tree or a bundle ----------------
 #
 # With the example, Git runs two read-only commands in the source (`rev-parse --verify --end-of-options
-# HEAD:<source>` and `archive --format=tar HEAD:<source>`, from a repository only) and, in the build folder, `init`
-# and nothing else. Python makes the objects and the commit from the archive, holds its tree to the committed one,
+# HEAD:<source>` and `archive --format=tar HEAD:<source>`, from a repository only) and nothing in the build folder
+# but `--version`. Python makes the objects and the commit from the archive, holds its tree to the committed one,
 # writes the bundle, and is the bundle's only reader; it writes the example's objects (loose),
 # its ref, its files, and its index, each with write_new, and checks every object file by its content, after
 # the checkout and again just before the rename.
@@ -1513,7 +1511,7 @@ def write_file(folder: Path, rel: str, data: bytes) -> None:
 
 def example_checkout(pg, git: List[str], plan: Plan, place: Path, data: bytes) -> ExampleState:
     """The example's repository at `place`, from the bundle's bytes: read by read_bundle and example_files before
-    anything is written; then project_git's init and its clean check, the config read and checked clean again,
+    anything is written; then the empty repository (init_repo) and its clean check, the config read and checked clean again,
     and, by Python, every object loose, the ref, the files, and the index; then the example's checks."""
     ex = plan.example
     objects = read_bundle(data, ex)
