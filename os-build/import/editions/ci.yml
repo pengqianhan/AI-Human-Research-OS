@@ -55,6 +55,15 @@ jobs:
           # test_live skips itself unless OS_HARNESS_LIVE=1; CI never sets it.
           py -m unittest discover -s os-harness/tests
           py -m unittest discover -s os-ui/generator/tests
+          py -m unittest discover -s os-ui/workspace-template/tests
+
+      # A workspace made from nothing by os-ui/workspace-template/new_workspace.py,
+      # built into the runner's temporary folder and checked there: it opens,
+      # its own programs run on it, and nothing of this checkout came along.
+      - name: A new workspace builds and works
+        run: |
+          uv run --no-project --python "$(cat .python-version)" -- python -I -B \
+            os-ui/workspace-template/check_workspace.py "$RUNNER_TEMP/new-workspace"
 
       - name: os-ui state.json generates
         run: uv run --no-project --python "$(cat .python-version)" -- python os-ui/generator/generate.py

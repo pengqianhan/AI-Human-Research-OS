@@ -112,6 +112,8 @@ py os-build/import/import_check.py --export "$out" --patterns "$patterns"
 done)
 (cd "$out" && py -m unittest discover -s os-harness/tests)
 (cd "$out" && py -m unittest discover -s os-ui/generator/tests)
+(cd "$out" && py -m unittest discover -s os-ui/workspace-template/tests)
+(cd "$out" && py -I -B os-ui/workspace-template/check_workspace.py "$out-new-workspace")
 (cd "$out" && py os-ui/generator/generate.py)
 (cd "$out/os-ui/frontend" && npm ci && npm run typecheck && npm run build && npm test)
 (cd "$out/os-ui/client" && npm ci && npx tsc --noEmit -p . && npm test && npm run build)
