@@ -293,8 +293,16 @@ Useful variables:
 | `OS_CLIENT_E2E_TRACE=<file.zip>` | tests only: write a Playwright trace of the main E2E suite; the trace holds the whole launch environment, so keep it private and never upload one |
 
 The log is `<userData>/logs/main.log` (**Help → Show Log File**): where the
-environment came from, which Python is used, generator failures, and turn
-endings — never prompts, keys, or file contents.
+environment came from, which Python is used, generator failures, turn
+endings, and each New workspace run (its command line, its outcome, and the
+command's stderr, such as Git's messages) — never prompts, keys, or file
+contents.
+
+New workspace ([DESIGN.md](DESIGN.md) §4; no page calls it yet) runs the
+template this build assembles, `out/workspace-template/`, as the installer's
+copy is run. Its unit tests (`test/newWorkspace.test.ts`) make one real
+workspace in their own temporary folder, so `npm test` needs uv (or a system
+Python 3.12) and Git 2.45 or later, as building does.
 
 ## Check it on your machine
 

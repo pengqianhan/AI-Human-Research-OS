@@ -33,6 +33,11 @@ decision record is [ADR-0005](../../docs/adr/0005-desktop-client.md).
   the generator's cache and the app's own settings: choosing a folder,
   regenerating `state.json` (on start, on change, on request), the
   prerequisites check, the in-app snapshot push, and desktop notifications.
+- **Step 3 adds one write:** New workspace
+  ([step 3's design](../../os-build/step3-split-and-git.md) §5.2 and §6 S2,
+  PR 8) runs the installed template's `new_workspace.py` into a new or empty
+  folder the person chose, then opens the workspace it made (§4). It writes
+  into no folder that holds anything. Its first stage has no page yet.
 - **Not authorized here:** publishing installers (GitHub Releases or any other
   channel) — the app drives users' Claude Code and Codex subscriptions, so
   provider terms come first (human-cognition entry cog-20260926-001); auto-update;
@@ -82,9 +87,10 @@ uses (TypeScript, plus the Python scripts it calls); Tauri would add Rust.
 │ ../frontend/server  the os-ui endpoints and plugin registry, shared with Vite     │
 │ notifier.ts   os-harness/sessions → native notification when a turn ends          │
 │ doctor.ts     uv, Python, Git, `harness.py check` (Claude Code, Codex)            │
+│ newWorkspace.ts  New workspace: the template's new_workspace.py, run once (§4)    │
 │ menu.ts, windowState.ts, log.ts                                                   │
 └────────────────────────────────────────────────────────────────────────────────────┘
-        │ contextBridge (preload): window.osDesktop — six calls and this launch's token
+        │ contextBridge (preload): window.osDesktop — nine calls and this launch's token
 ┌────────── app://superresearch-os — os-ui/frontend production build ──────────┐
 │ LIVE = dev server OR window.osDesktop present                                │
 │ Settings page (desktop only); Paper wiki iframe → app://paper-wiki/viz.html   │
@@ -569,6 +575,35 @@ Known limits of the channel, not yet handled:
   **Open Recent** (5 entries), restarts the generator, poller, and notifier,
   and reloads the window. When opens overlap, the latest wins: an earlier one
   still probing for Python is dropped.
+- **New workspace** (`src/main/newWorkspace.ts`; no page calls it yet) runs
+  the template the installer carries, `workspace-template/` beside `app.asar`
+  (in a development run `out/workspace-template/`, which `npm run build`
+  assembles), and its `os-ui/workspace-template/new_workspace.py`
+  ([its README](../workspace-template/README.md)):
+  - **The folder** is the one the app's own chooser returned; the renderer
+    sends no path, only whether to add the example. Its facts (what is there,
+    whether it is empty, a missing parent, the nearest `.git` above) are
+    advice; the command decides. Before starting, the app refuses only what
+    the command would, by the command's codes (`no-parent`, `not-a-folder`,
+    `not-empty`), and Git missing or below 2.45.
+  - **The Python** is uv's: `uv run --no-project --no-config --python <the
+    template's .python-version> -- python -I -B`, a pin that is not a version
+    refused; without uv, a system Python of 3.12 or later with `-I -B`. It
+    starts in a new empty folder under `userData`, removed after, with no
+    `VIRTUAL_ENV` or `CONDA_PREFIX`, so a `.venv` in the folder it starts in, or
+    an activated environment, does not choose it. A `.venv` in a folder above
+    `userData`, or `UV_PYTHON_PREFERENCE`, still can. uv may fetch the pinned
+    Python then.
+  - **The outcome** is the command's last `done` or `failed` event, read line
+    by line (each line and all of stdout capped); its stderr goes to the log.
+    A `done` counts only with exit status 0 and a target that is the chosen
+    folder by real path; that folder then opens without the trust question
+    and joins **Open Recent**. No terminal event is `did-not-start`.
+  - **One run at a time.** Quitting during a run waits 30 s for it, then sends
+    SIGTERM, which uv passes to the Python (seen with uv 0.12.13) and the
+    command turns into its own cleanup after any Git run (its 10 s deadline),
+    and sends SIGKILL only 12 s later. On Windows any stop ends the program at
+    once and its build folder stays beside the chosen one; the outcome says so.
 
 ## 5. Process environment
 
@@ -753,8 +788,18 @@ interface DesktopBridge {
   doctor(): Promise<DoctorReport>;                    // §8
   onSnapshot(cb: (e: SnapshotEvent) => void): () => void;
   onCommand(cb: (command: "open-system") => void): () => void;  // Help menu → Settings
+  chooseNewWorkspaceFolder(): Promise<FolderChoice>;  // New workspace (§4): the native chooser; the path stays in the main process
+  createWorkspace(request: { example: boolean }): Promise<CreateOutcome>;  // run new_workspace.py there; open what it made
+  onCreateProgress(cb: (p: CreateProgress) => void): () => void;  // started, each step and note, opening
 }
 ```
+
+The New workspace types, and the words for each outcome, are in
+[`src/lib/desktop.ts`](../frontend/src/lib/desktop.ts) and
+[`src/lib/newWorkspace.ts`](../frontend/src/lib/newWorkspace.ts). A
+`FolderFacts` has a `rule` field, always null for now: the place where a
+rule about a folder another program can write (step 3's design, F, not yet
+chosen) adds its answer without changing the bridge.
 
 ## 11. Settings
 
