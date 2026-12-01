@@ -6,12 +6,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import scan_related_projects as scan
 
 
-def make_repo(name, description, queries, stars=800):
+def make_repo(name, description, queries, stars=800, owner="example", topics=()):
     return {
         "name": name,
-        "full_name": f"example/{name}",
-        "html_url": f"https://github.com/example/{name}",
+        "full_name": f"{owner}/{name}",
+        "html_url": f"https://github.com/{owner}/{name}",
         "description": description,
+        "topics": list(topics),
         "queries": list(queries),
         "stargazers_count": stars,
         "pushed_at": "2026-11-22T00:00:00Z",
@@ -96,6 +97,61 @@ class ScanRelatedProjectsTest(unittest.TestCase):
         self.assertIn("at least 500 stars (a research topic for skill repos", equal)
         higher = scan.pr_body([repo], [], {}, "2026-09-25", 500, 800, 3)
         self.assertIn("at least 500 stars (800 stars and a research topic", higher)
+
+    def test_excludes_osint_via_name_owner_description_and_topics(self):
+        image_osint = make_repo(
+            "Image-Research-OSINT",
+            "Learn how to research images and the tools, techniques & tradecraft required.",
+            ['"research OS"'],
+            owner="The-Osint-Toolbox",
+        )
+        owner_osint = make_repo(
+            "Image-Guide",
+            "A handbook for verifying public imagery.",
+            ['"research OS"'],
+            owner="The-Osint-Toolbox",
+        )
+        topic_osint = make_repo(
+            "Image-Guide",
+            "A handbook for verifying public imagery.",
+            ['"research OS"'],
+            topics=["osint", "imagery"],
+        )
+        awesome_list = make_repo(
+            "awesome-research-os",
+            "Links for research tools.",
+            ['"research OS"'],
+        )
+        legit = make_repo(
+            "Research-OS",
+            "An open-source operating system for scientific workflows.",
+            ['"research OS"'],
+        )
+        self.assertTrue(scan.is_excluded(image_osint))
+        self.assertTrue(scan.is_excluded(owner_osint))
+        self.assertTrue(scan.is_excluded(topic_osint))
+        self.assertTrue(scan.is_excluded(awesome_list))
+        self.assertFalse(scan.is_excluded(legit))
+
+    def test_research_os_query_rejects_prefix_false_positives(self):
+        prefix_hit = make_repo(
+            "Image-Research-OSINT",
+            "Learn how to research images and the tools, techniques & tradecraft required.",
+            ['"research OS"'],
+        )
+        whole_word_os = make_repo(
+            "Research-OS",
+            "A local workbench for literature and experiments.",
+            ['"research OS"'],
+        )
+        ai_workspace = make_repo(
+            "LabBench",
+            "An AI agent workspace for scientific experiments.",
+            ['"research OS"'],
+        )
+        self.assertFalse(scan.admissible(prefix_hit, 500))
+        self.assertTrue(scan.admissible(whole_word_os, 500))
+        self.assertTrue(scan.admissible(ai_workspace, 500))
 
 
 if __name__ == "__main__":

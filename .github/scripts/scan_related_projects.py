@@ -81,6 +81,7 @@ EXCLUDE = re.compile(
     r"^awesome|curated (list|collection)|paper list|reading list|list of|"
     r"collection of (papers|resources)|\bsurvey\b|"
     r"pentest|penetration|offensive security|reverse engineering|"
+    r"\bosint\b|open[- ]source intelligence|tradecraft|geolocation|socmint|imint|"
     r"trading|invest|quant|stock|a-share|"
     r"social media|reddit|instagram|tiktok|crawler|爬虫|投资",
     re.IGNORECASE,
@@ -96,6 +97,13 @@ NOT_RESEARCH = re.compile(
 RESEARCH_TERM = re.compile(
     r"research|scien|academ|scholar|\bpapers?\b|literature|manuscript|"
     r"experiment|\bph\.?d\b|thesis|科研|学术|论文|研究",
+    re.IGNORECASE,
+)
+# GitHub search can match `"research OS"` against prefix collisions such as
+# `Research-OSINT`, so OS-only hits must contain the whole phrase or an AI/agent term.
+RESEARCH_OS_TERM = re.compile(
+    r"\bresearch[\s-]+(os|operating[\s-]+system)\b|"
+    r"\b(agents?|agentic|llms?|ai|autonomous|claude|codex)\b",
     re.IGNORECASE,
 )
 REPO_URL = re.compile(r"github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)")
@@ -176,9 +184,21 @@ def section_for(repo):
     return RESEARCH
 
 
+def is_excluded(repo):
+    topics = " ".join(repo.get("topics") or [])
+    text = f"{repo['name']} {repo['full_name']} {repo['description'] or ''} {topics}"
+    return bool(EXCLUDE.search(text))
+
+
 def is_research(repo):
     text = NOT_RESEARCH.sub("", f"{repo['name']} {repo['description']}")
     return bool(RESEARCH_TERM.search(text))
+
+
+def is_research_os(repo):
+    topics = " ".join(repo.get("topics") or [])
+    text = f"{repo['name']} {repo['description'] or ''} {topics}"
+    return bool(RESEARCH_OS_TERM.search(text))
 
 
 def admissible(repo, min_skill_stars):
@@ -187,6 +207,8 @@ def admissible(repo, min_skill_stars):
         return repo["stargazers_count"] >= min_skill_stars and is_research(repo)
     if section == RESEARCH or set(repo["queries"]) <= BROAD_QUERIES:
         return is_research(repo)
+    if set(repo["queries"]) <= set(OS_QUERIES):
+        return is_research_os(repo)
     return True
 
 
@@ -311,7 +333,7 @@ def main():
         (r for k, r in hits.items()
          if k not in skip and not k.startswith(owner + "/")
          and (r["description"] or "").strip()
-         and not EXCLUDE.search(f"{r['name']} {r['description']}")
+         and not is_excluded(r)
          and admissible(r, min_skill_stars)),
         key=rank,
     )
