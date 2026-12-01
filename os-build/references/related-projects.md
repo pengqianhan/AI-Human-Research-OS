@@ -169,8 +169,6 @@ models improve.
 - [Octopus-SI-OS](https://github.com/miuuyy/Octopus-SI-OS): A self-evolving
   agentic OS. A new architecture for agent execution, built on operating-system
   principles, with the harness as a path toward superintelligence.
-- [Image-Research-OSINT](https://github.com/The-Osint-Toolbox/Image-Research-OSINT):
-  Learn how to research images and the tools, techniques & tradecraft required.
 
 ## Layers above coding agents
 
