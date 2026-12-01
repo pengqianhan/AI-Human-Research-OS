@@ -798,8 +798,10 @@ A build needs Git, so without one the build tests fail with `no-git`.
   - redirect the command's writes through a folder link, since only a file's
     own name is guarded. A build can pass with such a link: a second
     agent's review planted one at `projects-folder` or `os-harness` in the
-    build folder and the build ended `done` (10 of 10 and 20 of 20 tries, the
-    same on the code before the init change), with the files written into the
+    build folder and the build ended `done` (at `projects-folder`, 10 of 10
+    tries on each of two Gits; at `os-harness`, 20 of 20 in all, on both Gits,
+    with and without the example; on the code before the init change, 5 of 5
+    per Git for each), with the files written into the
     link's target and the link kept in the finished workspace. A link inside
     the example's folder is refused (`example-not-clean`), but only after its
     files have been written into the link's target;
@@ -843,6 +845,10 @@ A build needs Git, so without one the build tests fail with `no-git`.
   - A folder link still redirects Python's writes into the example, as the
     first bullet concedes, and the build is not always refused then: see that
     bullet for when it passes.
+- **A target on a FAT32 or exFAT volume under macOS** cannot be built: macOS
+  writes `._*` AppleDouble files into the new `.git` (it did into Git's own
+  too, before Python wrote it), so the clean-init check refuses it and the
+  build ends `git-not-clean`.
 - **`check_workspace.py` and a `<folder>` another process writes.** The
   check trusts its folder (Check a workspace). A third review raced a writer
   of `<folder>` against `check_workspace.py --example`. A
