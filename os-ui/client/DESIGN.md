@@ -586,6 +586,15 @@ Known limits of the channel, not yet handled:
     advice; the command decides. Before starting, the app refuses only what
     the command would, by the command's codes (`no-parent`, `not-a-folder`,
     `not-empty`), and Git missing or below 2.45.
+  - **A warning about the folder's place** (step 3's F; the Human Owner chose
+    C on 2026-12-02): when the folder that will hold the new workspace lies
+    inside a workspace (a folder above holds the three markers) or in a
+    temporary folder (this process's, the children's `TMPDIR`, `/tmp`,
+    `/var/tmp`, by real path), the facts carry it, with the workspace's path.
+    It never refuses or disables anything. It sees only those two kinds of
+    place: another folder a program can write, such as a sandboxed agent's
+    own writable folder elsewhere, or a shared or synced folder, gets no
+    warning.
   - **The Python** is uv's: `uv run --no-project --no-config --python <the
     template's .python-version> -- python -I -B`, a pin that is not a version
     refused; without uv, a system Python of 3.12 or later with `-I -B`. It
@@ -797,9 +806,9 @@ interface DesktopBridge {
 The New workspace types, and the words for each outcome, are in
 [`src/lib/desktop.ts`](../frontend/src/lib/desktop.ts) and
 [`src/lib/newWorkspace.ts`](../frontend/src/lib/newWorkspace.ts). A
-`FolderFacts` has a `rule` field, always null for now: the place where a
-rule about a folder another program can write (step 3's design, F, not yet
-chosen) adds its answer without changing the bridge.
+`FolderFacts` has a `rule` field: the answer of the rule about a folder
+another program can write (step 3's design, F, alternative C), a warning
+that never blocks, or null (§4).
 
 ## 11. Settings
 

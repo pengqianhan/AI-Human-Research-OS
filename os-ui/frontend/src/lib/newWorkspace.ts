@@ -1,8 +1,9 @@
 /**
  * The words of New workspace (os-build/step3-split-and-git.md §6 S2), in one
- * place so that a change of words is a one-file edit. They are the proposed
- * words of the mockup os-ui/mockups/step3/workspace.html (its `W` and `N`
- * tables), not yet chosen by the Human Owner. No screen shows them yet.
+ * place so that a change of words is a one-file edit. They are the words of
+ * the mockup os-ui/mockups/step3/workspace.html (its `W` and `N` tables),
+ * which the Human Owner accepted as drawn on 2026-12-02. No screen shows
+ * them yet.
  *
  * `failureLines` maps an outcome of Create to its sentences: every reason code
  * new_workspace.py can give on the route the app uses (a build, with or
@@ -11,7 +12,7 @@
  * codes no sentence of the mockup fits yet are in NEEDS_WORDS and give none.
  * Pure, so `node --test` runs it.
  */
-import type { CreateFailure } from "./desktop";
+import type { CreateFailure, FolderRule } from "./desktop";
 
 /** The mockup's words, as they stand. */
 export const WORDS = {
@@ -41,7 +42,18 @@ export const WORDS = {
   noEvent: "The program that makes the workspace did not start. Nothing was written to the folder.",
   unknown: "The workspace could not be made. Nothing was written to the folder.",
   left: "A folder named <name> was left beside the one you chose; you can delete it.",
+  // F, C (chosen by the Human Owner on 2026-12-02): a warning under Folder; Create stays enabled
+  warnTemporary: "This folder is in a temporary folder, where other programs can write. A folder only you use is safer.",
+  warnWorkspace: "This folder is inside the workspace at <path>, where its agents can write. A folder only you use is safer.",
 } as const;
+
+/** The warning for the chosen folder's place (F's rule, C), or none. */
+export function ruleLines(rule: FolderRule | null): string[] {
+  if (rule === null) return [];
+  if (rule.code === "inside-workspace" && rule.path) return [WORDS.warnWorkspace.replace("<path>", rule.path)];
+  if (rule.code === "temporary-folder") return [WORDS.warnTemporary];
+  return [];
+}
 
 type Lines = (failure: CreateFailure) => string[];
 const say = (text: string): Lines => () => [text];

@@ -27,7 +27,7 @@ import {
 import type { NewWorkspaceDeps } from "../src/main/newWorkspace.ts";
 import { runnerProbe } from "../src/main/python.ts";
 import { MARKERS } from "../src/main/workspace.ts";
-import { tempTree } from "./helpers.ts";
+import { tempTree, WORKSPACE_FILES } from "./helpers.ts";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const flush = () => new Promise<void>((done) => setImmediate(done));
@@ -513,6 +513,54 @@ describe("New workspace: the folder's facts", () => {
   });
 });
 
+describe("New workspace: F's rule, C, a warning about the folder's place", () => {
+  const places = (tempRoots: string[]) => ({ tempRoots, platform: process.platform });
+
+  test("a folder whose parent lies in a temporary folder is warned about, the temporary folder named by real path", () => {
+    const root = tempTree({ "made/.keep": "" });
+    const target = join(root, "made", "workspace");
+    assert.deepEqual(lookAtFolder(target, places([root])).facts.rule, { code: "temporary-folder", path: root, blocks: false });
+    symlinkSync(root, `${root}-link`);
+    assert.deepEqual(lookAtFolder(target, places([`${root}-link`])).facts.rule, { code: "temporary-folder", path: root, blocks: false }, "a temporary folder spelled through a link");
+    assert.equal(lookAtFolder(target, places([root])).refusal, null, "a warning, never a refusal");
+  });
+
+  test("a folder whose parent lies inside a workspace is warned about, the workspace named", () => {
+    const root = tempTree({ ...Object.fromEntries(Object.entries(WORKSPACE_FILES).map(([path, content]) => [`ws/${path}`, content])), "ws/projects-folder/.keep": "" });
+    const target = join(root, "ws", "projects-folder", "new");
+    assert.deepEqual(lookAtFolder(target, places([])).facts.rule, { code: "inside-workspace", path: join(root, "ws"), blocks: false });
+    assert.equal(lookAtFolder(target, places([])).refusal, null, "a warning, never a refusal");
+  });
+
+  test("a folder in neither place carries no warning", () => {
+    const root = tempTree({ "made/.keep": "", "elsewhere/.keep": "" });
+    assert.equal(lookAtFolder(join(root, "made", "workspace"), places([join(root, "elsewhere")])).facts.rule, null);
+  });
+
+  test("the warning never refuses: a target in a temporary folder and one inside a workspace both build and open", async () => {
+    // The harness's folders lie in this process's temporary folder, so the chooser's answer carries that warning.
+    const temp = await harness();
+    const tempChoice = await temp.nw.choose();
+    assert.equal(tempChoice.canceled === false && tempChoice.folder.rule?.code, "temporary-folder");
+    const inTemp = await started(temp);
+    mkdirSync(temp.target);
+    inTemp.child.say({ event: "done", target: temp.target, linked: [], copied: [], notes: [] });
+    await inTemp.child.end(0);
+    assert.equal((await inTemp.outcome).ok, true);
+    const root = tempTree(Object.fromEntries(Object.entries(WORKSPACE_FILES).map(([path, content]) => [`ws/${path}`, content])));
+    const target = join(root, "ws", "new");
+    const inside = await harness({ chooseFolder: async () => target }, { target });
+    const insideChoice = await inside.nw.choose();
+    assert.deepEqual(insideChoice.canceled === false && insideChoice.folder.rule, { code: "inside-workspace", path: join(root, "ws"), blocks: false });
+    const run = await started(inside);
+    mkdirSync(target);
+    run.child.say({ event: "done", target, linked: [], copied: [], notes: [] });
+    await run.child.end(0);
+    assert.equal((await run.outcome).ok, true);
+    assert.deepEqual(inside.opened, [target]);
+  });
+});
+
 describe("New workspace: one real build into the test's own folder", () => {
   // Needs uv (or a system Python 3.12) and Git 2.45 or later, as the desktop rows have; without them it fails, by name.
   test("the template's command makes a workspace with Python and Git as found, and the app opens it", { timeout: 180_000 }, async () => {
@@ -541,7 +589,9 @@ describe("New workspace: one real build into the test's own folder", () => {
       },
       log: (line) => logs.push(line),
     });
-    await nw.choose();
+    const choice = await nw.choose();
+    // The test's own target lies in the temporary folder: C warns, and the build goes on (the point of C).
+    assert.equal(choice.canceled === false && choice.folder.rule?.code, "temporary-folder");
     const outcome = await nw.create({ example: false }, (p) => progress.push(p));
     assert.equal(outcome.ok, true, `needs uv (or Python 3.12) and Git 2.45 or later: ${JSON.stringify(outcome)}\n${logs.join("\n")}`);
     for (const marker of MARKERS) assert.ok(lstatSync(join(target, ...marker.split("/"))).isFile(), marker);

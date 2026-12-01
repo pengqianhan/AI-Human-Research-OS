@@ -12,6 +12,9 @@
  *   checkout, or the system's temporary folder, with no `VIRTUAL_ENV` or
  *   `CONDA_PREFIX` in its environment, so neither a `.venv` there nor an
  *   activated environment chooses it.
+ * - The chosen folder's facts carry F's rule (C, a warning only): the folder that
+ *   will hold it lies in a workspace or in a temporary folder, where other
+ *   programs can write. It never refuses: the command decides.
  * - Before anything starts: one run at a time; a folder the chooser returned;
  *   the template whole and its pin a version; a Python; Git 2.45 or later; and
  *   the command's own refusals of the folder as it is now (`no-parent`,
@@ -30,7 +33,8 @@
 import { spawn as nodeSpawn } from "node:child_process";
 import type { ChildProcess, SpawnOptions } from "node:child_process";
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
-import { basename, dirname, isAbsolute, join } from "node:path";
+import { tmpdir } from "node:os";
+import { basename, dirname, isAbsolute, join, sep } from "node:path";
 import { gitEnv, parseGitVersion } from "../../../frontend/server/codeGit.ts";
 import { processRunner } from "../../../frontend/server/process.ts";
 import type {
@@ -40,10 +44,12 @@ import type {
   CreateRequest,
   FolderChoice,
   FolderFacts,
+  FolderRule,
 } from "../../../frontend/src/lib/desktop.ts";
 import { findGit } from "./codeView.ts";
 import { choosePython, isExecutableFile, runnerProbe, which } from "./python.ts";
 import type { Exists, Probe } from "./python.ts";
+import { missingMarkers } from "./workspace.ts";
 
 /** The template's folder in the installer's resources (electron-builder.yml, extraResources) and in out/ (build.mjs). */
 export const TEMPLATE_FOLDER = "workspace-template";
@@ -113,8 +119,56 @@ export function enclosingRepository(dir: string): string | null {
   }
 }
 
-/** The facts of a chosen folder, and the command's own code for refusing it as it is now (never stricter). */
-export function lookAtFolder(path: string): { facts: FolderFacts; refusal: string | null } {
+/**
+ * The temporary folders F's rule warns about (C, chosen by the Human Owner on 2026-12-02): this process's
+ * os.tmpdir(), the children's TMPDIR, and, off Windows, /tmp and /var/tmp. Compared by real path.
+ */
+export function temporaryRoots(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string[] {
+  const roots = [tmpdir(), env.TMPDIR, ...(platform === "win32" ? [] : ["/tmp", "/var/tmp"])];
+  return roots.filter((root): root is string => typeof root === "string" && root !== "");
+}
+
+/** Whether `dir` is `root` or below it; without regard to case where the file system usually ignores it. */
+function isInside(dir: string, root: string, platform: NodeJS.Platform): boolean {
+  const fold = (path: string) => (platform === "darwin" || platform === "win32" ? path.toLowerCase() : path);
+  const [d, r] = [fold(dir), fold(root)];
+  return d === r || d.startsWith(r.endsWith(sep) ? r : r + sep);
+}
+
+/**
+ * F's rule, C: a warning, never a refusal, about the folder that will hold the new workspace (its parent, by real
+ * path) when another program may write it. Inside a workspace (a folder above holding the three markers, whose
+ * agents can write it) comes first, since its sentence names that workspace; then inside a temporary folder. It sees
+ * only these two kinds of place.
+ */
+export function placeRule(parentReal: string, tempRoots: readonly string[], platform: NodeJS.Platform): FolderRule | null {
+  for (let at = parentReal; ; at = dirname(at)) {
+    if (missingMarkers(at).length === 0) return { code: "inside-workspace", path: at, blocks: false };
+    if (dirname(at) === at) break;
+  }
+  for (const root of tempRoots) {
+    let real: string;
+    try {
+      real = realpathSync.native(root);
+    } catch {
+      continue; // not on this machine
+    }
+    if (isInside(parentReal, real, platform)) return { code: "temporary-folder", path: real, blocks: false };
+  }
+  return null;
+}
+
+/** Where F's rule looks: the temporary folders, and the platform for comparing paths. */
+export interface Places {
+  tempRoots: readonly string[];
+  platform: NodeJS.Platform;
+}
+
+/**
+ * The facts of a chosen folder, and the command's own code for refusing it as it is now (never stricter). With
+ * `places`, F's rule fills `rule`; it never makes a refusal.
+ */
+export function lookAtFolder(path: string, places: Places | null = null): { facts: FolderFacts; refusal: string | null } {
   const parent = dirname(path);
   let parentMissing = basename(path) === "";
   if (!parentMissing) {
@@ -158,7 +212,8 @@ export function lookAtFolder(path: string): { facts: FolderFacts; refusal: strin
     empty,
     parentMissing,
     enclosingRepository: parentMissing ? null : enclosingRepository(real),
-    rule: null, // F's seam (design §6, F): a chosen rule's answer goes here; no rule is built yet
+    // F's seam (design §6, F): C's rule, a warning only, when the caller asks for it.
+    rule: parentMissing || places === null ? null : placeRule(real, places.tempRoots, places.platform),
   };
   // The command's codes for what it would refuse at check-target; a look the OS refused is left to the command.
   const refusal = parentMissing
@@ -369,7 +424,8 @@ export class NewWorkspace {
     const picked = await this.deps.chooseFolder();
     if (picked === null || picked === "" || !isAbsolute(picked) || picked.includes("\0")) return { canceled: true };
     this.chosen = picked;
-    return { canceled: false, folder: lookAtFolder(picked).facts };
+    const places: Places = { tempRoots: temporaryRoots(this.deps.env(), this.deps.platform), platform: this.deps.platform };
+    return { canceled: false, folder: lookAtFolder(picked, places).facts };
   }
 
   /** Makes a workspace in the chosen folder and opens it. `request` is the renderer's, checked here. */

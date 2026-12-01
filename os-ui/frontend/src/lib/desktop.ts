@@ -69,20 +69,24 @@ export interface FolderFacts {
   /** The nearest folder at or above the one that would hold it with a `.git` entry (looked at; no Git runs), else null. */
   enclosingRepository: string | null;
   /**
-   * A rule's answer about this place, for the question of a folder another
-   * program can write (the design's F, not yet chosen): always null until one
-   * is chosen, so a rule fills this field without changing the bridge's shape.
+   * The rule's answer about this place, for a folder another program can
+   * write (the design's F; the Human Owner chose C on 2026-12-02: a warning,
+   * never a refusal), or null when it sees nothing.
    */
   rule: FolderRule | null;
 }
 
-/** One rule's answer about the chosen place (reserved: no rule is built yet). */
+/** The rule's answer about the chosen place. */
 export interface FolderRule {
-  /** The rule's own code, e.g. a kind of place. */
+  /**
+   * The kind of place: `inside-workspace` (a folder above holds the three
+   * workspace markers) or `temporary-folder` (it lies in the system's
+   * temporary folder, TMPDIR, /tmp, or /var/tmp).
+   */
   code: string;
-  /** The folder the answer is about, when it names one. */
+  /** The workspace, or the temporary folder, by real path. */
   path: string | null;
-  /** Whether Create is refused (a block) or only warned about. */
+  /** Whether Create is refused. Always false: C warns only. */
   blocks: boolean;
 }
 

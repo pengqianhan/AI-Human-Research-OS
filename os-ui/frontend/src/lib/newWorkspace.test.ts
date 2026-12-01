@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 import type { CreateFailure } from "./desktop.ts";
-import { APP_CODES, BUILD_ROUTE, failureLines, NEEDS_WORDS, OTHER_ROUTES, progressLine, WORDS } from "./newWorkspace.ts";
+import { APP_CODES, BUILD_ROUTE, failureLines, NEEDS_WORDS, OTHER_ROUTES, progressLine, ruleLines, WORDS } from "./newWorkspace.ts";
 
 /** The command's README, whose tables are the source of its codes and steps. */
 const README = readFileSync(new URL("../../../workspace-template/README.md", import.meta.url), "utf8");
@@ -88,6 +88,18 @@ describe("New workspace: every reason code has its words", () => {
       else assert.ok(lines.length > 0, code);
     }
     for (const code of NEEDS_WORDS) assert.ok(APP_CODES.has(code), code);
+  });
+});
+
+describe("New workspace: the warning for the folder's place (F, C)", () => {
+  test("inside a workspace names it; in a temporary folder says so; a folder in neither place, nothing", () => {
+    assert.deepEqual(ruleLines({ code: "inside-workspace", path: "~/Research/old-workspace", blocks: false }), [
+      "This folder is inside the workspace at ~/Research/old-workspace, where its agents can write. A folder only you use is safer.",
+    ]);
+    assert.deepEqual(ruleLines({ code: "temporary-folder", path: "/tmp", blocks: false }), [
+      "This folder is in a temporary folder, where other programs can write. A folder only you use is safer.",
+    ]);
+    assert.deepEqual(ruleLines(null), []);
   });
 });
 
