@@ -396,7 +396,7 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       rules for which Git, the environment, and the runner (pull request
       #71, reviewed the same way). On the Human Owner's word of 2026-11-30
       (「要，一并改」) the desktop client's own lookups hold the rule too
-      (branch `step3-client-no-shim`): the Code view's Git and the Settings
+      (pull request #72): the Code view's Git and the Settings
       check's Git ([`codeView.ts`](os-ui/client/src/main/codeView.ts)
       `findGit`) run the developer folder's Git in the shim's place, and
       [`python.ts`](os-ui/client/src/main/python.ts) passes
@@ -409,12 +409,19 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       both ran `git` by bare name (found by the second agent's attack on
       pull request #72). **Still open: uv beneath
       the client.** `uv run` itself runs `/usr/bin/python3` whenever its
-      search reaches `/usr/bin` before an interpreter matching the request
-      (observed with uv 0.12.13). The Human Owner said to pass uv's
-      managed-only switch (「加开关」, 2026-11-30); that is the next pull
-      request, and its first probe found the `--managed-python` spelling
-      fatal beside a user's `UV_PYTHON_PREFERENCE`, so the spelling is not
-      settled. Stated, not fixed: the client runs Python files that live in
+      search reaches `/usr/bin` before an interpreter matching the request,
+      and when it installs a Python it runs `install_name_tool` by bare
+      name, the same shim, once per install (both observed with uv 0.12.13).
+      A switch keeping uv to the Pythons it installed was built on the Human
+      Owner's 「加开关」 and withdrawn on their 「撤掉开关」 the same day
+      (2026-11-30; pull request #73, closed unmerged, holds the code, the
+      tests, and the two reviews' counts and conclusions): it could not touch the install's
+      own shim run, added an install on Macs that had needed none, and made
+      runs fail where uv could not download. The facts are in
+      [`os-ui/client/DESIGN.md`](os-ui/client/DESIGN.md) §5. What would
+      close it is a `PATH` for uv alone, which today would reach the harness
+      and the agents it starts; not designed.
+      Stated, not fixed: the client runs Python files that live in
       the workspace (`os-harness/harness.py`, the generator, the skill
       scripts), so whoever can write the workspace root chooses the code it
       runs; the rule above is against a project agent confined to its
@@ -982,7 +989,7 @@ and third-party plugins may not ship host-side code although Q29 said 「允许�
 | App rename | Chosen by the Human Owner on 2026-11-27 from the mockup [`os-ui/mockups/step3/rename.html`](os-ui/mockups/step3/rename.html), by accepting its recommendations with one change (「全部按推荐」). **Wordmark:** B, "SuperResearch OS" on one line in mixed case; the mark does not change. **Logo files:** the product gets new lockup files beside the existing ones, which stay for this repository's README. **Left menu:** the name breaks onto two lines at today's size. **The sentences where "Research OS" could mean the app or the system:** os-ui's own titles and first sentences, the installer's description, and the project template's sentence are renamed; every "Research OS folder" string, the example's own text, the skills' credit line, and the mark's label are kept; `CONTEXT.md` and `CONTRIBUTING.md` get product versions at the import. **Their change:** the app's internal address is renamed too, `app://research-os` to `app://superresearch-os`, with the plugin id it reserves (「这样可以保持一致性」); the mockup had proposed keeping it. **Identifiers:** product name `SuperResearch OS`; id `io.github.<account>.superresearchos`, the prefix unchanged; executable, package, and artifact names `superresearch-os`. **Two internal names,** asked after the code was written and answered 「都改名」: the shell marker becomes `__SUPERRESEARCH_OS_ENV__` and the harness's client name to Codex `superresearch-os-harness`. After the rename the app keeps its settings in a folder of the new name and starts empty there; nothing moves over | Free until the first tester installs. After that, a changed id or product name installs beside the old app and its settings do not follow |
 | Project repositories | Each project is its own Git repository. D8's location, `projects-folder/<ProjectName>/`, is unchanged; what ends is tracking project files in the workspace repository. `research-project-manager new` initializes the repository from step 3 | Keep projects in the workspace repository |
 | macOS `/usr/bin` shim: the desktop client | On the Human Owner's word of 2026-11-30 (「要，一并改」): the client never runs the shim for Git or Python. Where `/usr/bin/git` is the Git found, the Code view and the Settings check run `<xcode-select -p>/usr/bin/git`; `/usr/bin/python3` is passed over and nothing stands in for it. The Settings Git row therefore shows the developer folder's path | Revert the client pull request; `findGit` and `which` then return `/usr/bin` programs again |
-| macOS `/usr/bin` shim: uv | On the Human Owner's word of 2026-11-30 (「加开关」): on macOS the client tells uv to use only uv-managed Pythons, so uv never looks at `/usr/bin/python3`. Defaults taken by the agent: macOS only; the switch goes in the command line, not a variable; no fallback to a system Python. Not yet built; a user's own Python (Homebrew's) is then no longer used through uv, and a missing managed version is downloaded | Drop the switch from the prefix in `python.ts`; uv searches `PATH` again |
+| macOS `/usr/bin` shim: uv | **No switch.** The Human Owner said 「加开关」 on 2026-11-30 (on macOS, tell uv to use only the Pythons it installed), and 「撤掉开关」 the same day, after the one real download run showed uv starts the shim itself at every install (`install_name_tool`), switch or not, and the switch added an install on Macs that had needed none. uv searches `PATH` as before; the facts stay in `os-ui/client/DESIGN.md` §5 | Reopen pull request #73 (branch `step3-client-uv-managed`), which holds the switch, its tests, and its documents |
 | Project repository: init and adopt | On the Human Owner's word of 2026-11-29 (「可以」 for design §7's PR 5; 「可以」 again for the flag in `verify.sh`): `research-project-manager new` runs a guarded `git init` with no commit and writes the project's ignore line; `adopt <Name>` does so for an existing folder; in CI only, `verify.sh` passes `validate --absent-ok`. No program commits or writes a name or an email. Defaults taken by the directing agent, reported, not yet confirmed: without a usable Git, `new` still creates and registers the project and prints a note; `adopt` refuses while the workspace repository tracks files under the folder, or when its index cannot be read (a linked worktree, no Git); the first branch is `main`, since the user's `init.defaultBranch` is not read; the init's private folder is made beside the workspace and nowhere else, so where that folder cannot be written (a sandboxed root agent) `new` registers the project without a repository, prints a note, and `adopt` is run from a shell that can write it | Remove the two steps from `new`, the `adopt` command, and the flag from `verify.sh`; projects made meanwhile keep their repositories, and their ignore lines are deleted by hand |
 | Git | Required. Step one: each run records its commit, and the Code view shows files and changes. Step two, only when parallel runs are needed: a branch per experiment and a worktree per conversation. **Supersedes** idea I4 and the "Product boundary" row as amended 2026-07-18 (Git as an optional enhancement) | Restore the no-Git mode in the generator and client |
 | Agents built in | Claude Code and Codex, detected automatically with version, sign-in, and usage; switched on when signed in; an installation guide when missing | Add or remove a built-in adapter |

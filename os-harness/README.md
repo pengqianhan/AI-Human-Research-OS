@@ -34,7 +34,13 @@ match, uv runs `/usr/bin/python3`. With uv's default settings that does not
 happen when 3.12 is one uv installed (`uv python install 3.12`) or a matching
 Python comes earlier on `PATH`; it does with a `python-preference` of `system`
 or `only-system` (in a `uv.toml`, the working folder's included, or
-`UV_PYTHON_PREFERENCE`) or `UV_NO_MANAGED_PYTHON`.
+`UV_PYTHON_PREFERENCE`) or `UV_NO_MANAGED_PYTHON`. Installing a Python is not
+shim-free either: whether uv does it by itself or through `uv python install`,
+it starts `install_name_tool` by bare name, which in `/usr/bin` is the same
+shim, once per install. uv's `--managed-python` keeps its search off
+`/usr/bin/python3` (it then uses no Python it did not install, and fails where
+it has no match and cannot download one); the desktop client does not pass it,
+for the reasons in [its design](../os-ui/client/DESIGN.md).
 
 ```bash
 python os-harness/harness.py check
