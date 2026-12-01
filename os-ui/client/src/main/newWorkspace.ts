@@ -522,6 +522,7 @@ export class NewWorkspace {
         finish();
       });
       child.on("exit", (code) => {
+        if (finished) return;
         record.code = code;
         // A grandchild can hold the pipes after the program has exited; let them go after a while.
         closeTimer = this.timers.setTimeout(finish, CLOSE_WAIT_MS);

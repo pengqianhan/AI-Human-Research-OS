@@ -46,9 +46,12 @@ class FakeChild extends EventEmitter {
     for (const event of events) this.stdout.write(`${JSON.stringify(event)}\n`);
   }
   private ended = false;
+  /** Ends a child no test ends (see harness); cleared when the test ends it. */
+  safety: NodeJS.Timeout | null = null;
   async end(code: number | null): Promise<void> {
     if (this.ended) return;
     this.ended = true;
+    if (this.safety !== null) clearTimeout(this.safety);
     await flush();
     this.stdout.end();
     this.stderr.end();
@@ -129,8 +132,8 @@ async function harness(overrides: Partial<NewWorkspaceDeps> = {}, options: { pin
       const child = new FakeChild();
       h.spawned.push({ command, args: [...args], options: spawnOptions, child });
       // A child no test ends (a guard removed, so something starts that should not) ends by itself, so that the
-      // test fails on its assertion rather than waiting for the runner's limit.
-      setTimeout(() => void child.end(1), 10_000).unref();
+      // test fails on its assertion rather than being cancelled with its promise pending.
+      child.safety = setTimeout(() => void child.end(1), 10_000);
       return child as unknown as ChildProcess;
     }) as NewWorkspaceDeps["spawn"],
     ...overrides,
@@ -405,6 +408,7 @@ describe("New workspace: what the command says", () => {
     const refused = failed(await second.outcome);
     assert.equal(refused.reason, "did-not-start");
     assert.equal(refused.started, false);
+    await second.child.end(null); // nothing listens any more; this only clears the fake's own timer
   });
 
   test("an event line past its cap is skipped and the next one read; stdout past its cap stops the command", async () => {
