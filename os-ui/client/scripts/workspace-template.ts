@@ -23,10 +23,10 @@
 // pinned one, through uv (as the client runs it), and no program is the macOS shim.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync } from "node:fs";
 import type { Stats } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import path, { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { which } from "../src/main/python.ts";
 
@@ -127,20 +127,32 @@ export function uvPython(pin: string): string[] {
   return [uv, "run", "--no-config", "--no-project", "--no-python-downloads", "--python", pin, "--", "python", "-I", "-B"];
 }
 
+/** Whether `dir` is `checkout` or lies inside it, by `paths`' rules (a folder on another drive gives an absolute relative path: outside). */
+export function liesInside(checkout: string, dir: string, paths: path.PlatformPath = path): boolean {
+  const rel = paths.relative(checkout, dir);
+  return rel === "" || !(rel === ".." || rel.startsWith(`..${paths.sep}`) || paths.isAbsolute(rel));
+}
+
 /**
- * `run` with a new empty folder outside the checkout, removed after: the folder uv is started from. uv run takes a
- * .venv (and a uv.toml or pyproject.toml) from the folder it starts in, and an uncommitted one in the checkout would
- * answer in place of the pinned Python. So every path given to what runs there is absolute.
+ * `run` with a new empty folder outside the checkout, removed after: the folder uv is started from, so a .venv or uv
+ * configuration in the checkout is not the one uv finds from where it starts. Inside or outside is decided on real
+ * paths (a temporary folder spelled through a link can lie inside), and every path given to what runs there is
+ * absolute. uv can still choose another Python of the pinned version (a .venv in a parent of this folder, or
+ * UV_PYTHON_PREFERENCE); the README says what that leaves.
  */
-export function fromEmptyFolder<T>(run: (cwd: string) => T): T {
+export function fromEmptyFolder<T>(run: (cwd: string) => T, checkout: string = REPO): T {
   const dir = mkdtempSync(join(tmpdir(), "uv-start-"));
   try {
-    const inside = relative(REPO, dir);
-    if (inside === "" || (!inside.startsWith("..") && !isAbsolute(inside))) throw new BuildError(`build: the temporary folder ${dir} is inside the checkout; set TMPDIR elsewhere`);
+    if (liesInside(realpathSync.native(checkout), realpathSync.native(dir))) throw new BuildError(`build: the temporary folder ${dir} is inside the checkout; set TMPDIR elsewhere`);
     return run(dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/** The environment uv is started with: this process's, without VIRTUAL_ENV and CONDA_PREFIX (either would name the Python uv runs); every UV_* is kept. */
+export function uvEnvironment(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([key]) => key.toUpperCase() !== "VIRTUAL_ENV" && key.toUpperCase() !== "CONDA_PREFIX"));
 }
 
 export interface CommandRun {
@@ -154,6 +166,7 @@ export function runCommand(python: string[], script: string, args: string[]): Co
   const done = fromEmptyFolder((cwd) =>
     spawnSync(python[0]!, [...python.slice(1), resolve(script), ...args, "--json"], {
       cwd,
+      env: uvEnvironment(),
       encoding: "utf8",
       stdio: ["ignore", "pipe", "inherit"],
       maxBuffer: 64 << 20,
@@ -237,7 +250,7 @@ export function tools(python: string[], root: string = REPO): string[] {
     "print('git (project_git)', git, version)",
   ].join("\n");
   const pg = join(root, "research-skills-hub/open-paper-skills/research-project-manager/scripts/project_git.py");
-  const done = fromEmptyFolder((cwd) => spawnSync(python[0]!, [...python.slice(1), "-c", probe, resolve(pg)], { cwd, encoding: "utf8" }));
+  const done = fromEmptyFolder((cwd) => spawnSync(python[0]!, [...python.slice(1), "-c", probe, resolve(pg)], { cwd, env: uvEnvironment(), encoding: "utf8" }));
   return [`uv ${python[0]}`, ...(done.stdout ?? "").trim().split("\n"), ...(done.status === 0 ? [] : [`probe failed: ${done.stderr}`])];
 }
 

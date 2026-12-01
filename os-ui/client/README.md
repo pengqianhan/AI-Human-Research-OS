@@ -113,10 +113,12 @@ with no repository: every file the command opens to build one with and
 without the example, at its own path, and the example's bundle, built by this
 checkout's `new_workspace.py --build-example-bundle` through uv with the
 pinned Python ([scripts/workspace-template.ts](scripts/workspace-template.ts)).
-uv is started from a new empty folder outside the checkout, with
-`--no-config`: `uv run` takes a `.venv` (and uv's configuration) from the
-folder it starts in, and an uncommitted `.venv` in the checkout would
-otherwise answer in place of the pinned Python.
+That is a Python of the pinned version chosen by uv, normally uv's managed
+one. uv is started from a new empty folder outside the checkout (real paths
+compared), with `--no-config` and without `VIRTUAL_ENV` and `CONDA_PREFIX`
+in its environment, so a `.venv` at the checkout's root does not choose it.
+A `.venv` in a parent of the temporary folder, or `UV_PYTHON_PREFERENCE`, can
+still choose another Python of that version.
 The installer carries it beside `app.asar`, as `workspace-template/` in the
 app's resources folder, since Python reads no file inside an asar
 (`extraResources` in [electron-builder.yml](electron-builder.yml)).
@@ -136,20 +138,26 @@ an AppImage, the manifest must never rely on one.
 
 ### The installer check
 
+It catches files that reach the installer by mistake; it does not look
+inside the app's JavaScript bundles, and it trusts code the build runs.
+
 `node scripts/check-installer.ts`, after `npm run build`, holds `out/` and
 the packaging config to the files Git tracks and to their places. CI's
 required job runs it with its tests
 ([test/checkInstaller.test.ts](test/checkInstaller.test.ts)), and every row
 of the desktop workflow runs it right after its build. What it holds:
 **bundles are held by place; every other file in `out/` is a file Git
-tracks, byte for byte, or the example's bundle.** What a bundle holds it does
-not see (below). The bundles are `main.cjs` and `preload.cjs` (and their
-maps, which the package leaves out), `renderer/index.html` and the files
-under `renderer/assets/`, and each plugin's `site/main.js` where Git tracks
-its `site/main.ts`. Node starts uv and nothing else; what Git tracks comes
-through the check's Python, by `project_git.py`'s guarded Git (`ls-files -s`,
-read-only), as `check_workspace.py` reads it. A source with no `.git`, or no
-Git by that rule, fails the check with one line; it never skips.
+tracks, byte for byte, or the example's bundle.** Held by place means the
+check sees that the file is where a bundle belongs and does not read it. The
+bundles are `main.cjs` and `preload.cjs` (and their maps, which the package
+leaves out), `renderer/index.html` and the files under `renderer/assets/`,
+and each plugin's `site/main.js` where Git tracks its `site/main.ts`. "Git
+tracks" means the index (`ls-files -s`); on CI's checkout that is the
+commit. Node starts uv and nothing else; what Git tracks comes through the
+check's Python, by `project_git.py`'s guarded Git (read-only), as
+`check_workspace.py` reads it, and the probe keeps only the paths it needs
+before it decodes them. A source with no `.git`, or no Git by that rule,
+fails the check with one line; it never skips.
 
 - **`out/`** holds exactly the names the build writes, each of its kind, and
   `plugins/` exactly the bundled plugins. `icon.png` is the tracked
@@ -157,11 +165,16 @@ Git by that rule, fails the check with one line; it never skips.
   file at the same path under `os-ui/frontend/public/`; every other file of
   `plugins/<id>/` is the tracked file at the same path under
   `os-ui/frontend/plugins/<id>/`. An untracked or ignored file on disk is no
-  source, and neither is a tracked file's unstaged edit: so a local build
-  whose `public/` caches (the dev server's `state.json`) reach `out/` fails,
-  and so does a Windows checkout with `core.autocrlf=true`. No file in
-  `out/` is a link, has a second name (a hard link), or is named `.gitkeep` or
-  `.DS_Store`; and no link may sit under the checkout's
+  source, and neither is a tracked file's unstaged edit: an untracked file
+  of `public/` that the build copies into `out/renderer/` fails, and so does
+  a Windows checkout with `core.autocrlf=true`. The build removes the dev
+  server's `state.json` and `paper-wiki/` copy from `out/renderer/`, so those
+  ignored caches pass. vite copies all of `public/` into `out/renderer/`, so
+  anything named `assets` or `index.html` directly under the checkout's
+  `os-ui/frontend/public/` would land in a bundle place, where the check does
+  not read: the check fails on it with one line, tracked or not.
+  No file in `out/` is a link, has a second name (a hard link), or is named
+  `.gitkeep` or `.DS_Store`; and no link may sit under the checkout's
   `os-ui/frontend/public/` or a plugin's `site/`.
 - **`out/workspace-template/`** holds exactly the files `new_workspace.py`'s
   own reader (`read_plan` and `read_source`) needs to build a workspace with
@@ -170,9 +183,14 @@ Git by that rule, fails the check with one line; it never skips.
   one) and the bytes Git tracks at its path, and the bundle; no link and
   nothing else. None of those files may be named `.gitkeep` or `.DS_Store`:
   the line says why and to deliver it as a stub instead. The reader runs in
-  the pinned Python through uv, started like the build's from a new empty
-  folder outside the checkout with `--no-config` (no `.venv` or uv
-  configuration in the checkout answers). The check imports nothing from the
+  a Python of the pinned version chosen by uv, which the check starts as the
+  build does (above): from a new empty folder outside the checkout, real
+  paths compared, with `--no-config` and without `VIRTUAL_ENV` and
+  `CONDA_PREFIX`; a `.venv` in a parent of the temporary folder, or
+  `UV_PYTHON_PREFERENCE`, can still choose another Python of that version.
+  The check does not depend on which one runs it, because the reader's code
+  is the checkout's and the example's commit id is pinned. The check imports
+  nothing from the
   assembler ([scripts/workspace-template.ts](scripts/workspace-template.ts)):
   its hash, its lookup of uv and of the pin, and its paths are its own. Both
   it and the build run `os-ui/frontend/plugins/bundled.ts` (the bundled
@@ -218,8 +236,8 @@ What it trusts, and what it does not see:
 - **It is a check against mistakes, not against code written to defeat it.**
   It runs in the build's own job and loads the same commit's code, so
   anything that runs code during the build or the check (a build script, a
-  module either imports such as `bundled.ts`, npm or uv configuration, a
-  Python environment in the checkout, the toolchain) can write the checkout,
+  module either imports such as `bundled.ts`, npm or uv configuration, the
+  Python environment uv chooses, the toolchain) can write the checkout,
   the check, or its inputs before the check reads them. What would close
   that is a separate job on a fresh checkout that takes `out/` as an
   artifact; it is not built (an option put to the Human Owner). The
@@ -234,7 +252,9 @@ What it trusts, and what it does not see:
 - **What stays open.** The contents of `main.cjs`, `preload.cjs`,
   `renderer/index.html`, `renderer/assets/`, and each plugin's
   `site/main.js`: an import of a file outside `os-ui/` passes, and so does a
-  build script that writes into one of those places. Code that runs during
+  build script that writes into one of those places. So does a stale,
+  untracked `site/main.js` left in a plugin whose tracked `site/main.ts` is
+  deleted on disk: the build copies it, and it sits in its place. Code that runs during
   the build or the check, from the commit itself or from the toolchain a
   lockfile names (vite, esbuild, electron-builder), is trusted not to work
   against the check: such code can change what the check reads, the check

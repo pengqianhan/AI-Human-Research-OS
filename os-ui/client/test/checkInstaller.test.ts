@@ -3,9 +3,10 @@
 // (scripts/workspace-template.ts).
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, posix, win32 } from "node:path";
 import { after, describe, test } from "node:test";
 import type { TestContext } from "node:test";
 import {
@@ -30,9 +31,11 @@ import {
   findProgram,
   findResources,
   fromEmptyFolder,
+  liesInside,
   openDmg,
   pinnedUv,
   runTool,
+  uvEnvironment,
   sha256,
 } from "../scripts/check-installer.ts";
 import type { Accepted, Expected, Opened, Opener, Sources } from "../scripts/check-installer.ts";
@@ -141,6 +144,21 @@ function has(problems: string[], words: string): void {
   assert.ok(problems.some((p) => p.includes(words)), `no problem says "${words}": ${JSON.stringify(problems)}`);
 }
 
+/** `run` with the temporary folder (TMPDIR, and TMP and TEMP, which Windows reads) set to `dir`, restored after. */
+function withTemp(dir: string, run: () => void): void {
+  const before = { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP };
+  for (const key of Object.keys(before)) process.env[key] = dir;
+  try {
+    assert.equal(tmpdir(), dir);
+    run();
+  } finally {
+    for (const [key, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
 describe("the check shares no code with the assembler", () => {
   test("neither the check nor its tests import scripts/workspace-template.ts", () => {
     for (const file of [join(CLIENT, "scripts", "check-installer.ts"), join(CLIENT, "test", "checkInstaller.test.ts")]) {
@@ -229,6 +247,18 @@ describe("the built out/", () => {
     const problems = checkOut(out, EXPECTED, IDS, HOST, sources);
     has(problems, "out/renderer/notes.txt: no file Git tracks at os-ui/frontend/public/notes.txt to come from");
     has(problems, "out/plugins/alpha/site/extra.css: no file Git tracks at os-ui/frontend/plugins/alpha/site/extra.css to come from");
+  });
+
+  test("public/assets or public/index.html in the checkout fails: vite would put its content in a bundle place, unread (the reviewer's public/assets/notes.md)", () => {
+    const { out, sources } = goodBuild();
+    assert.deepEqual(checkOut(out, EXPECTED, IDS, HOST, sources), [], "the ignored public/state.json alone is no problem");
+    write(sources.frontend, "public/assets/notes.md", "the owner's notes");
+    write(out, "renderer/assets/notes.md", "the owner's notes");
+    write(sources.frontend, "public/index.html", "<html>another page</html>");
+    const problems = checkOut(out, EXPECTED, IDS, HOST, sources);
+    has(problems, "the frontend's public/assets: in the checkout, where the build would put its content in a bundle place (renderer/assets)");
+    has(problems, "the frontend's public/index.html: in the checkout");
+    assert.equal(problems.length, 2, JSON.stringify(problems));
   });
 
   test("a tracked file changed on disk and not staged fails: out/ holds the disk's bytes, not the tracked ones", () => {
@@ -365,6 +395,11 @@ describe("the template folder", () => {
     const root = template(folder());
     has(checkTemplate(root, tracking("os-harness/harness.py", ["100644", blob("harness, as committed\n")]), HOST), "workspace-template/os-harness/harness.py: not the file Git tracks at os-harness/harness.py, byte for byte");
     has(checkTemplate(root, tracking("os-harness/harness.py"), HOST), "workspace-template/os-harness/harness.py: not the file Git tracks");
+  });
+
+  test("a template file Git tracks as a link (mode 120000) is refused, whatever its blob (W2)", () => {
+    const root = template(folder());
+    has(checkTemplate(root, tracking("os-harness/harness.py", ["120000", blob("harness\n")]), HOST), "workspace-template/os-harness/harness.py: not the file Git tracks at os-harness/harness.py, byte for byte");
   });
 
   test("a file the template does not name fails", () => {
@@ -955,25 +990,42 @@ describe("the expected map, from new_workspace.py's own reader", () => {
     assert.throws(() => expectedTemplate(root), /installer check: no file in out\/ can be held to what Git tracks: the source is not a Git checkout/);
   });
 
-  test("uv starts from a new empty folder outside the checkout, removed after, with no download and no uv configuration read (U8)", () => {
+  test("uv starts from a new empty folder outside the checkout, removed after, with no download, no uv configuration read, -I and -B (U8, W6)", () => {
     const argv = pinnedUv();
     for (const flag of ["--no-python-downloads", "--no-config", "--no-project"]) assert.ok(argv.includes(flag), flag);
+    assert.deepEqual(argv.slice(argv.indexOf("--")), ["--", "python", "-I", "-B"]);
     const seen = fromEmptyFolder((cwd) => {
       assert.deepEqual(readdirSync(cwd), []);
-      assert.ok(relative(REPO, cwd).startsWith(".."), cwd);
+      // Outside by the code's own rule: on Windows the temporary folder may sit on another drive (C:) than the checkout (D:).
+      assert.equal(liesInside(realpathSync.native(REPO), realpathSync.native(cwd)), false, cwd);
       return cwd;
     });
     assert.equal(existsSync(seen), false);
     const checkout = folder();
-    const before = process.env.TMPDIR;
     mkdirSync(join(checkout, "tmp"));
-    process.env.TMPDIR = join(checkout, "tmp");
-    try {
-      if (tmpdir() === join(checkout, "tmp")) assert.throws(() => fromEmptyFolder(() => 0, checkout), /the temporary folder .* is inside the checkout/);
-    } finally {
-      if (before === undefined) delete process.env.TMPDIR;
-      else process.env.TMPDIR = before;
-    }
+    withTemp(join(checkout, "tmp"), () => assert.throws(() => fromEmptyFolder(() => 0, checkout), /the temporary folder .* is inside the checkout/));
+  });
+
+  test("inside or outside is decided on real paths: a temporary folder spelled through a link into the checkout is refused", (t) => {
+    const checkout = folder();
+    mkdirSync(join(checkout, "tmp"));
+    const spelled = join(folder(), "tmp-link");
+    if (!link(t, join(checkout, "tmp"), spelled)) return;
+    withTemp(spelled, () => assert.throws(() => fromEmptyFolder(() => 0, checkout), /the temporary folder .* is inside the checkout/));
+  });
+
+  test("the inside rule: another drive is outside, a name that begins with '..' inside is inside", () => {
+    assert.equal(liesInside("D:\\a\\repo", "C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\uv-start-x", win32), false);
+    assert.equal(liesInside("D:\\a\\repo", "D:\\a\\repo\\tmp\\uv-start-x", win32), true);
+    assert.equal(liesInside("D:\\a\\repo", "D:\\a\\other", win32), false);
+    assert.equal(liesInside("/r/repo", "/r/repo/..x/uv-start-y", posix), true);
+    assert.equal(liesInside("/r/repo", "/r/repo", posix), true);
+    assert.equal(liesInside("/r/repo", "/r/repo-x/uv-start-y", posix), false);
+  });
+
+  test("uv is started without VIRTUAL_ENV and CONDA_PREFIX, in any case, and with every other variable, UV_CACHE_DIR among them", () => {
+    const env = uvEnvironment({ VIRTUAL_ENV: "/v", CONDA_PREFIX: "/c", Virtual_Env: "/v2", conda_prefix: "/c2", UV_CACHE_DIR: "/cache", UV_PYTHON_INSTALL_DIR: "/py", PATH: "/bin" });
+    assert.deepEqual(env, { UV_CACHE_DIR: "/cache", UV_PYTHON_INSTALL_DIR: "/py", PATH: "/bin" });
   });
 
   test("a source the reader refuses stops the check, with the reader's reason", () => {
@@ -990,5 +1042,83 @@ describe("the expected map, from new_workspace.py's own reader", () => {
     write(root, `${TEMPLATE}/manifest.json`, JSON.stringify(manifest()));
     write(root, ".python-version", readFileSync(join(REPO, ".python-version"), "utf8"));
     assert.throws(() => expectedTemplate(root), /new_workspace\.py's reader gave no answer \(exit 3\)/);
+  });
+});
+
+describe("the reader on a fixture repository: a .git that is a file, a staged path that is not UTF-8, a .venv at its root", () => {
+  /** The checkout's template sources in a new repository (index only), its .git made a file (as a linked worktree's), a non-UTF-8 path staged, and a .venv at its root whose Python answers wrongly: every SHA-256 it computes is zeros. */
+  let fixture: { root: string; badEntry: boolean; venv: string } | null = null;
+  const build = () => {
+    if (fixture !== null) return fixture;
+    const root = join(folder(), "source");
+    for (const rel of [...manifestFiles(), ".python-version"]) {
+      mkdirSync(dirname(join(root, ...rel.split("/"))), { recursive: true });
+      writeFileSync(join(root, ...rel.split("/")), readFileSync(join(REPO, ...rel.split("/"))));
+    }
+    // Git through project_git.py's own choice, in the pinned Python, as the probe reads it: no bare git.
+    const script = [
+      "import shutil, subprocess, sys, types", "from pathlib import Path",
+      "pg_path, root = Path(sys.argv[1]), Path(sys.argv[2])",
+      "pg = types.ModuleType('pg'); pg.__file__ = str(pg_path); sys.modules['pg'] = pg",
+      "exec(compile(pg_path.read_bytes(), str(pg_path), 'exec'), pg.__dict__)",
+      "env = pg.git_env(); git = pg.find_git(env)",
+      "run = lambda *a, data=None: subprocess.run([git, '-C', str(root), '-c', 'core.autocrlf=false', *a], input=data, env=env, capture_output=True)",
+      "run('init', '-q', '--template=', '-b', 'main'); run('add', '-A')",
+      "oid = run('hash-object', '-w', '--stdin', data=b'named in no encoding\\n').stdout.strip()",
+      "bad = run('update-index', '--index-info', data=b'100644 ' + oid + b'\\tnot-utf8-\\xff.txt\\n').returncode == 0",
+      "gitdir = root.parent / 'gitdir'; shutil.move(str(root / '.git'), str(gitdir))",
+      "(root / '.git').write_text('gitdir: ' + gitdir.as_posix() + '\\n')",
+      "print('bad-entry' if bad else 'no-bad-entry')",
+    ].join("\n");
+    const pg = join(REPO, "research-skills-hub/open-paper-skills/research-project-manager/scripts/project_git.py");
+    const python = pinnedUv();
+    const made = fromEmptyFolder((cwd) => spawnSync(python[0]!, [...python.slice(1), "-", pg, root], { cwd, env: uvEnvironment(), encoding: "utf8", input: script }));
+    assert.equal(made.status, 0, made.stderr);
+    const venv = join(root, ".venv");
+    const uv = findProgram("uv")!;
+    const created = fromEmptyFolder((cwd) => spawnSync(uv, ["venv", "--no-config", "--python", python[python.indexOf("--python") + 1]!, "--no-python-downloads", venv], { cwd, env: uvEnvironment(), encoding: "utf8" }));
+    assert.equal(created.status, 0, created.stderr);
+    const site = (function find(dir: string): string | null {
+      for (const name of readdirSync(dir)) {
+        const at = join(dir, name);
+        if (name === "site-packages") return at;
+        if (lstatSync(at).isDirectory()) { const found = find(at); if (found) return found; }
+      }
+      return null;
+    })(venv)!;
+    writeFileSync(join(site, "sitecustomize.py"), "import hashlib\nclass _Zeros:\n    def __init__(self, data=b''): pass\n    def update(self, data): pass\n    def hexdigest(self): return '0' * 64\nhashlib.sha256 = _Zeros\n");
+    fixture = { root, badEntry: made.stdout.trim() === "bad-entry", venv };
+    return fixture;
+  };
+  const real = (root: string, expected: Expected) => {
+    const rel = `${TEMPLATE}/manifest.json`;
+    assert.equal(expected.files[rel]![0], sha256(join(root, ...rel.split("/"))), "the probe's digests are not the managed Python's");
+  };
+
+  test("a .git that is a file (a linked worktree's) is read (W5), and a staged path that is not UTF-8 stops nothing (5)", (t) => {
+    const { root, badEntry } = build();
+    assert.ok(lstatSync(join(root, ".git")).isFile());
+    const expected = expectedTemplate(root);
+    assert.deepEqual(Object.keys(expected.files).sort(), manifestFiles());
+    assert.ok(Object.keys(expected.files).every((rel) => expected.tracked[rel] !== undefined));
+    if (!badEntry) t.skip("this Git would not stage a path that is not UTF-8");
+  });
+
+  test("a .venv at the source's root does not answer the probe (UV3), nor one VIRTUAL_ENV or CONDA_PREFIX names (3)", () => {
+    const { root, venv } = build();
+    real(root, expectedTemplate(root));
+    const before = { VIRTUAL_ENV: process.env.VIRTUAL_ENV, CONDA_PREFIX: process.env.CONDA_PREFIX };
+    try {
+      for (const key of Object.keys(before)) {
+        for (const other of Object.keys(before)) delete process.env[other];
+        process.env[key] = venv;
+        real(root, expectedTemplate(root));
+      }
+    } finally {
+      for (const [key, value] of Object.entries(before)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
   });
 });

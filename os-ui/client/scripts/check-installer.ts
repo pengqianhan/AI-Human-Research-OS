@@ -24,9 +24,9 @@
 // os-ui/frontend/plugins/bundled.ts and this checkout's new_workspace.py.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { accessSync, chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, rmSync, statSync } from "node:fs";
+import { accessSync, chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import path, { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BUNDLED_IDS } from "../../frontend/plugins/bundled.ts";
 
@@ -78,20 +78,32 @@ export function pinnedUv(root: string = REPO): string[] {
   return [uv, "run", "--no-config", "--no-project", "--no-python-downloads", "--python", pin, "--", "python", "-I", "-B"];
 }
 
+/** Whether `dir` is `checkout` or lies inside it, by `paths`' rules (a folder on another drive gives an absolute relative path: outside). */
+export function liesInside(checkout: string, dir: string, paths: path.PlatformPath = path): boolean {
+  const rel = paths.relative(checkout, dir);
+  return rel === "" || !(rel === ".." || rel.startsWith(`..${paths.sep}`) || paths.isAbsolute(rel));
+}
+
 /**
- * `run` with a new empty folder outside the checkout, removed after: the folder uv is started from. uv run takes a
- * .venv (and a uv.toml or pyproject.toml) from the folder it starts in; an uncommitted one in the checkout would
- * answer in place of the pinned Python. So every path given to what runs there is absolute.
+ * `run` with a new empty folder outside the checkout, removed after: the folder uv is started from, so a .venv or uv
+ * configuration in the checkout is not the one uv finds from where it starts. Inside or outside is decided on real
+ * paths (a temporary folder spelled through a link can lie inside), and every path given to what runs there is
+ * absolute. uv can still choose another Python of the pinned version (a .venv in a parent of this folder, or
+ * UV_PYTHON_PREFERENCE); the README says what that leaves.
  */
 export function fromEmptyFolder<T>(run: (cwd: string) => T, checkout: string = REPO): T {
   const dir = mkdtempSync(join(tmpdir(), "uv-start-"));
   try {
-    const inside = relative(resolve(checkout), dir);
-    if (inside === "" || (!inside.startsWith("..") && !isAbsolute(inside))) throw new CheckError(`installer check: the temporary folder ${dir} is inside the checkout; set TMPDIR elsewhere`);
+    if (liesInside(realpathSync.native(checkout), realpathSync.native(dir))) throw new CheckError(`installer check: the temporary folder ${dir} is inside the checkout; set TMPDIR elsewhere`);
     return run(dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/** The environment uv is started with: this process's, without VIRTUAL_ENV and CONDA_PREFIX (either would name the Python uv runs); every UV_* is kept. */
+export function uvEnvironment(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([key]) => key.toUpperCase() !== "VIRTUAL_ENV" && key.toUpperCase() !== "CONDA_PREFIX"));
 }
 
 /**
@@ -104,6 +116,9 @@ export interface Expected {
   bundle: string;
   tracked: Record<string, [string, string]>;
 }
+
+/** Names directly under the checkout's os-ui/frontend/public/ that vite would copy into renderer/'s bundle places: none may exist. */
+export const PUBLIC_BUNDLE_PLACES = ["assets", "index.html"];
 
 /** The tracked paths out/ is held to beside the template's: the brand icon, the renderer's public files, the plugins' folders. */
 export const TRACKED_SOURCES = { icon: "docs/brand/app-icon.png", public: "os-ui/frontend/public/", plugins: "os-ui/frontend/plugins/" };
@@ -146,13 +161,14 @@ export function expectedTemplate(root: string = REPO): Expected {
     "        data, executable = m.read_source(root, rel)",
     "        files[rel] = [hashlib.sha256(data).hexdigest(), executable]",
     "    tracked = {}",
+    "    wanted = {rel.encode('utf-8') for rel in rels}",
+    `    icon, prefixes = ${JSON.stringify(TRACKED_SOURCES.icon)}.encode(), (${JSON.stringify(TRACKED_SOURCES.public)}.encode(), ${JSON.stringify(TRACKED_SOURCES.plugins)}.encode())`,
     "    for record in listed.stdout.split(b'\\0'):",
     "        if record:",
     "            meta, path = record.split(b'\\t', 1)",
-    "            mode, oid, _stage = meta.decode().split()",
-    "            rel = path.decode('utf-8')",
-    `            if rel in rels or rel == ${JSON.stringify(TRACKED_SOURCES.icon)} or rel.startswith((${JSON.stringify(TRACKED_SOURCES.public)}, ${JSON.stringify(TRACKED_SOURCES.plugins)})):`,
-    "                tracked[rel] = [mode, oid]",
+    "            if path in wanted or path == icon or path.startswith(prefixes):  # filtered as bytes: another path need not be UTF-8",
+    "                mode, oid, _stage = meta.decode().split()",
+    "                tracked[path.decode('utf-8', 'replace')] = [mode, oid]",
     "    print(json.dumps({'files': files, 'bundle': plans[1].example.bundle, 'tracked': tracked}))",
     "except m.Refused as refused:",
     "    print(json.dumps({'refused': refused.reason, **refused.detail}))",
@@ -160,7 +176,7 @@ export function expectedTemplate(root: string = REPO): Expected {
   const python = pinnedUv(root);
   const name = (JSON.parse(readFileSync(join(root, TEMPLATE, "manifest.json"), "utf8")) as { example: { name: string } }).example.name;
   // The probe goes in on stdin ("-"), so no OS quotes it as an argument; uv starts from an empty folder.
-  const done = fromEmptyFolder((cwd) => spawnSync(python[0]!, [...python.slice(1), "-", resolve(root), name], { cwd, encoding: "utf8", input: probe, maxBuffer: 64 << 20 }), root);
+  const done = fromEmptyFolder((cwd) => spawnSync(python[0]!, [...python.slice(1), "-", resolve(root), name], { cwd, env: uvEnvironment(), encoding: "utf8", input: probe, maxBuffer: 64 << 20 }), root);
   let answer: Record<string, unknown>;
   try {
     answer = JSON.parse((done.stdout ?? "").trim().split("\n").at(-1) ?? "") as Record<string, unknown>;
@@ -334,6 +350,16 @@ export function checkOut(out: string, expected: Expected, ids: readonly string[]
     for (const [rel, kind] of entries(at)) {
       if (kind === "link" || kind === "other") problems.push(`the frontend's ${folder}/${rel}: a ${kind} in the checkout, which the build would copy through`);
     }
+  }
+  // vite copies public/ into renderer/: what it holds as assets or index.html would land in a bundle place, unread.
+  for (const name of PUBLIC_BUNDLE_PLACES) {
+    try {
+      lstatSync(join(sources.frontend, "public", name));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw error;
+    }
+    problems.push(`the frontend's public/${name}: in the checkout, where the build would put its content in a bundle place (renderer/${name}), which the check does not read`);
   }
   if (top.get("plugins") === "dir") {
     const present = readdirSync(join(out, "plugins"));

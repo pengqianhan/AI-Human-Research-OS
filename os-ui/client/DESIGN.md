@@ -806,25 +806,38 @@ display). A plain log lives in `<userData>/logs/main.log` (truncated past
   (Windows), or `icon.icns` and Electron's empty `*.lproj` folders (macOS).
   The Windows rows check out with `core.autocrlf` off, so every installer's
   template is the committed bytes.
-- The installer check ([README.md](README.md), "The installer check") holds
-  this list: `out/` and the packaging config in `ci.yml` and on every
+- The installer check ([README.md](README.md), "The installer check")
+  catches files that reach the installer by mistake; it does not look
+  inside the app's JavaScript bundles, and it trusts code the build runs. It
+  holds this list: `out/` and the packaging config in `ci.yml` and on every
   `desktop.yml` row after its build; the unpacked app and each installer on
-  every row after packaging. Bundles are held by place; every other file in
-  `out/` is a file Git tracks, byte for byte (read by `project_git.py`'s
-  guarded Git), or the example's bundle; an untracked or ignored file on disk
-  is no source. The check imports nothing from the assembler
-  (`scripts/workspace-template.ts`); both run `bundled.ts` and the checkout's
-  `new_workspace.py`, and both start uv from a new empty folder outside the
-  checkout with `--no-config`, so no `.venv` or uv configuration there
-  answers. It is a check against mistakes, not against code written to
-  defeat it: anything that runs code during the build or the check (a build
-  script, a module either imports, npm or uv configuration, a Python
-  environment in the checkout, the toolchain) can change what it reads. A
-  separate job on a fresh checkout taking `out/` as an artifact would close
-  that; it is not built. Also open: what `main.cjs`, `preload.cjs`,
-  `renderer/index.html`, `renderer/assets/`, and each plugin's `site/main.js`
-  contain (an import of a file outside `os-ui/`, or a build script writing
-  into one of those places, passes).
+  every row after packaging. Bundles are held by place (the check sees that
+  the file is where a bundle belongs and does not read it); every other file
+  in `out/` is a file Git tracks, byte for byte (read from the index by
+  `project_git.py`'s guarded Git; on CI's checkout the index is the commit),
+  or the example's bundle; an untracked or ignored file on disk is no
+  source. Anything named `assets` or `index.html` directly under the
+  checkout's `os-ui/frontend/public/` fails, since vite would copy it into a
+  bundle place. The check imports nothing from the assembler
+  (`scripts/workspace-template.ts`); both run `bundled.ts`, and both run the
+  checkout's `new_workspace.py` in a Python of the pinned version chosen by
+  uv, normally uv's managed one, started from a new empty folder outside the
+  checkout (real paths compared) with `--no-config` and without
+  `VIRTUAL_ENV` and `CONDA_PREFIX`. A `.venv` in a parent of the temporary
+  folder, or `UV_PYTHON_PREFERENCE`, can still choose another Python of that
+  version;
+  the check does not depend on which, because the reader's code is the
+  checkout's and the example's commit id is pinned. It is a check against
+  mistakes, not against code written to defeat it: anything that runs code
+  during the build or the check (a build script, a module either imports,
+  npm or uv configuration, the Python environment uv chooses, the
+  toolchain) can change what it reads. A separate job on a fresh checkout
+  taking `out/` as an artifact would close that; it is not built. Also open:
+  what `main.cjs`, `preload.cjs`, `renderer/index.html`,
+  `renderer/assets/`, and each plugin's `site/main.js` contain (an import of
+  a file outside `os-ui/`, a build script writing into one of those places,
+  or a stale untracked `site/main.js` beside a tracked `site/main.ts`
+  deleted on disk, passes).
 - Version skew: renderer and endpoint code are the app's, scripts are the
   workspace's. Settings shows the app version; rebuild the app after
   pulling os-ui changes.
