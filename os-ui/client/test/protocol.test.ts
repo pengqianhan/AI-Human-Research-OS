@@ -858,8 +858,12 @@ describe("read channel", () => {
   const posix = process.platform !== "win32";
   /** A link at `at` to the folder `to`: a junction on Windows, which needs no privilege. */
   const dirLink = (to: string, at: string) => symlinkSync(to, at, posix ? "dir" : "junction");
-  /** The same as a relative link, as a cloned repository holds one (a junction, which is absolute, on Windows). */
-  const relLink = (to: string, at: string) => (posix ? symlinkSync(path.relative(path.dirname(at), to), at, "dir") : dirLink(to, at));
+  /**
+   * The same as a relative link, as a cloned repository holds one (a junction, which is absolute, on Windows). A link
+   * to the folder it sits in is ".": the relative path is then empty, which Linux refuses and macOS makes a link to
+   * nowhere.
+   */
+  const relLink = (to: string, at: string) => (posix ? symlinkSync(path.relative(path.dirname(at), to) || ".", at, "dir") : dirLink(to, at));
   /** A link at `at` to the file `to`; false on Windows without the symlink privilege. */
   const fileLink = (to: string, at: string): boolean => {
     try {
