@@ -38,6 +38,8 @@ import { resolveEnv } from "./shellEnv.ts";
 import type { ResolvedEnv } from "./shellEnv.ts";
 import { canonical, describeProblem, initialWorkspace, missingMarkers, workspaceArgument } from "./workspace.ts";
 import { MIN_SIZE, restoreBounds } from "./windowState.ts";
+import { NewWorkspace, templateFolder } from "./newWorkspace.ts";
+import { WORDS as NEW_WORKSPACE_WORDS } from "../../../frontend/src/lib/newWorkspace.ts";
 
 const APP_ID = "io.github.pengqianhan.superresearchos";
 const DOCS_URL = "https://github.com/pengqianhan/AI-Human-Research-OS/blob/main/os-ui/client/README.md";
@@ -96,6 +98,30 @@ let current: OpenWorkspace | null = null;
 let openSeq = 0;
 let workspaceProblem: string | null = null;
 let win: BrowserWindow | null = null;
+
+/**
+ * New workspace (newWorkspace.ts): the installed template, run by uv or a
+ * system Python from a start folder under userData, into the folder the
+ * chooser below returned; a workspace it made opens without the trust
+ * question. No page calls it yet.
+ */
+const newWorkspace = new NewWorkspace({
+  platform: process.platform,
+  template: templateFolder(app.isPackaged, process.resourcesPath, __dirname),
+  userData: app.getPath("userData"),
+  env: () => childEnv,
+  chooseFolder: async () => {
+    const options: Electron.OpenDialogOptions = {
+      title: NEW_WORKSPACE_WORDS.chooserTitle,
+      buttonLabel: NEW_WORKSPACE_WORDS.chooserButton,
+      properties: ["openDirectory", "createDirectory", "promptToCreate"],
+    };
+    const picked = win !== null ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    return picked.canceled ? null : (picked.filePaths[0] ?? null);
+  },
+  open: (dir) => switchWorkspace(dir),
+  log,
+});
 
 function persist(): void {
   try {
@@ -426,6 +452,12 @@ function registerIpc(): void {
       exec: processRunner(childEnv),
     });
   });
+  // New workspace: the chooser's path stays in this process; Create takes { example } alone (checked again there).
+  handle(CHANNELS.chooseNewWorkspaceFolder, () => newWorkspace.choose());
+  ipcMain.handle(CHANNELS.createWorkspace, (event, request: unknown) => {
+    if (!trusted(event)) throw new Error("untrusted sender");
+    return newWorkspace.create(request, (progress) => sendToRenderer(CHANNELS.createProgress, progress));
+  });
 }
 
 async function start(): Promise<void> {
@@ -517,4 +549,12 @@ if (!app.requestSingleInstanceLock({ workspace: requestedWorkspace === null ? nu
     });
   });
   app.on("before-quit", closeWorkspace);
+  // A New workspace run is waited for, then stopped so that it removes its build folder (newWorkspace.ts, stop).
+  let stopping = false;
+  app.on("before-quit", (event) => {
+    if (!newWorkspace.running || stopping) return;
+    event.preventDefault();
+    stopping = true;
+    void newWorkspace.stop().finally(() => app.quit());
+  });
 }
