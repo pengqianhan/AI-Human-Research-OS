@@ -816,7 +816,7 @@ describe("New workspace: one real build into the test's own folder", () => {
     const env = { ...process.env, PATH: [dirname(git), process.env.PATH ?? ""].join(delimiter) };
     const target = join(root, "made", "workspace");
     mkdirSync(dirname(target));
-    // A `.venv` three folders above the start folders, whose interpreter leaves a mark when anything runs it (on
+    // A `.venv` in the fourth folder above the start folders, whose interpreter leaves a mark when anything runs it (on
     // Windows an empty python.exe, which cannot run): uv run chose such a one (fix round 1, part 2).
     const marker = join(root, "planted-interpreter-ran");
     const venv = join(root, ".venv");
