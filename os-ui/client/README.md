@@ -132,12 +132,12 @@ an AppImage, the manifest must never rely on one.
 
 ### The installer check
 
-`node scripts/check-installer.ts`, after `npm run build`, fails on anything
-the build or the packaging config could put into an installer that is not on
-its list. CI's required job runs it, with its tests
+`node scripts/check-installer.ts`, after `npm run build`, holds `out/` and
+the packaging config to their sources and their places. CI's required job
+runs it, with its tests
 ([test/checkInstaller.test.ts](test/checkInstaller.test.ts)). What it holds:
 **bundles are held by place; everything else in `out/` is held to a named
-source by bytes.** The bundles are `main.cjs` and `preload.cjs` (and their
+source by bytes.** What a bundle holds it does not see (below). The bundles are `main.cjs` and `preload.cjs` (and their
 maps, which the package leaves out), `renderer/index.html` and
 `renderer/assets/`, and each plugin's `site/main.js` where its source is
 `site/main.ts`. The check reads the checkout's files on disk and starts uv
