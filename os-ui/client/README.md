@@ -141,9 +141,11 @@ its list. CI's required job runs it, with its tests
   `extraResources`) fail by name. `files` sources are only `out/…` and
   `package.json`, with the template kept out of `app.asar`; `extraResources`
   is exactly the template's entry. The output folder, the build-resources
-  folder, the icon, `asar`, and `publish` are pinned, and the build-resources
-  folder (`resources/`) must not exist: electron-builder takes installer
-  files from it by name.
+  folder, the icon, `asar`, and `publish` are pinned.
+- **Beside `electron-builder.yml`**, none of the folders electron-builder
+  reads with no key naming them exists: `resources/` (it takes installer
+  files from it by name) and `app/` or `www/` (it packages either in place of
+  this folder when it holds a `package.json`).
 - **`package.json`** has no `build` key, no dependencies, and neither
   `react-scripts` nor `electron-webpack` (electron-builder would extend the
   configuration with its preset).

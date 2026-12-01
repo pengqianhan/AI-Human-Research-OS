@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import type { TestContext } from "node:test";
-import { asarPaths, checkBuildResources, checkConfig, checkOut, checkPackaged, checkTemplate, expectedTemplate } from "../scripts/check-installer.ts";
+import { asarPaths, checkConfig, checkFolders, checkOut, checkPackaged, checkTemplate, expectedTemplate } from "../scripts/check-installer.ts";
 import type { Expected } from "../scripts/check-installer.ts";
 import { CLIENT, REPO, TEMPLATE, readManifest, sha256 } from "../scripts/workspace-template.ts";
 
@@ -217,11 +217,16 @@ describe("electron-builder.yml and package.json", () => {
     has(config(edited("publish: null", "publish: github")), "publish: not \"null\"");
   });
 
-  test("a build-resources folder beside electron-builder.yml fails (electron-builder takes installer files from it by name)", () => {
+  test("a folder electron-builder reads unnamed beside electron-builder.yml fails: resources/, app/, www/", () => {
     const client = folder();
-    assert.deepEqual(checkBuildResources(client), []);
+    assert.deepEqual(checkFolders(client), []);
     write(client, "resources/installer.nsh", "!macro customInstall\n!macroend\n");
-    has(checkBuildResources(client), "resources: a folder electron-builder takes installer files from by name");
+    write(client, "app/package.json", "{}");
+    write(client, "www/package.json", "{}");
+    const problems = checkFolders(client);
+    has(problems, "resources: a folder electron-builder takes installer files from by name");
+    has(problems, "app: a folder electron-builder packages in place of this one");
+    has(problems, "www: a folder electron-builder packages in place of this one");
   });
 
   test("each key that would put more into the package is refused by name, wherever it is", () => {

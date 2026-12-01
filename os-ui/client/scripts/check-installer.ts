@@ -5,8 +5,9 @@
 // a command line adds to electron-builder (README.md, "The installer check").
 //
 //   node scripts/check-installer.ts
-//       out/ (as built), electron-builder.yml, package.json, and no build-resources folder
-//       beside them; exit 1 on any problem
+//       out/ (as built), electron-builder.yml, package.json, and none of the folders
+//       electron-builder reads beside them unnamed (resources/, app/, www/); exit 1 on
+//       any problem
 //
 // The template's expected files come from the command's own reader: the pinned Python
 // loads new_workspace.py and lists, through read_plan and read_source, every file it
@@ -328,7 +329,7 @@ function shaped(value: Yaml, shape: Shape, where: string, problems: string[]): v
 /**
  * Values this check pins: where the installers go; the folder electron-builder takes installer files from by name
  * (directories.buildResources: installer.nsh, entitlements, license files, Linux package scripts), which must not
- * exist (checkBuildResources); the icon; the asar; and no publish provider (one puts app-update.yml into the package).
+ * exist (checkFolders); the icon; the asar; and no publish provider (one puts app-update.yml into the package).
  */
 export const PINNED: Record<string, Yaml> = {
   "directories.output": "release",
@@ -338,15 +339,29 @@ export const PINNED: Record<string, Yaml> = {
   publish: "null",
 };
 
-/** The pinned build-resources folder, beside electron-builder.yml: none may exist (lstat, so a link counts too). */
-export function checkBuildResources(client: string): string[] {
-  try {
-    lstatSync(join(client, PINNED["directories.buildResources"] as string));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-    throw error;
+/**
+ * Folders beside electron-builder.yml that electron-builder reads with no key naming them: the pinned build-resources
+ * folder, and app/ or www/, either of which it packages in place of this folder when it holds a package.json
+ * (app-builder-lib, computeDefaultAppDirectory). None may exist (lstat, so a link counts too).
+ */
+export const UNNAMED_FOLDERS: Record<string, string> = {
+  resources: "a folder electron-builder takes installer files from by name (directories.buildResources)",
+  app: "a folder electron-builder packages in place of this one when it holds a package.json",
+  www: "a folder electron-builder packages in place of this one when it holds a package.json",
+};
+
+export function checkFolders(client: string): string[] {
+  const problems: string[] = [];
+  for (const [name, what] of Object.entries(UNNAMED_FOLDERS)) {
+    try {
+      lstatSync(join(client, name));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw error;
+    }
+    problems.push(`${name}: ${what}; this build has none`);
   }
-  return ["resources: a folder electron-builder takes installer files from by name (directories.buildResources); this build has none"];
+  return problems;
 }
 
 /** package.json keys through which electron-builder packs a project's dependencies (node_modules) into app.asar. */
@@ -484,7 +499,7 @@ function main(): number {
   const problems = [
     ...checkOut(join(CLIENT, "out"), expected),
     ...checkConfig(readFileSync(join(CLIENT, "electron-builder.yml"), "utf8"), readFileSync(join(CLIENT, "package.json"), "utf8")),
-    ...checkBuildResources(CLIENT),
+    ...checkFolders(CLIENT),
   ];
   for (const problem of problems) console.log(`installer check: ${problem}`);
   console.log(
