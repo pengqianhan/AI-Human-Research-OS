@@ -186,6 +186,36 @@ class CheckTest(unittest.TestCase):
         self.assertEqual((code, lines.get("own-content")), (1, "FAIL"), text)
         self.assertIn("inbox/index.md has the content of os-harness/index.md", text)
 
+    def _as_checkout(self, src: Path) -> None:
+        """The source made a Git checkout (an index, no commit), in the test's folder only."""
+        pg = s.project_git()
+        command, reason = pg.locate(self.tmp)
+        if command is None:
+            self.skipTest(f"no Git by project_git's rule ({reason})")
+        for args in (["init", "-q", "--template=", "-b", "main"], ["add", "-A"]):
+            subprocess.run([*command, "-C", str(src), *args], check=True, env=pg.git_env(), capture_output=True, timeout=60)
+
+    def test_own_content_a_whitespace_only_stub_equal_to_a_tracked_file_passes(self):
+        """Added in PR 7: the project template's .gitkeep stubs hold one newline, and the source tracks a file of
+        that content outside this folder; a file of whitespace only carries no one's content, so it passes."""
+        src = s.make_source(self.tmp, extra=(CHECK_REL,))
+        stub = src / s.TEMPLATE_REL / "stubs/projects-folder/templates/ai_research_template/Figs/gitkeep"
+        self.assertEqual(stub.read_bytes(), b"\n")
+        (src / "tracked-newline.txt").write_bytes(b"\n")
+        self._as_checkout(src)
+        code, lines, text = check(src, self.tmp / "run")
+        self.assertEqual(lines.get("own-content"), "OK", text)
+
+    def test_own_content_a_stub_with_one_non_whitespace_byte_equal_to_a_tracked_file_fails(self):
+        """Added in PR 7: the exemption is for whitespace only; one more byte and the stub is held as before."""
+        src = s.make_source(self.tmp, extra=(CHECK_REL,))
+        (src / s.TEMPLATE_REL / "stubs/projects-folder/templates/ai_research_template/Figs/gitkeep").write_bytes(b"x\n")
+        (src / "tracked-x.txt").write_bytes(b"x\n")
+        self._as_checkout(src)
+        code, lines, text = check(src, self.tmp / "run")
+        self.assertEqual((code, lines.get("own-content")), (1, "FAIL"), text)
+        self.assertIn("projects-folder/templates/ai_research_template/Figs/.gitkeep has the content of tracked-x.txt", text)
+
 
 class ExampleCheckTest(unittest.TestCase):
     """The check with the example. Where the source is not a Git checkout with the idea file, the passing case and

@@ -160,7 +160,10 @@ comes from that bundle ([The example](#the-example)). `tests/`,
 `check_workspace.py`, this README, and the example's own folder are not in
 it. The installer carries it beside `app.asar`, and the client's installer
 check holds it to what this command's own reader lists
-([../client/README.md](../client/README.md), "The installer check").
+([../client/README.md](../client/README.md), "The installer check"). The
+packagers copy it file by file and make no empty folder, and drop files named
+`.gitkeep` or `.DS_Store`, so the manifest names neither and never relies on
+a folder that holds no file ([What is copied](#what-is-copied-and-what-is-not)).
 
 ## Refresh a workspace
 
@@ -570,17 +573,28 @@ that kit is present. Where the source is a Git checkout, the tests also pin
 each copied folder: every file Git tracks there is either a copy or named
 under `not_copied`. A file added to the harness, the generator, the project
 template, or one of the five skills therefore fails the tests until it is
-classed. The five skills are copied whole, their tests included. Two kinds of
-file are left out:
+classed. The five skills are copied whole, their tests included. The manifest
+copies 65 files. Three kinds of file are left out:
 
 - the tests of the harness and the generator, which are the product's own;
-- `LICENSE`, an open question for the Human Owner.
+- `LICENSE`, an open question for the Human Owner;
+- the project template's three `.gitkeep` placeholders (`Code/`,
+  `Code/Datasets/`, `Figs/`). The desktop installer copies this folder with
+  electron-builder, whose folder copy drops every file named `.gitkeep` or
+  `.DS_Store`, so a copy of one would never reach a workspace built from an
+  installer. Each reaches every workspace instead as a stub of the same one
+  byte, kept as `stubs/projects-folder/templates/ai_research_template/.../gitkeep`
+  (a name no packager drops), and a test holds each stub to its source's
+  bytes. A refresh rewrites copies only, so it does not restore a deleted
+  placeholder. No file a workspace gets from this folder may have either
+  name; the tests and the client's installer check both refuse one.
 
 The stubs are the source of truth for a workspace's shape. The import kit's
 rehearsal stubs are a placeholder workspace with the example's row. A test
 holds them to the same headings, tables, defaults, and links while the kit is
 present. Each stub also differs from every file the source tracks outside
-this folder.
+this folder, unless it holds only whitespace: such a file carries no one's
+content (the three placeholders hold one newline, as other tracked files do).
 
 ## Check a workspace
 
@@ -639,10 +653,13 @@ The checks:
 
    So a copy swapped during the build fails.
 4. The `.git` is what `project_git.py`'s clean-init check accepts.
-5. Nothing of the source came along. No non-empty file other than a copy may
-   have the content of a file the source tracks outside this folder. This
-   folder's stubs are the workspace's by design, so they are not compared
-   with themselves. It is skipped for one reason only: a source that is not
+5. Nothing of the source came along. No file other than a copy that holds
+   more than whitespace may have the content of a file the source tracks
+   outside this folder. A file of whitespace only carries no one's content,
+   so it cannot be the owner's content coming along; the project template's
+   `.gitkeep` stubs, one newline each, are such files. This folder's stubs
+   are the workspace's by design, so they are not compared with themselves.
+   It is skipped for one reason only: a source that is not
    a Git checkout (`SKIP`, saying so). No Git by `project_git.py`'s rule,
    with the rule's reason, or `git ls-files` failing, fails it.
 6. The stubs, `AGENTS.md` included, have no relative link the workspace
@@ -922,9 +939,8 @@ A build needs Git, so without one the build tests fail with `no-git`.
   - A rename there cannot replace a folder, so an existing empty target is
     removed just before the rename and made again if the rename fails. That
     is not one atomic step, and it has not run.
-  - The link fallback is not established: the rows compared two builds made
-    the same way, and whether the skill links were made as links or as
-    copies is only in their `done` events.
+  - The link fallback has not run anywhere. On both Windows rows every
+    build made its ten skill links as links (`linked` 10, `copied` 0).
   - With the example: its `.git` and files are read back by path, not by
     descriptor, so a swap there is not closed. `adopt` writes `\r\n` line
     ends there, so the `adopt` check cannot hold. Neither
