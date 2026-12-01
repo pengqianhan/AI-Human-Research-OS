@@ -1030,7 +1030,8 @@ class InitPlantTest(Base):
     parent puts a .git in the build folder, or in the example's folder, before either repository is made. With a .git
     holding only a config (no HEAD), `git init` made HEAD through a ref transaction, and from Git 2.54 a
     `reference-transaction` hook that config named ran as the user. No Git runs init now: Python's write meets the
-    planted .git, the build is git-not-clean, and nothing runs, on every Git. Each shape is planted with every hook
+    planted .git and the build is git-not-clean, whatever the Git; that nothing runs (`git --version` included) is
+    what this test shows for the Git it runs with, and prints. Each shape is planted with every hook
     event, the hooks folder, core.hooksPath, core.fsmonitor, include.path, and an alias; a full repository, a .git
     file naming one, and a plant in the build folder's parent are planted too (the parent's is no refusal: the build
     goes on, and `git --version`, run there, starts nothing)."""
