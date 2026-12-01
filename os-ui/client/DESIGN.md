@@ -581,11 +581,17 @@ Known limits of the channel, not yet handled:
   assembles), and its `os-ui/workspace-template/new_workspace.py`
   ([its README](../workspace-template/README.md)):
   - **The folder** is the one the app's own chooser returned; the renderer
-    sends no path, only whether to add the example. Its facts (what is there,
-    whether it is empty, a missing parent, the nearest `.git` above) are
-    advice; the command decides. Before starting, the app refuses only what
-    the command would, by the command's codes (`no-parent`, `not-a-folder`,
-    `not-empty`), and Git missing or below 2.45.
+    sends no path, only whether to add the example. While a run is going the
+    chooser does not open, and an answer that comes back once a run has begun
+    is not kept: both answer `busy`. Its facts (what is there, whether it is
+    empty, a missing parent, the nearest `.git` above, what Create would
+    refuse) are advice; the command decides. Before starting, the app refuses
+    only what the command would: by the command's codes (`no-parent`,
+    `not-a-folder`, `not-empty`); by its own `bad-place` where those codes'
+    sentences would be untrue (the volume's root, a folder that would hold it
+    but cannot be searched, a link at the chosen name); a Git missing; and a
+    Git below 2.45, which holds only when its version can be read and only for
+    the Git this app's lookup finds (the command checks again with its own).
   - **A warning about the folder's place** (step 3's F; the Human Owner chose
     C on 2026-12-02): when the folder that will hold the new workspace lies
     inside a workspace (a folder above holds the three markers) or in a
@@ -595,24 +601,48 @@ Known limits of the channel, not yet handled:
     place: another folder a program can write, such as a sandboxed agent's
     own writable folder elsewhere, or a shared or synced folder, gets no
     warning.
-  - **The Python** is uv's: `uv run --no-project --no-config --python <the
-    template's .python-version> -- python -I -B`, a pin that is not a version
-    refused; without uv, a system Python of 3.12 or later with `-I -B`. It
-    starts in a new empty folder under `userData`, removed after, with no
-    `VIRTUAL_ENV` or `CONDA_PREFIX`, so a `.venv` in the folder it starts in, or
-    an activated environment, does not choose it. A `.venv` in a folder above
-    `userData`, or `UV_PYTHON_PREFERENCE`, still can. uv may fetch the pinned
-    Python then.
+  - **The Python**, with uv: `uv python find --no-project --no-config
+    --system <the template's .python-version>` names a file, and the app
+    starts that file itself with `-I -B`; a pin that is not a version is
+    refused. `--system` passes over every virtual environment: a `.venv` in
+    the start folder or any folder above it, which `uv run` (with
+    `--isolated` or `--managed-python` too) started in its place (seen with uv
+    0.12.13; the real-build test plants one). The file is refused if it is the
+    macOS shim, a virtual environment's (a `pyvenv.cfg` beside it or one
+    folder up), or not one absolute executable file. When uv has no Python of
+    the pin, `uv python install --no-config --no-bin --no-registry <pin>`
+    fetches it first (the wait line names the pin), then find asks again; a
+    fetch that fails starts nothing (`did-not-start`). Without uv, a system
+    Python of 3.12 or later with `-I -B`. Each starts in a new empty folder
+    under `userData`, removed after, with no `VIRTUAL_ENV` or `CONDA_PREFIX`.
+    **What still steers the Python**, from the person's own environment (the
+    login shell's): PATH (find searches it when uv has no managed Python of
+    the pin, and may then run `/usr/bin/python3`, the macOS shim, to ask its
+    version), `UV_PYTHON_INSTALL_DIR` (whose installs uv takes as its own),
+    `UV_PYTHON_PREFERENCE` and `UV_NO_MANAGED_PYTHON` (which pass over uv's
+    installs for one on PATH), and `UV_CONFIG_FILE` (read despite
+    `--no-config`). The fetch runs `install_name_tool` by its bare name on a
+    Mac (the shim, seen with uv 0.12.13). `UV_ENV_FILE` is moot: only `uv run`
+    read it. `UV_PYTHON` does not steer find when a version is given.
   - **The outcome** is the command's last `done` or `failed` event, read line
     by line (each line and all of stdout capped); its stderr goes to the log.
     A `done` counts only with exit status 0 and a target that is the chosen
-    folder by real path; that folder then opens without the trust question
+    folder itself: the made folder's real path must be the real path of the
+    chosen folder's parent joined with the chosen name, so a link put at that
+    name is refused (`unexpected-target`). A real folder renamed into the name
+    after the command's own move is not seen (the template's README,
+    "replaced afterwards"). That folder then opens without the trust question
     and joins **Open Recent**. No terminal event is `did-not-start`.
-  - **One run at a time.** Quitting during a run waits 30 s for it, then sends
-    SIGTERM, which uv passes to the Python (seen with uv 0.12.13) and the
-    command turns into its own cleanup after any Git run (its 10 s deadline),
-    and sends SIGKILL only 12 s later. On Windows any stop ends the program at
-    once and its build folder stays beside the chosen one; the outcome says so.
+  - **One run at a time.** Quitting during a run is held, every quit and the
+    last window's close alike, until the stop has ended: it waits 30 s for
+    the run, then sends SIGTERM to the program (the Python itself, or uv's
+    own find or fetch), which the command turns into its own cleanup after any
+    Git run (its 10 s deadline), and sends SIGKILL only 12 s later. The open
+    workspace closes only when the quit goes on. From the first quit on,
+    nothing is opened: a workspace made meanwhile stays where it was made
+    (`made-while-quitting`, with its path; no page is left to show it). On
+    Windows any stop ends the program at once and its build folder stays
+    beside the chosen one; the outcome says so.
 
 ## 5. Process environment
 
@@ -763,9 +793,10 @@ line, and an install link; step 3 ([its design](../../os-build/step3-split-and-g
   answers for what New workspace runs, the template's pin: with uv it is ok
   without running anything, so the check downloads nothing (uv fetches the
   pin when Create runs); without uv a system Python is probed.
-- **Git** is required, 2.45 or later; below that the row is `error` with its
-  version. Its text, "needed for projects, runs, and new workspaces: version
-  2.45 or later", holds in every state.
+- **Git** is required, 2.45 or later, for the Git the app's own rule finds;
+  below that, or when it will not say its version, the row is `error` with
+  its version. Its text, "needed for projects, runs, and new workspaces:
+  version 2.45 or later", holds in every state.
 - **Git name and email** is read, never written: the Git the app's own rule
   finds runs `git --no-pager config --get user.name` (then `user.email`) in
   the app's `userData` folder with `GIT_CEILING_DIRECTORIES` set to the folder
@@ -784,8 +815,9 @@ line, and an install link; step 3 ([its design](../../os-build/step3-split-and-g
 - **Ready** (the header): with a workspace open, the folder, Python, Git, and
   one logged-in agent; before one is open, uv or Python, and Git. **Ready to
   make a new workspace** (the report's `newWorkspace`, for step 3's pages):
-  uv or a system Python 3.12, Git 2.45, and the template; else the first of
-  `no-python`, `no-git`, `git-too-old`, `old-python`, `no-template`.
+  uv or a system Python 3.12, a Git, and the template; else the first of
+  `no-python`, `no-git`, `git-too-old` (only when the version could be
+  read), `old-python`, `no-template`.
 
 Probes run in parallel with timeouts (Python 120 s,
 because uv may download the pinned interpreter on first use once a workspace

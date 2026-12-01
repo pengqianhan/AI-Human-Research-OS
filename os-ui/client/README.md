@@ -302,9 +302,17 @@ contents.
 
 New workspace ([DESIGN.md](DESIGN.md) §4; no page calls it yet) runs the
 template this build assembles, `out/workspace-template/`, as the installer's
-copy is run. Its unit tests (`test/newWorkspace.test.ts`) make one real
-workspace in their own temporary folder, so `npm test` needs uv (or a system
-Python 3.12) and Git 2.45 or later, as building does.
+copy is run. With uv, `uv python find --system` names the pinned Python and
+the app starts that file itself, so no `.venv` in its start folder or above
+chooses it; when uv has none, `uv python install` fetches it at Create. What
+still steers which Python runs, from your own environment: `PATH`,
+`UV_PYTHON_INSTALL_DIR`, `UV_PYTHON_PREFERENCE`, `UV_NO_MANAGED_PYTHON`, and
+`UV_CONFIG_FILE` (read despite `--no-config`). `UV_ENV_FILE` no longer does
+(only `uv run` read it). Its unit tests (`test/newWorkspace.test.ts`) make one
+real workspace in their own temporary folder, below a planted `.venv` that
+must not run, so `npm test` needs uv with the pinned Python installed (`uv
+python install "$(cat ../../.python-version)"`; the test never fetches one),
+or a system Python 3.12, and Git 2.45 or later, as building does.
 
 ## Check it on your machine
 
