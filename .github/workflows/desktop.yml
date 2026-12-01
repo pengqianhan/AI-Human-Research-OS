@@ -63,6 +63,15 @@ jobs:
       # here is the ad-hoc "-", and this workflow has no secrets to expose.
       CSC_FOR_PULL_REQUEST: "true"
     steps:
+      # Windows images set core.autocrlf=true for the whole system, so a
+      # checkout there writes text files with CRLF, and the workspace template
+      # the build copies from the checkout would carry CRLF into the installer
+      # (PR 7's first rows: "86 i/lf w/crlf"). Off for this runner's user, so
+      # every row's installer carries the committed bytes.
+      - name: Check out with the committed line endings
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
       - uses: actions/checkout@v7
 
       - uses: astral-sh/setup-uv@v10.2.0 # publishes no moving major tag
@@ -111,16 +120,19 @@ jobs:
 
       # The workspace template the build assembled (out/workspace-template), to be
       # read against the other rows: this checkout's Git and line endings, the
-      # folder's digest, and a workspace without and with the example built from a
-      # copy of it outside the checkout (the bundle route) and from the checkout,
-      # compared file for file. Every workspace goes under $RUNNER_TEMP.
+      # folder's two digests (with the executable bit, and bytes only, which is
+      # equal on every row), and a workspace without and with the example built
+      # from a copy of it outside the checkout (the bundle route) and from the
+      # checkout, compared file for file. Every workspace goes under
+      # $RUNNER_TEMP. Each file against the expected map is the installer
+      # check's, in ci.yml and below.
       - name: Workspace template (assembled)
         working-directory: os-ui/client
         run: |
           git --version
           echo "core.autocrlf: $(git config --get core.autocrlf || echo unset)"
           echo "line endings of its sources (git ls-files --eol): $(git -C ../.. ls-files --eol -- $(node scripts/workspace-template.ts sources) | awk '{print $1, $2}' | sort | uniq -c | tr -s ' ' | tr '\n' ';')"
-          node scripts/workspace-template.ts digest out/workspace-template --list
+          node scripts/workspace-template.ts digest out/workspace-template
           node scripts/workspace-template.ts copy out/workspace-template "$RUNNER_TEMP/workspace-template"
           node scripts/workspace-template.ts compare "$RUNNER_TEMP/workspace-template" "$RUNNER_TEMP/template-builds"
 
@@ -137,6 +149,7 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a npm run test:e2e; else npm run test:e2e; fi
 
       - name: Package
+        id: package
         working-directory: os-ui/client
         run: npx electron-builder ${{ matrix.targets }} --publish never
 
@@ -145,10 +158,25 @@ jobs:
         working-directory: os-ui/client
         run: codesign --verify --deep --strict release/mac*/"SuperResearch OS.app"
 
-      # The template as packaged: the unpacked app's resources folder (what sits
-      # beside app.asar), the template's digest there, and the same two
-      # workspaces built from it and compared with the checkout's.
+      # The installer check on what was packaged (os-ui/client/README.md, "The
+      # installer check"): the unpacked app's resources folder, then each
+      # installer this row built, opened under $RUNNER_TEMP (dpkg-deb for the
+      # .deb, the AppImage's own --appimage-extract, hdiutil attach read-only for
+      # the .dmg, 7-Zip for the NSIS .exe and the app archive inside it), each
+      # resources folder held to the OS's accepted entries and its
+      # workspace-template/ to the expected map, bytes compared. Fails closed.
+      - name: Installer check (packaged app and installers)
+        working-directory: os-ui/client
+        run: |
+          node scripts/check-installer.ts packaged release
+          node scripts/check-installer.ts installers release "$RUNNER_TEMP/installers"
+
+      # The template as packaged, for reading a red row: the unpacked app's
+      # resources folder, the template's two digests there, and the same two
+      # workspaces built from it and compared with the checkout's. It runs
+      # whenever the package exists, the check above failing included.
       - name: Workspace template (packaged)
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         working-directory: os-ui/client
         run: node scripts/workspace-template.ts packaged release "$RUNNER_TEMP/packaged-builds"
 

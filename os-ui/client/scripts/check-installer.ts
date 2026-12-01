@@ -8,17 +8,23 @@
 //       out/ (as built), electron-builder.yml, package.json, and none of the folders
 //       electron-builder reads beside them unnamed (resources/, app/, www/); exit 1 on
 //       any problem
+//   node scripts/check-installer.ts packaged <release>
+//       the unpacked app's resources folder under <release> (after electron-builder)
+//   node scripts/check-installer.ts installers <release> <scratch>
+//       each installer this OS built under <release>, opened under <scratch> (absent or
+//       empty), its resources folder held to the same rules
 //
 // The template's expected files come from the command's own reader: the pinned Python
 // loads new_workspace.py and lists, through read_plan and read_source, every file it
 // needs to build with and without the example, with its SHA-256 and executable bit. So
 // the check reads neither the assembler's code nor its output to know what to expect.
 import { spawnSync } from "node:child_process";
-import { closeSync, existsSync, fstatSync, lstatSync, openSync, readFileSync, readSync, readdirSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { chmodSync, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync } from "node:fs";
+import { basename, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BUNDLED_IDS } from "../../frontend/plugins/bundled.ts";
-import { BuildError, CLIENT, REPO, TEMPLATE, pinnedPython, readManifest, sha256, uvPython } from "./workspace-template.ts";
+import { which } from "../src/main/python.ts";
+import { BuildError, CLIENT, REPO, TEMPLATE, digests, pinnedPython, readManifest, resourcesFolder, sha256, uvPython } from "./workspace-template.ts";
 
 /** What the template folder must hold: each source path's SHA-256 and executable bit, and the bundle's path (the one file the map does not hold). */
 export interface Expected {
@@ -364,16 +370,43 @@ export function checkFolders(client: string): string[] {
   return problems;
 }
 
+/**
+ * Names electron-builder's folder walker drops wherever it copies a folder, extraResources included, whatever the
+ * patterns say: electron-builder 26.15.3, builder-util/out/fs.js:68 (`if (name === ".DS_Store" || name === ".gitkeep")
+ * return null`). A file named so reaches the package only as an extraResources entry of its own: a `from` that is one
+ * file is copied directly (app-builder-lib/out/fileMatcher.js:276-283), with its mode and read bits added for all
+ * (builder-util/out/fs.js:135-185). That copy and the folder's run together (Promise.all, fileMatcher.js:270), but
+ * the folder copy never writes a dropped name and only makes folders (mkdir recursive, fs.js:252), so neither undoes
+ * the other.
+ */
+export const WALKER_DROPS = [".DS_Store", ".gitkeep"];
+
+export interface Resource {
+  from: string;
+  to: string;
+}
+
+/** extraResources as it must be: the template's folder, then one entry for each of its files whose name the walker drops. */
+export function templateResources(expected: Expected): Resource[] {
+  const dropped = [...Object.keys(expected.files), expected.bundle].filter((rel) => WALKER_DROPS.includes(rel.split("/").at(-1)!)).sort();
+  return [
+    { from: "out/workspace-template", to: "workspace-template" },
+    ...dropped.map((rel) => ({ from: `out/workspace-template/${rel}`, to: `workspace-template/${rel}` })),
+  ];
+}
+
+const shown = (entry: Resource) => `{from: ${entry.from}, to: ${entry.to}}`;
+
 /** package.json keys through which electron-builder packs a project's dependencies (node_modules) into app.asar. */
 const DEPENDENCY_KEYS = ["dependencies", "optionalDependencies", "peerDependencies", "bundleDependencies", "bundledDependencies"];
 
 /**
  * electron-builder.yml and package.json against the accept-list: every key known, the sources only out/… (no `..`) and
- * package.json, the template out of the asar, extraResources exactly the template's entry; in package.json no build
- * key (it would replace this file), no dependencies, and neither package for which electron-builder extends the
+ * package.json, the template out of the asar, extraResources exactly templateResources(expected); in package.json no
+ * build key (it would replace this file), no dependencies, and neither package for which electron-builder extends the
  * configuration with a preset of its own (react-scripts, electron-webpack).
  */
-export function checkConfig(configText: string, packageJson: string): string[] {
+export function checkConfig(configText: string, packageJson: string, expected: Expected): string[] {
   const problems: string[] = [];
   let config: Yaml;
   try {
@@ -397,8 +430,18 @@ export function checkConfig(configText: string, packageJson: string): string[] {
     }
     if (!files.includes("!out/workspace-template/**")) problems.push("electron-builder.yml files: the template is not kept out of app.asar (!out/workspace-template/**)");
     const extra = Array.isArray(config.extraResources) ? config.extraResources : [];
-    const template = extra.some((item) => typeof item === "object" && !Array.isArray(item) && item.from === "out/workspace-template" && item.to === "workspace-template");
-    if (extra.length !== 1 || !template) problems.push("electron-builder.yml extraResources: not exactly the template's entry (from: out/workspace-template, to: workspace-template)");
+    const wanted = templateResources(expected).map(shown);
+    const given = extra.map((item) => (typeof item === "object" && !Array.isArray(item) ? shown(item as unknown as Resource) : JSON.stringify(item)));
+    const left = [...wanted];
+    for (const entry of given) {
+      const at = left.indexOf(entry);
+      if (at >= 0) left.splice(at, 1);
+      else problems.push(`electron-builder.yml extraResources: ${entry} is neither the template's folder nor a file of it the walker drops (or it is there twice)`);
+    }
+    for (const entry of left) {
+      const name = entry.slice(entry.lastIndexOf("/") + 1, -1);
+      problems.push(`electron-builder.yml extraResources: missing ${entry}${WALKER_DROPS.includes(name) ? ` (the folder's copy drops ${name})` : ""}`);
+    }
   }
   let pkg: Record<string, unknown>;
   try {
@@ -417,16 +460,34 @@ export function checkConfig(configText: string, packageJson: string): string[] {
 
 // --- The packaged app ------------------------------------------------------------------------------------------------
 
+/** An entry an OS's resources folder may hold beside app.asar and workspace-template/: its name or a pattern of names, its kind, and what it is. */
+export interface Accepted {
+  name: string | RegExp;
+  kind: Kind;
+  what: string;
+  /** A folder that must hold nothing. */
+  empty?: boolean;
+}
+
 /**
- * Entries an OS's unpacked resources folder holds beside app.asar and workspace-template/, each with what it is.
- * TO BE FILLED FROM THE DESKTOP ROWS (PR 7): what each row's packaged step lists, each entry named. Until then the
- * packaged check accepts nothing more, and it is not wired into desktop.yml.
+ * What each OS's resources folder holds beside app.asar and workspace-template/, from the six desktop rows of PR 7's
+ * commit A (the unpacked app's top level, the same on both rows of an OS). Anything else fails.
  */
-export const PACKAGED_ENTRIES: Partial<Record<NodeJS.Platform, Record<string, string>>> = {
-  darwin: {},
-  linux: {},
-  win32: {},
+export const PACKAGED_ENTRIES: Partial<Record<NodeJS.Platform, Accepted[]>> = {
+  darwin: [
+    { name: "icon.icns", kind: "file", what: "the app icon, which electron-builder makes from out/icon.png" },
+    {
+      name: /^[a-z]{2,3}(_[A-Z]{2}|_[0-9]{3})?\.lproj$/,
+      kind: "dir",
+      empty: true,
+      what: "a locale folder of Electron's app bundle (af.lproj to zh_TW.lproj), by which macOS lists the languages the app offers; each is empty in Electron 44.4.5's own bundle",
+    },
+  ],
+  linux: [{ name: "apparmor-profile", kind: "file", what: "the AppArmor profile electron-builder adds for Linux, which the .deb installs so that Chromium's sandbox works on Ubuntu 24.04" }],
+  win32: [{ name: "elevate.exe", kind: "file", what: "electron-builder's helper for NSIS targets that starts a program with administrator rights (electron-updater runs an update's installer with it)" }],
 };
+
+const accepts = (entry: Accepted, name: string) => (typeof entry.name === "string" ? entry.name === name : entry.name.test(name));
 
 /** Every path an asar archive holds, from its header (a pickled JSON index); ConfigError when the header cannot be read. */
 export function asarPaths(file: string): string[] {
@@ -465,15 +526,20 @@ export function asarPaths(file: string): string[] {
 }
 
 /**
- * The unpacked app's resources folder: app.asar a file (holding no out/workspace-template), workspace-template/ a
- * folder as expected, and only the named entries beside them; anything unread or unnamed fails.
+ * An app's resources folder, unpacked or inside an installer: app.asar a file (holding no out/workspace-template),
+ * workspace-template/ a folder as expected, and beside them only the entries the OS's table accepts, each of its kind
+ * (a folder the table marks empty holding nothing); anything unread or unnamed fails.
  */
-export function checkPackaged(resources: string, expected: Expected, platform: NodeJS.Platform, named: Record<string, string> | undefined = PACKAGED_ENTRIES[platform]): string[] {
+export function checkPackaged(resources: string, expected: Expected, platform: NodeJS.Platform, named: Accepted[] | undefined = PACKAGED_ENTRIES[platform]): string[] {
   if (named === undefined) return [`no accepted entries for ${platform}`];
   const problems: string[] = [];
   const present = new Map((existsSync(resources) ? readdirSync(resources) : []).map((name) => [name, kindOf(join(resources, name))]));
-  for (const name of present.keys()) {
-    if (name !== "app.asar" && name !== "workspace-template" && !(name in named)) problems.push(`resources/${name}: not an entry the package may hold`);
+  for (const [name, kind] of present) {
+    if (name === "app.asar" || name === "workspace-template") continue;
+    const entry = named.find((accepted) => accepts(accepted, name));
+    if (entry === undefined) problems.push(`resources/${name}: not an entry the package may hold`);
+    else if (kind !== entry.kind) problems.push(`resources/${name}: a ${kind}, not a ${entry.kind}`);
+    else if (entry.empty === true && readdirSync(join(resources, name)).length > 0) problems.push(`resources/${name}: not empty`);
   }
   const asar = present.get("app.asar");
   if (asar === undefined) problems.push("resources/app.asar: missing");
@@ -494,25 +560,190 @@ export function checkPackaged(resources: string, expected: Expected, platform: N
   return problems;
 }
 
-function main(): number {
-  const expected = expectedTemplate();
-  const problems = [
-    ...checkOut(join(CLIENT, "out"), expected),
-    ...checkConfig(readFileSync(join(CLIENT, "electron-builder.yml"), "utf8"), readFileSync(join(CLIENT, "package.json"), "utf8")),
-    ...checkFolders(CLIENT),
-  ];
+/** What a row prints of a resources folder, for reading the rows against one another: its top level, what the *.lproj folders hold, and the template's digests. */
+export function describeResources(resources: string): string[] {
+  const names = readdirSync(resources).sort();
+  const lines = [`resources: ${names.filter((name) => !name.endsWith(".lproj")).join(" ")}`];
+  const locales = names.filter((name) => name.endsWith(".lproj"));
+  if (locales.length > 0) {
+    const inside = locales.flatMap((name) => (kindOf(join(resources, name)) === "dir" ? readdirSync(join(resources, name)).sort().map((child) => `${name}/${child}`) : []));
+    lines.push(`resources: ${locales.length} *.lproj (${locales[0]} to ${locales.at(-1)}); inside them: ${inside.length === 0 ? "nothing" : inside.join(" ")}`);
+  }
+  if (names.includes("workspace-template") && kindOf(join(resources, "workspace-template")) === "dir") lines.push(`workspace-template: ${digests(join(resources, "workspace-template"))}`);
+  return lines;
+}
+
+// --- The installers ----------------------------------------------------------------------------------------------------
+
+/** The installers each OS's desktop row builds (its targets in desktop.yml), by extension. */
+export const INSTALLERS: Partial<Record<NodeJS.Platform, string[]>> = { darwin: [".dmg"], linux: [".deb", ".AppImage"], win32: [".exe"] };
+
+/** The start of every installer's name (artifactName in electron-builder.yml); other files in release/ are not installers. */
+export const ARTIFACT_PREFIX = "SuperResearch-OS-";
+
+/** An installer opened: a folder to search for the app's resources, and what undoes the opening (a disk image's detach). */
+export interface Opened {
+  root: string;
+  close?: () => void;
+}
+
+export type Opener = (installer: string, into: string) => Opened;
+
+function program(name: string, path?: string): string {
+  const found = path ?? which(name, process.env.PATH ?? "");
+  if (found === null || !existsSync(found)) throw new BuildError(`${name} not found, so this installer cannot be opened here`);
+  return found;
+}
+
+function run(file: string, args: string[], cwd: string): void {
+  const done = spawnSync(file, args, { cwd, encoding: "utf8", stdio: ["ignore", "ignore", "pipe"], maxBuffer: 64 << 20, timeout: 10 * 60_000 });
+  if (done.status !== 0) throw new BuildError(`${basename(file)} ${args[0]} exited ${done.error ? done.error.message : String(done.status ?? done.signal)}: ${(done.stderr ?? "").trim().slice(-300)}`);
+}
+
+function files(folder: string): string[] {
+  return readdirSync(folder).flatMap((name) => {
+    const path = join(folder, name);
+    const kind = kindOf(path);
+    return kind === "dir" ? files(path) : kind === "file" ? [path] : [];
+  });
+}
+
+/** How each installer is opened, every extraction under `into`. */
+export const OPENERS: Record<string, Opener> = {
+  ".deb": (file, into) => {
+    run(program("dpkg-deb"), ["-x", file, into], into);
+    return { root: into };
+  },
+  ".AppImage": (file, into) => {
+    chmodSync(file, 0o755);
+    run(file, ["--appimage-extract"], into); // the AppImage's own runtime writes squashfs-root/ here; no FUSE needed
+    return { root: join(into, "squashfs-root") };
+  },
+  ".dmg": (file, into) => {
+    const hdiutil = program("hdiutil", "/usr/bin/hdiutil"); // by its full path, never a bare name on macOS
+    const mount = join(into, "mount");
+    mkdirSync(mount);
+    run(hdiutil, ["attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mount, file], into);
+    return {
+      root: mount,
+      close: () => {
+        try {
+          run(hdiutil, ["detach", mount], into);
+        } catch {
+          run(hdiutil, ["detach", "-force", mount], into);
+        }
+      },
+    };
+  },
+  ".exe": (file, into) => {
+    // NSIS: the installer holds the app as one more 7-Zip archive, $PLUGINSDIR/app-<arch>.7z.
+    const sevenZip = program("7z");
+    const outer = join(into, "installer");
+    run(sevenZip, ["x", "-y", `-o${outer}`, file], into);
+    const packages = files(outer).filter((path) => /^app-[A-Za-z0-9]+\.7z$/.test(basename(path)));
+    if (packages.length !== 1) throw new BuildError(`${packages.length} app packages (app-*.7z) in the NSIS installer, not one`);
+    const app = join(into, "app");
+    run(sevenZip, ["x", "-y", `-o${app}`, packages[0]!], into);
+    return { root: app };
+  },
+};
+
+/** Every folder named resources or Resources below `root` (links not followed) that holds app.asar as a file. */
+export function findResources(root: string, depth = 8): string[] {
+  const found: string[] = [];
+  const walk = (dir: string, level: number) => {
+    const names = readdirSync(dir).sort();
+    if ((basename(dir) === "resources" || basename(dir) === "Resources") && names.includes("app.asar") && kindOf(join(dir, "app.asar")) === "file") found.push(dir);
+    if (level === depth) return;
+    for (const name of names) if (kindOf(join(dir, name)) === "dir") walk(join(dir, name), level + 1);
+  };
+  if (existsSync(root)) walk(root, 0);
+  return found;
+}
+
+/**
+ * Each installer of this OS under `release` (at least one of each kind it builds), opened under `scratch` (absent or
+ * empty), its one resources folder held to checkPackaged. An installer that cannot be opened, or holds no resources
+ * folder or more than one, fails.
+ */
+export function checkInstallers(release: string, scratch: string, expected: Expected, platform: NodeJS.Platform, openers: Record<string, Opener> = OPENERS, log: (line: string) => void = console.log): string[] {
+  const kinds = INSTALLERS[platform];
+  if (kinds === undefined) return [`no installers known for ${platform}`];
+  if (existsSync(scratch) && readdirSync(scratch).length > 0) return [`${scratch}: not empty`];
+  const problems: string[] = [];
+  const names = existsSync(release) ? readdirSync(release).sort() : [];
+  for (const ext of kinds) {
+    const installers = names.filter((name) => name.startsWith(ARTIFACT_PREFIX) && name.endsWith(ext) && kindOf(join(release, name)) === "file");
+    if (installers.length === 0) problems.push(`release: no ${ARTIFACT_PREFIX}*${ext}, the installer this OS builds`);
+    for (const name of installers) {
+      const into = join(scratch, name);
+      mkdirSync(into, { recursive: true });
+      let opened: Opened | undefined;
+      try {
+        opened = openers[ext]!(join(release, name), into);
+        const found = findResources(opened.root);
+        if (found.length !== 1) {
+          problems.push(`${name}: ${found.length} resources folders holding app.asar, not one`);
+          continue;
+        }
+        log(`${name}: ${relative(opened.root, found[0]!).split("\\").join("/")}`);
+        for (const line of describeResources(found[0]!)) log(`${name}: ${line}`);
+        problems.push(...checkPackaged(found[0]!, expected, platform).map((problem) => `${name}: ${problem}`));
+      } catch (error) {
+        if (!(error instanceof BuildError)) throw error;
+        problems.push(`${name}: ${error.message}`);
+      } finally {
+        try {
+          opened?.close?.();
+        } catch (error) {
+          if (!(error instanceof BuildError)) throw error;
+          problems.push(`${name}: ${error.message}`);
+        }
+      }
+    }
+  }
+  return problems;
+}
+
+function report(problems: string[], passed: string): number {
   for (const problem of problems) console.log(`installer check: ${problem}`);
-  console.log(
-    problems.length === 0
-      ? `installer check: passed (out/ with ${Object.keys(expected.files).length} template files and the bundle; electron-builder.yml; package.json)`
-      : `installer check: FAILED (${problems.length})`,
-  );
+  console.log(problems.length === 0 ? `installer check: passed (${passed})` : `installer check: FAILED (${problems.length})`);
   return problems.length === 0 ? 0 : 1;
+}
+
+function main(argv: string[]): number {
+  const [command, ...rest] = argv;
+  if (command === undefined) {
+    const expected = expectedTemplate();
+    return report(
+      [
+        ...checkOut(join(CLIENT, "out"), expected),
+        ...checkConfig(readFileSync(join(CLIENT, "electron-builder.yml"), "utf8"), readFileSync(join(CLIENT, "package.json"), "utf8"), expected),
+        ...checkFolders(CLIENT),
+      ],
+      `out/ with ${Object.keys(expected.files).length} template files and the bundle; electron-builder.yml; package.json`,
+    );
+  }
+  if (command === "packaged" && rest[0]) {
+    const expected = expectedTemplate();
+    const resources = existsSync(resolve(rest[0])) ? resourcesFolder(resolve(rest[0])) : null;
+    if (resources === null) return report(["release: no unpacked app with app.asar"], "");
+    console.log(`installer check: packaged: ${relative(resolve(rest[0]), resources).split("\\").join("/")}`);
+    for (const line of describeResources(resources)) console.log(`installer check: packaged: ${line}`);
+    return report(checkPackaged(resources, expected, process.platform), `the unpacked app's resources on ${process.platform}`);
+  }
+  if (command === "installers" && rest[0] && rest[1]) {
+    const expected = expectedTemplate();
+    const problems = checkInstallers(resolve(rest[0]), resolve(rest[1]), expected, process.platform, OPENERS, (line) => console.log(`installer check: ${line}`));
+    return report(problems, `each ${(INSTALLERS[process.platform] ?? []).join(" and ")} installer on ${process.platform}`);
+  }
+  console.log("usage: node scripts/check-installer.ts [packaged <release> | installers <release> <scratch>]");
+  return 2;
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    process.exitCode = main();
+    process.exitCode = main(process.argv.slice(2));
   } catch (error) {
     if (!(error instanceof BuildError)) throw error;
     console.error(error.message);

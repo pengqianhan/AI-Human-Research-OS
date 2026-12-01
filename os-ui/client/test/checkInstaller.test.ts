@@ -7,9 +7,24 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import type { TestContext } from "node:test";
-import { asarPaths, checkConfig, checkFolders, checkOut, checkPackaged, checkTemplate, expectedTemplate } from "../scripts/check-installer.ts";
-import type { Expected } from "../scripts/check-installer.ts";
-import { CLIENT, REPO, TEMPLATE, readManifest, sha256 } from "../scripts/workspace-template.ts";
+import {
+  INSTALLERS,
+  PACKAGED_ENTRIES,
+  WALKER_DROPS,
+  asarPaths,
+  checkConfig,
+  checkFolders,
+  checkInstallers,
+  checkOut,
+  checkPackaged,
+  checkTemplate,
+  describeResources,
+  expectedTemplate,
+  findResources,
+  templateResources,
+} from "../scripts/check-installer.ts";
+import type { Accepted, Expected, Opened, Opener } from "../scripts/check-installer.ts";
+import { BuildError, CLIENT, REPO, TEMPLATE, readManifest, sha256 } from "../scripts/workspace-template.ts";
 
 const HOST = process.platform;
 const roots: string[] = [];
@@ -182,19 +197,61 @@ describe("the template folder", () => {
   });
 });
 
+/** Every file the manifest implies the template holds besides the bundle, derived here, not from the reader or the assembler. */
+function manifestFiles(): string[] {
+  const m = readManifest();
+  return [
+    ...new Set([
+      `${TEMPLATE}/new_workspace.py`,
+      `${TEMPLATE}/manifest.json`,
+      ...m.copies.files,
+      ...m.example.copies,
+      ...Object.values(m.stubs.files).map((src) => `${TEMPLATE}/${src}`),
+      ...Object.values(m.example.stubs).map((src) => `${TEMPLATE}/${src}`),
+    ]),
+  ].sort();
+}
+
 describe("electron-builder.yml and package.json", () => {
   const raw = readFileSync(join(CLIENT, "electron-builder.yml"), "utf8");
   const CONFIG = raw.replace(/\r\n/g, "\n"); // a Windows checkout may have CRLF; the edits below are written with LF
   const PACKAGE = readFileSync(join(CLIENT, "package.json"), "utf8");
   const pkg = JSON.parse(PACKAGE) as Record<string, unknown>;
+  // The template's files by the manifest (their hashes play no part in the config's rules).
+  const MAP: Expected = { files: Object.fromEntries(manifestFiles().map((rel) => [rel, ["", false]])), bundle: readManifest().example.bundle };
   const edited = (from: string, to: string) => {
     assert.ok(CONFIG.includes(from), `electron-builder.yml no longer holds ${JSON.stringify(from)}`);
     return CONFIG.replace(from, to);
   };
-  const config = (text: string) => checkConfig(text, PACKAGE);
+  const config = (text: string) => checkConfig(text, PACKAGE, MAP);
 
   test("today's files pass, as checked out", () => {
-    assert.deepEqual(checkConfig(raw, PACKAGE), []);
+    assert.deepEqual(checkConfig(raw, PACKAGE, MAP), []);
+  });
+
+  const gitkeep = (rel: string) => `  - from: out/workspace-template/${rel}\n    to: workspace-template/${rel}\n`;
+  const FIGS = "projects-folder/templates/ai_research_template/Figs/.gitkeep";
+
+  test("extraResources is the template's folder and one entry per file of it the walker drops, and nothing else", () => {
+    assert.deepEqual(
+      templateResources(MAP).map((entry) => entry.to),
+      ["workspace-template", ...manifestFiles().filter((rel) => WALKER_DROPS.includes(rel.split("/").at(-1)!)).map((rel) => `workspace-template/${rel}`)],
+    );
+    has(config(edited(gitkeep(FIGS), "")), `extraResources: missing {from: out/workspace-template/${FIGS}, to: workspace-template/${FIGS}} (the folder's copy drops .gitkeep)`);
+    has(config(edited("    to: workspace-template\n", "    to: elsewhere\n")), "extraResources: missing {from: out/workspace-template, to: workspace-template}");
+    has(config(edited("    to: workspace-template\n", "    to: elsewhere\n")), "extraResources: {from: out/workspace-template, to: elsewhere} is neither");
+    has(config(edited("    to: workspace-template\n", "    to: workspace-template\n  - from: out/../../../memory\n    to: memory\n")), "extraResources: {from: out/../../../memory, to: memory} is neither");
+    has(config(edited(gitkeep(FIGS), gitkeep(FIGS) + gitkeep(FIGS))), `extraResources: {from: out/workspace-template/${FIGS}, to: workspace-template/${FIGS}} is neither the template's folder nor a file of it the walker drops (or it is there twice)`);
+  });
+
+  test("a template file with a name the walker drops fails until it has its own entry, for each such name", () => {
+    assert.deepEqual(WALKER_DROPS, [".DS_Store", ".gitkeep"]);
+    for (const name of WALKER_DROPS) {
+      const rel = `os-harness/${name}`;
+      const map: Expected = { ...MAP, files: { ...MAP.files, [rel]: ["", false] } };
+      has(checkConfig(CONFIG, PACKAGE, map), `extraResources: missing {from: out/workspace-template/${rel}, to: workspace-template/${rel}} (the folder's copy drops ${name})`);
+      assert.deepEqual(checkConfig(edited(gitkeep(FIGS), gitkeep(FIGS) + gitkeep(rel)), PACKAGE, map), []);
+    }
   });
 
   test("a key this check does not know fails, at the top and below, one that names a prototype too", () => {
@@ -256,11 +313,6 @@ describe("electron-builder.yml and package.json", () => {
     has(config(edited('  - "!out/workspace-template/**"\n', "")), "the template is not kept out of app.asar");
   });
 
-  test("extraResources other than exactly the template's entry fails", () => {
-    has(config(edited("    to: workspace-template\n", "    to: elsewhere\n")), "extraResources: not exactly the template's entry");
-    has(config(edited("    to: workspace-template\n", "    to: workspace-template\n  - from: out/../../../memory\n    to: memory\n")), "extraResources: not exactly the template's entry");
-  });
-
   test("YAML this reader does not read fails: an anchor, a tag, a flow mapping, a plain value it would split otherwise, an unclosed quote or list, a quoted key, a missing value, a duplicate key, a second document, odd indentation", () => {
     has(config(edited("appId: ", "appId: &id ")), "a value this reader does not read");
     has(config(edited("icon: out/icon.png", "icon: !!str out/icon.png")), "a value this reader does not read");
@@ -292,23 +344,23 @@ describe("electron-builder.yml and package.json", () => {
   });
 
   test("package.json with a build key fails (electron-builder reads it in place of electron-builder.yml)", () => {
-    has(checkConfig(CONFIG, JSON.stringify({ ...pkg, build: { files: ["**/*"] } })), "package.json: a build key");
+    has(checkConfig(CONFIG, JSON.stringify({ ...pkg, build: { files: ["**/*"] } }), MAP), "package.json: a build key");
   });
 
   test("package.json with dependencies of any kind fails (they are packed into app.asar)", () => {
     for (const key of ["dependencies", "optionalDependencies", "peerDependencies", "bundleDependencies", "bundledDependencies"]) {
-      has(checkConfig(CONFIG, JSON.stringify({ ...pkg, [key]: {} })), `package.json: ${key} (`);
+      has(checkConfig(CONFIG, JSON.stringify({ ...pkg, [key]: {} }), MAP), `package.json: ${key} (`);
     }
   });
 
   test("package.json naming react-scripts or electron-webpack fails (electron-builder then extends the configuration)", () => {
     const dev = pkg.devDependencies as Record<string, string>;
-    has(checkConfig(CONFIG, JSON.stringify({ ...pkg, devDependencies: { ...dev, "electron-webpack": "2.8.2" } })), "package.json: electron-webpack");
-    has(checkConfig(CONFIG, JSON.stringify({ ...pkg, devDependencies: { ...dev, "react-scripts": "5.0.1" } })), "package.json: react-scripts");
+    has(checkConfig(CONFIG, JSON.stringify({ ...pkg, devDependencies: { ...dev, "electron-webpack": "2.8.2" } }), MAP), "package.json: electron-webpack");
+    has(checkConfig(CONFIG, JSON.stringify({ ...pkg, devDependencies: { ...dev, "react-scripts": "5.0.1" } }), MAP), "package.json: react-scripts");
   });
 
   test("package.json that is not JSON fails", () => {
-    has(checkConfig(CONFIG, "{"), "package.json: not JSON");
+    has(checkConfig(CONFIG, "{", MAP), "package.json: not JSON");
   });
 });
 
@@ -340,80 +392,128 @@ function asarRaw(file: string, json: Buffer, length = json.length): void {
   writeFileSync(file, Buffer.concat([size, header]));
 }
 
+/** A resources folder: app.asar, the template as EXPECTED, and `extra` files beside them. */
+function resources(extra: string[] = [], root = folder()): string {
+  mkdirSync(root, { recursive: true });
+  asar(join(root, "app.asar"), ["out/main.cjs", "out/renderer/index.html", "package.json"]);
+  template(join(root, "workspace-template"));
+  for (const name of extra) write(root, name, "x");
+  return root;
+}
+
 describe("the packaged app's resources folder", () => {
-  function resources(extra: string[] = []): string {
-    const root = folder();
-    asar(join(root, "app.asar"), ["out/main.cjs", "out/renderer/index.html", "package.json"]);
-    template(join(root, "workspace-template"));
-    for (const name of extra) write(root, name, "x");
-    return root;
-  }
+  const ICON: Accepted[] = [{ name: "icon.icns", kind: "file", what: "the app icon" }];
 
   test("app.asar, the template, and the named entries pass", () => {
-    assert.deepEqual(checkPackaged(resources(["icon.icns"]), EXPECTED, HOST, { "icon.icns": "the app icon" }), []);
+    assert.deepEqual(checkPackaged(resources(["icon.icns"]), EXPECTED, HOST, ICON), []);
   });
 
   test("an entry beside app.asar that the table does not name fails", () => {
-    has(checkPackaged(resources(["icon.icns"]), EXPECTED, HOST, {}), "resources/icon.icns: not an entry the package may hold");
+    has(checkPackaged(resources(["icon.icns"]), EXPECTED, HOST, []), "resources/icon.icns: not an entry the package may hold");
   });
 
   test("an OS with no table fails closed", () => {
     has(checkPackaged(resources(), EXPECTED, "aix"), "no accepted entries for aix");
   });
 
+  test("a named entry of another kind fails", () => {
+    const root = resources();
+    mkdirSync(join(root, "icon.icns"));
+    has(checkPackaged(root, EXPECTED, HOST, ICON), "resources/icon.icns: a dir, not a file");
+  });
+
+  test("each OS's table, as the desktop rows showed it, accepts what they listed, each entry with what it is", () => {
+    assert.deepEqual(Object.keys(PACKAGED_ENTRIES).sort(), ["darwin", "linux", "win32"]);
+    for (const entries of Object.values(PACKAGED_ENTRIES)) for (const entry of entries!) assert.ok(entry.what.length > 20, String(entry.name));
+    assert.deepEqual(checkPackaged(resources(["apparmor-profile"]), EXPECTED, "linux"), []);
+    assert.deepEqual(checkPackaged(resources(["elevate.exe"]), EXPECTED, "win32"), []);
+    const mac = resources(["icon.icns"]);
+    for (const name of ["af.lproj", "en_GB.lproj", "es_419.lproj", "fil.lproj", "zh_TW.lproj"]) mkdirSync(join(mac, name));
+    assert.deepEqual(checkPackaged(mac, EXPECTED, "darwin"), []);
+    has(checkPackaged(resources(["elevate.exe"]), EXPECTED, "linux"), "resources/elevate.exe: not an entry the package may hold");
+    has(checkPackaged(resources(["apparmor-profile"]), EXPECTED, "darwin"), "resources/apparmor-profile: not an entry the package may hold");
+    has(checkPackaged(resources(["elevate.exe.old"]), EXPECTED, "win32"), "resources/elevate.exe.old: not an entry the package may hold");
+  });
+
+  test("a locale folder on macOS must be a folder, named as Electron names them, and empty", () => {
+    const mac = resources();
+    mkdirSync(join(mac, "en.lproj"));
+    write(mac, "en.lproj/InfoPlist.strings", "x");
+    write(mac, "de.lproj", "x");
+    mkdirSync(join(mac, "x.lproj"));
+    mkdirSync(join(mac, "Xen.lproj"));
+    mkdirSync(join(mac, "en.lproj.bak"));
+    const problems = checkPackaged(mac, EXPECTED, "darwin");
+    has(problems, "resources/en.lproj: not empty");
+    has(problems, "resources/de.lproj: a file, not a dir");
+    has(problems, "resources/x.lproj: not an entry the package may hold");
+    has(problems, "resources/Xen.lproj: not an entry the package may hold");
+    has(problems, "resources/en.lproj.bak: not an entry the package may hold");
+  });
+
+  test("what a row prints of a resources folder: its top level, the locale folders and what they hold, and the template's digests", () => {
+    const mac = resources(["icon.icns"]);
+    mkdirSync(join(mac, "af.lproj"));
+    mkdirSync(join(mac, "zh_TW.lproj"));
+    const lines = describeResources(mac);
+    assert.equal(lines[0], "resources: app.asar icon.icns workspace-template");
+    assert.equal(lines[1], "resources: 2 *.lproj (af.lproj to zh_TW.lproj); inside them: nothing");
+    assert.match(lines[2]!, /^workspace-template: digest [0-9a-f]{64} entries=5; bytes [0-9a-f]{64}$/);
+  });
+
   test("the template inside app.asar fails", () => {
     const root = resources();
     asar(join(root, "app.asar"), ["out/main.cjs", "out/workspace-template/os-ui/workspace-template/manifest.json"]);
-    has(checkPackaged(root, EXPECTED, HOST, {}), "resources/app.asar: holds out/workspace-template");
+    has(checkPackaged(root, EXPECTED, HOST, []), "resources/app.asar: holds out/workspace-template");
   });
 
   test("an asar header that cannot be read fails, each way", () => {
     const root = resources();
     const file = join(root, "app.asar");
     writeFileSync(file, "not an archive");
-    has(checkPackaged(root, EXPECTED, HOST, {}), "not an asar header");
+    has(checkPackaged(root, EXPECTED, HOST, []), "not an asar header");
     writeFileSync(file, Buffer.from([4, 0, 0, 0, 255, 255, 255, 0]));
-    has(checkPackaged(root, EXPECTED, HOST, {}), "an asar header of 16777215 bytes");
+    has(checkPackaged(root, EXPECTED, HOST, []), "an asar header of 16777215 bytes");
     asarRaw(file, Buffer.from('{"files":{}}'), 4096);
-    has(checkPackaged(root, EXPECTED, HOST, {}), "an asar index longer than its header");
+    has(checkPackaged(root, EXPECTED, HOST, []), "an asar index longer than its header");
     asarRaw(file, Buffer.from("{not json}"));
-    has(checkPackaged(root, EXPECTED, HOST, {}), "an asar index that is not JSON");
+    has(checkPackaged(root, EXPECTED, HOST, []), "an asar index that is not JSON");
     asarRaw(file, Buffer.from('{"out":{}}'));
-    has(checkPackaged(root, EXPECTED, HOST, {}), "an asar index without files");
+    has(checkPackaged(root, EXPECTED, HOST, []), "an asar index without files");
     asarRaw(file, Buffer.from("null"));
-    has(checkPackaged(root, EXPECTED, HOST, {}), "an asar index without files");
+    has(checkPackaged(root, EXPECTED, HOST, []), "an asar index without files");
   });
 
   test("app.asar, missing, fails", () => {
     const root = resources();
     rmSync(join(root, "app.asar"));
-    has(checkPackaged(root, EXPECTED, HOST, {}), "resources/app.asar: missing");
+    has(checkPackaged(root, EXPECTED, HOST, []), "resources/app.asar: missing");
   });
 
   test("an app.asar that is not a file fails", () => {
     const root = resources();
     rmSync(join(root, "app.asar"));
     mkdirSync(join(root, "app.asar"));
-    has(checkPackaged(root, EXPECTED, HOST, {}), "resources/app.asar: a dir, not a file");
+    has(checkPackaged(root, EXPECTED, HOST, []), "resources/app.asar: a dir, not a file");
   });
 
   test("a workspace-template that is a link fails, even to a good template", (t) => {
     const root = resources();
     rmSync(join(root, "workspace-template"), { recursive: true });
     if (!link(t, template(folder()), join(root, "workspace-template"))) return;
-    has(checkPackaged(root, EXPECTED, HOST, {}), "resources/workspace-template: a link, not a dir");
+    has(checkPackaged(root, EXPECTED, HOST, []), "resources/workspace-template: a link, not a dir");
   });
 
   test("the template, missing, fails", () => {
     const root = resources();
     rmSync(join(root, "workspace-template"), { recursive: true });
-    has(checkPackaged(root, EXPECTED, HOST, {}), "resources/workspace-template: missing");
+    has(checkPackaged(root, EXPECTED, HOST, []), "resources/workspace-template: missing");
   });
 
   test("the packaged template is held to the expected map", () => {
     const root = resources();
     write(root, "workspace-template/planted.py", "x");
-    has(checkPackaged(root, EXPECTED, HOST, {}), "workspace-template/planted.py: not a file the template names");
+    has(checkPackaged(root, EXPECTED, HOST, []), "workspace-template/planted.py: not a file the template names");
   });
 
   test("the asar reader lists every path the header holds", () => {
@@ -423,19 +523,92 @@ describe("the packaged app's resources folder", () => {
   });
 });
 
+describe("the installers", () => {
+  /** A release folder holding `names` (empty files), and openers that put a resources folder made by `make` where each installer opens. */
+  function release(names: string[]): string {
+    const root = folder();
+    for (const name of names) write(root, name, "installer");
+    return root;
+  }
+  const opening = (make: (root: string) => void = (root) => void resources(["apparmor-profile"], join(root, "opt", "SuperResearch OS", "resources"))): Record<string, Opener> =>
+    Object.fromEntries([".deb", ".AppImage", ".dmg", ".exe"].map((ext) => [ext, (_file: string, into: string) => {
+      make(join(into, "root"));
+      return { root: join(into, "root") };
+    }]));
+  const LINUX = ["SuperResearch-OS-0.1.0-linux-amd64.deb", "SuperResearch-OS-0.1.0-linux-x86_64.AppImage"];
+  const quiet = () => {};
+
+  test("each installer of the OS, opened, its one resources folder checked, passes", () => {
+    const lines: string[] = [];
+    assert.deepEqual(checkInstallers(release(LINUX), join(folder(), "open"), EXPECTED, "linux", opening(), (line) => lines.push(line)), []);
+    assert.ok(lines.includes(`${LINUX[0]}: opt/SuperResearch OS/resources`), JSON.stringify(lines));
+    assert.ok(lines.some((line) => line.startsWith(`${LINUX[1]}: workspace-template: digest `)), JSON.stringify(lines));
+  });
+
+  test("each kind of installer the OS builds must be there; other files in release/ are not installers", () => {
+    const root = release([LINUX[0]!, "SuperResearch-OS-0.1.0-linux-x86_64.AppImage.blockmap", "__uninstaller-nsis-x.AppImage", "builder-debug.yml"]);
+    has(checkInstallers(root, join(folder(), "open"), EXPECTED, "linux", opening(), quiet), "release: no SuperResearch-OS-*.AppImage, the installer this OS builds");
+    assert.deepEqual(INSTALLERS, { darwin: [".dmg"], linux: [".deb", ".AppImage"], win32: [".exe"] });
+    has(checkInstallers(release([]), join(folder(), "open"), EXPECTED, "aix", opening(), quiet), "no installers known for aix");
+  });
+
+  test("an installer that cannot be opened fails, naming it", () => {
+    const openers = { ...opening(), ".deb": () => { throw new BuildError("dpkg-deb -x exited 2: not a Debian archive"); } };
+    has(checkInstallers(release(LINUX), join(folder(), "open"), EXPECTED, "linux", openers, quiet), `${LINUX[0]}: dpkg-deb -x exited 2: not a Debian archive`);
+  });
+
+  test("an installer holding no resources folder with app.asar, or two, fails", () => {
+    has(checkInstallers(release(LINUX), join(folder(), "open"), EXPECTED, "linux", opening((root) => mkdirSync(root, { recursive: true })), quiet), `${LINUX[0]}: 0 resources folders holding app.asar, not one`);
+    const two = opening((root) => {
+      resources([], join(root, "a", "resources"));
+      resources([], join(root, "b", "Resources"));
+    });
+    has(checkInstallers(release(LINUX), join(folder(), "open"), EXPECTED, "linux", two, quiet), `${LINUX[1]}: 2 resources folders holding app.asar, not one`);
+  });
+
+  test("an installer's resources folder is held to the same rules as the unpacked one", () => {
+    const planted = opening((root) => {
+      const at = resources([], join(root, "resources"));
+      write(at, "workspace-template/planted.py", "x");
+      write(at, "extra.bin", "x");
+    });
+    const problems = checkInstallers(release(LINUX), join(folder(), "open"), EXPECTED, "linux", planted, quiet);
+    has(problems, `${LINUX[0]}: workspace-template/planted.py: not a file the template names`);
+    has(problems, `${LINUX[1]}: resources/extra.bin: not an entry the package may hold`);
+  });
+
+  test("what an opening needs undone is undone, and a failure to undo it fails", () => {
+    let closed = 0;
+    const openers = opening((root) => void resources([], join(root, "SuperResearch OS.app", "Contents", "Resources")));
+    const dmg = (file: string, into: string): Opened => ({ ...openers[".dmg"]!(file, into), close: () => void closed++ });
+    assert.deepEqual(checkInstallers(release(["SuperResearch-OS-0.1.0-mac-arm64.dmg"]), join(folder(), "open"), EXPECTED, "darwin", { ".dmg": dmg }, quiet), []);
+    assert.equal(closed, 1);
+    const stuck = (file: string, into: string): Opened => ({ ...openers[".dmg"]!(file, into), close: () => { throw new BuildError("hdiutil detach exited 16: busy"); } });
+    has(checkInstallers(release(["SuperResearch-OS-0.1.0-mac-arm64.dmg"]), join(folder(), "open"), EXPECTED, "darwin", { ".dmg": stuck }, quiet), "SuperResearch-OS-0.1.0-mac-arm64.dmg: hdiutil detach exited 16: busy");
+  });
+
+  test("the folder installers open into must be empty", () => {
+    const scratch = folder();
+    write(scratch, "left.txt", "x");
+    has(checkInstallers(release(LINUX), scratch, EXPECTED, "linux", opening(), quiet), "not empty");
+  });
+
+  test("findResources: only a folder named resources or Resources holding app.asar as a file, links not followed", (t) => {
+    const root = folder();
+    resources([], join(root, "x", "Resources"));
+    mkdirSync(join(root, "y", "resources", "app.asar"), { recursive: true });
+    resources([], join(root, "z", "assets"));
+    assert.deepEqual(findResources(root).map((path) => path.slice(root.length + 1).split("\\").join("/")), ["x/Resources"]);
+    if (!link(t, join(root, "x"), join(root, "w"))) return;
+    assert.equal(findResources(root).length, 1);
+  });
+});
+
 describe("the expected map, from new_workspace.py's own reader", () => {
   test("it names each file the manifest implies, with the source's bytes and executable bit, and the bundle", () => {
     const m = readManifest();
     const expected = expectedTemplate();
-    const derived = new Set([
-      `${TEMPLATE}/new_workspace.py`,
-      `${TEMPLATE}/manifest.json`,
-      ...m.copies.files,
-      ...m.example.copies,
-      ...Object.values(m.stubs.files).map((src) => `${TEMPLATE}/${src}`),
-      ...Object.values(m.example.stubs).map((src) => `${TEMPLATE}/${src}`),
-    ]);
-    assert.deepEqual(Object.keys(expected.files).sort(), [...derived].sort());
+    assert.deepEqual(Object.keys(expected.files).sort(), manifestFiles());
     assert.equal(expected.bundle, m.example.bundle);
     for (const [rel, [digest, executable]] of Object.entries(expected.files)) {
       const path = join(REPO, ...rel.split("/"));

@@ -14,9 +14,18 @@ files:
   - package.json
 # The workspace template (scripts/build.mjs) goes beside app.asar, not in it:
 # new_workspace.py runs from it in Python, which reads no file inside an asar.
+# electron-builder's folder copy drops every file named .gitkeep or .DS_Store
+# (WALKER_DROPS in scripts/check-installer.ts), so each such file of the
+# template has an entry of its own; the installer check requires exactly these.
 extraResources:
   - from: out/workspace-template
     to: workspace-template
+  - from: out/workspace-template/projects-folder/templates/ai_research_template/Code/.gitkeep
+    to: workspace-template/projects-folder/templates/ai_research_template/Code/.gitkeep
+  - from: out/workspace-template/projects-folder/templates/ai_research_template/Code/Datasets/.gitkeep
+    to: workspace-template/projects-folder/templates/ai_research_template/Code/Datasets/.gitkeep
+  - from: out/workspace-template/projects-folder/templates/ai_research_template/Figs/.gitkeep
+    to: workspace-template/projects-folder/templates/ai_research_template/Figs/.gitkeep
 icon: out/icon.png
 asar: true
 publish: null

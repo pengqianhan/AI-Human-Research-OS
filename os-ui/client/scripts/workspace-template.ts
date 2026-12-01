@@ -6,7 +6,8 @@
 //   node scripts/workspace-template.ts sources
 //       the folder's files besides the bundle, as source paths, one per line
 //   node scripts/workspace-template.ts digest <folder> [--list]
-//       the folder's digest: SHA-256 of its sorted lines (path, executable bit, SHA-256)
+//       the folder's digests: SHA-256 of its sorted lines (path, executable bit, SHA-256),
+//       and of the same lines without the bit (bytes only, equal across OSes)
 //   node scripts/workspace-template.ts copy <folder> <to>
 //       the folder copied to <to> (absent), each file with its mode; a link is refused
 //   node scripts/workspace-template.ts compare <folder> <scratch>
@@ -14,8 +15,9 @@
 //       and from this checkout (the repository route), each under <scratch>, compared
 //       file for file (bytes, executable bit, link targets, both .git folders included)
 //   node scripts/workspace-template.ts packaged <release> <scratch>
-//       the unpacked app's resources folder under <release>: its listing, the packaged
-//       template's digest, and the same comparison from it
+//       the unpacked app's resources folder under <release>: its top level, the packaged
+//       template's digests, and the same comparison from it (each file against the
+//       expected map is the installer check's: scripts/check-installer.ts)
 //
 // Every workspace is built under <scratch>, which must be absent or empty; Python is the
 // pinned one, through uv (as the client runs it), and no program is the macOS shim.
@@ -145,8 +147,12 @@ export function sha256(file: string): string {
   return createHash("sha256").update(readFileSync(file)).digest("hex");
 }
 
-/** Every entry under `folder`, sorted, links not followed: "path x|- sha256" for a file, "path l target" for a link, "path ? -" for anything else. */
-export function listing(folder: string): string[] {
+/**
+ * Every entry under `folder`, sorted, links not followed: "path x|- sha256" for a file, "path l target" for a link,
+ * "path ? -" for anything else. With `modes` false a file is "path sha256": bytes only, so a row that reports no
+ * executable bit (Windows) reads as equal to the others when the bytes are.
+ */
+export function listing(folder: string, modes = true): string[] {
   const lines: string[] = [];
   const walk = (dir: string) => {
     for (const name of readdirSync(dir).sort()) {
@@ -154,7 +160,7 @@ export function listing(folder: string): string[] {
       const rel = relative(folder, path).split("\\").join("/");
       const info = lstatSync(path);
       if (info.isDirectory()) walk(path);
-      else if (info.isFile()) lines.push(`${rel} ${info.mode & 0o100 ? "x" : "-"} ${sha256(path)}`);
+      else if (info.isFile()) lines.push(modes ? `${rel} ${info.mode & 0o100 ? "x" : "-"} ${sha256(path)}` : `${rel} ${sha256(path)}`);
       else if (info.isSymbolicLink()) lines.push(`${rel} l ${readlinkSync(path)}`);
       else lines.push(`${rel} ? -`);
     }
@@ -165,6 +171,12 @@ export function listing(folder: string): string[] {
 
 export function digest(lines: string[]): string {
   return createHash("sha256").update(lines.join("\n")).digest("hex");
+}
+
+/** The folder's two digests in one line: with modes (as commit A's rows printed it), and bytes only. */
+export function digests(folder: string): string {
+  const lines = listing(folder);
+  return `digest ${digest(lines)} entries=${lines.length}; bytes ${digest(listing(folder, false))}`;
 }
 
 /** The Python and the Git new_workspace.py uses here: uv's pinned Python, and project_git's choice of Git. */
@@ -262,9 +274,8 @@ function main(argv: string[]): number {
     return 0;
   }
   if (command === "digest" && rest[0]) {
-    const lines = listing(resolve(rest[0]));
-    if (rest[1] === "--list") for (const line of lines) console.log(line);
-    console.log(`digest ${digest(lines)} entries=${lines.length}`);
+    if (rest[1] === "--list") for (const line of listing(resolve(rest[0]))) console.log(line);
+    console.log(digests(resolve(rest[0])));
     return 0;
   }
   if (command === "copy" && rest[0] && rest[1]) {
@@ -295,9 +306,8 @@ function main(argv: string[]): number {
       console.log("packaged: workspace-template/ is not there");
       return 1;
     }
-    const lines = listing(folder);
-    for (const line of lines) console.log(`packaged: ${line}`);
-    console.log(`packaged: digest ${digest(lines)} entries=${lines.length}`);
+    // Each file against the expected map is the installer check's (scripts/check-installer.ts); here, the digests.
+    console.log(`packaged: ${digests(folder)}`);
     return compareBuilds(folder, resolve(rest[1])) ? 0 : 1;
   }
   console.log("usage: node scripts/workspace-template.ts sources | digest <folder> [--list] | copy <folder> <to> | compare <folder> <scratch> | packaged <release> <scratch>");
