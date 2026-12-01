@@ -290,7 +290,8 @@ a screen shows belong to the app.
   stop sent after the last event changes neither the outcome nor the exit
   status. The block is the main thread's; a second layer covers a stop that
   reaches another thread once the last event is printing. This holds where
-  the platform can block signals: not on Windows, where none of it has run.
+  the platform can block signals: not on Windows, where no stop has been
+  sent to it.
 - A caller that must choose between them trusts the last event.
 - A usage error, such as a target together with `--build-example-bundle`, or
   neither, exits 2 with argparse's own message. So do `--refresh` with a
@@ -833,6 +834,12 @@ A build needs Git, so without one the build tests fail with `no-git`.
   installer or a workspace built from a checkout with uncommitted edits
   carries those edits. Nothing checks for it. The example's idea file is a
   copy like the others; the example's own files are the committed ones.
+  - Line endings too: a Windows checkout with `core.autocrlf=true`, the
+    default of GitHub's Windows images and of many Git for Windows installs,
+    holds the copies with `\r\n`, and so does what is built from it. The
+    desktop workflow turns it off before its checkout, so every installer
+    carries the committed bytes; the installer check compares with the
+    checkout it runs in, so it would not see the difference.
 - **The source repository is read by two commands**, `git rev-parse` and
   `git archive`, with project_git's guards. The source's Git is trusted with
   the script itself.
@@ -892,16 +899,34 @@ A build needs Git, so without one the build tests fail with `no-git`.
     2.55.0, and Apple Git 2.54.0 from the developer folder.
   - CI's Ubuntu job, with the Git of CI's Ubuntu image, ran the tests and
     built and checked a workspace with the example at `621cf89`.
+  - The six rows of the desktop client's workflow (Linux x64 and arm64,
+    macOS arm64 and x64, Windows x64 and arm64) at `6a75572`:
+    - the client's build ran the bundle-building command from the checkout,
+      and the bundle's SHA-256 was the same on all six and on the Mac above
+      (Python 3.12.16 on the rows, 3.12.14 on the Mac);
+    - each row built a workspace without and with the example from a copy of
+      the installer's folder moved outside the checkout (the bundle route)
+      and from the checkout (the repository route), and the two were the
+      same file for file, the example at the pin;
+    - the Git project_git chose: `/usr/bin/git` 2.56.1 on Linux, Homebrew's
+      2.56.1 on macOS arm64, `/usr/local/bin/git` 2.55.0 on macOS x64, and
+      Git for Windows 2.56.1 (its ucrt64 build on x64, clangarm64 on arm64).
   - Git 2.45, the floor, did not.
   - Each command of a build took under 0.06 s, `rev-parse` included,
     against `project_git.py`'s 10 s deadline. The check's clone, `fsck`
     and `rev-parse` of the bundle took under 0.4 s together.
-- **Windows is unrun.**
+- **Windows: only the builds above have run.** That is the bundle-building
+  command, and a build without and with the example into a target that did
+  not exist, from the installer's folder and from a checkout. The rest is
+  unrun there:
   - A rename there cannot replace a folder, so an existing empty target is
     removed just before the rename and made again if the rename fails. That
-    is not one atomic step.
-  - Neither that nor the link fallback has run on Windows.
+    is not one atomic step, and it has not run.
+  - The link fallback is not established: the rows compared two builds made
+    the same way, and whether the skill links were made as links or as
+    copies is only in their `done` events.
   - With the example: its `.git` and files are read back by path, not by
     descriptor, so a swap there is not closed. `adopt` writes `\r\n` line
-    ends there, so the `adopt` check cannot hold.
+    ends there, so the `adopt` check cannot hold. Neither
+    `check_workspace.py` nor this folder's tests have run there.
   - The refresh goes by path there too, and has not run on Windows.

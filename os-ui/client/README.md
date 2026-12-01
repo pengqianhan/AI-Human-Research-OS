@@ -116,6 +116,11 @@ pinned Python ([scripts/workspace-template.ts](scripts/workspace-template.ts)).
 The installer carries it beside `app.asar`, as `workspace-template/` in the
 app's resources folder, since Python reads no file inside an asar
 (`extraResources` in [electron-builder.yml](electron-builder.yml)).
+electron-builder's folder copy drops every file named `.gitkeep` or
+`.DS_Store`, whatever the patterns say (`WALKER_DROPS` in
+[scripts/check-installer.ts](scripts/check-installer.ts) names the source
+line), so each such file of the template has an `extraResources` entry of its
+own; the check below fails until a new one has.
 
 ### The installer check
 
@@ -140,8 +145,9 @@ its list. CI's required job runs it, with its tests
   `directories.app`, `extraMetadata`, a per-platform `files` or
   `extraResources`) fail by name. `files` sources are only `out/…` and
   `package.json`, with the template kept out of `app.asar`; `extraResources`
-  is exactly the template's entry. The output folder, the build-resources
-  folder, the icon, `asar`, and `publish` are pinned.
+  is exactly the template's folder and one entry per file of it with a name
+  the folder copy drops, computed from the expected files. The output folder,
+  the build-resources folder, the icon, `asar`, and `publish` are pinned.
 - **Beside `electron-builder.yml`**, none of the folders electron-builder
   reads with no key naming them exists: `resources/` (it takes installer
   files from it by name) and `app/` or `www/` (it packages either in place of
@@ -149,6 +155,20 @@ its list. CI's required job runs it, with its tests
 - **`package.json`** has no `build` key, no dependencies, and neither
   `react-scripts` nor `electron-webpack` (electron-builder would extend the
   configuration with its preset).
+- **What was packaged**, on each row of the
+  [desktop workflow](../../.github/workflows/desktop.yml) after electron-builder
+  (`check-installer.ts packaged release`, then `installers release <scratch>`):
+  the unpacked app's resources folder, then the same folder inside each
+  installer the row built, opened under the runner's temporary folder (the
+  `.deb` with `dpkg-deb`, the AppImage with its own `--appimage-extract`, the
+  `.dmg` attached read-only with `hdiutil`, the NSIS `.exe` and the app
+  archive inside it with 7-Zip). Each holds `app.asar` (whose header lists no
+  `out/workspace-template`), `workspace-template/` held to the expected files
+  as above, and beside them only what the OS's table in the script names,
+  each with what it is: `apparmor-profile` on Linux, `elevate.exe` on
+  Windows, `icon.icns` and Electron's empty `*.lproj` locale folders on macOS.
+  An installer it cannot open, or a kind of installer the row should have
+  built and did not, fails.
 
 What it trusts, and what it does not see:
 
@@ -158,9 +178,11 @@ What it trusts, and what it does not see:
   installer that is not on the list? It does not vouch for a local build
   from a checkout that holds untracked or ignored files (the frontend's
   `public/` caches, for one), nor see a `-c.<key>=` override that a command
-  line in a workflow or a script passes to electron-builder. A check of the
-  packaged app on the desktop rows is to cover the second; it is not wired
-  yet.
+  line in a workflow or a script passes to electron-builder. On the desktop
+  rows, the check of what was packaged sees what such an override puts into
+  the resources folder or the template; not a file put elsewhere in the app
+  (`extraFiles` lands beside the executable), nor what `app.asar` holds
+  besides the template's absence.
 - **The assembled folder is as trusted as the app's own code.** Whoever can
   write the installed app's resources can already replace `main.cjs`.
   Nothing here defends that folder after install.
@@ -169,7 +191,12 @@ What it trusts, and what it does not see:
   the assembled folder. A file with uncommitted edits in the checkout goes
   into the template with them, as into a workspace built there
   ([../workspace-template/README.md](../workspace-template/README.md),
-  Limits).
+  Limits); so do `\r\n` line ends from a Windows checkout with
+  `core.autocrlf=true`, which the check, comparing with that checkout, does
+  not see. The desktop workflow turns `core.autocrlf` off before its
+  checkout on Windows, so every row's installer carries the committed bytes,
+  and both template steps print a bytes-only digest that is the same on
+  every row.
 
 Useful variables:
 
