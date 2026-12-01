@@ -484,7 +484,33 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       and message; whether the example ships with this workspace's instance
       lines (design §8 Q2, default: as it is); how to close the `init` hook;
       and, at PR 8, what the app does with a target whose parent another
-      agent can write. Next,
+      agent can write. On the Human Owner's word of 2026-12-01
+      (「开始 PR 7」) **design §7's PR 7, pull request #81:** the client's
+      build assembles `out/workspace-template/` (the manifest's files and
+      the example's bundle: a source root with no `.git`), the installer
+      carries it beside `app.asar`, and
+      [the installer check](os-ui/client/README.md) runs on `out/` in the
+      required job and on the packaged app and each opened installer on the
+      six desktop rows (row "Installer carries the workspace template" in
+      Decisions). The check is against mistakes, not against code written
+      to defeat it; the README says what it trusts and what stays open. A
+      second agent attacked it in three passes; the pull request lists
+      them. No page reads the folder yet: PR 8 is its first user. **For
+      PR 8:** the app starts uv from inside the workspace
+      ([`src/main/index.ts`](os-ui/client/src/main/index.ts)) with the
+      person's own environment. Shown in scratch on macOS: a `.venv` in the
+      starting folder or a parent of it, an activated environment
+      (`VIRTUAL_ENV`), or `CONDA_PREFIX`, each of the pinned version,
+      answers in place of uv's managed Python. The build and the check
+      start uv from an empty folder without those two variables; the app
+      does neither, and the screen that runs `new_workspace.py` from the
+      installed folder has to decide the same question. **Waiting on the
+      Human Owner from PR 7:** whether the check gets a job of its own on a
+      fresh checkout (what would hold against a hostile build script);
+      whether CI keeps uploading installers as 14-day workflow artifacts,
+      which any signed-in GitHub user can download from a public
+      repository; a `.gitattributes` line-ending rule in place of the
+      Windows rows' `core.autocrlf false`. Next,
       in this repository: step 3's remaining pull requests, each page after
       its mockup. Every step 3 pull request that adds or removes a product file
       updates [`os-build/import/manifest.json`](os-build/import/manifest.json)
@@ -1043,6 +1069,7 @@ and third-party plugins may not ship host-side code although Q29 said 「允许�
 | New workspace command | On the Human Owner's word of 2026-11-30 (「开始 PR 6」) for design §7's PR 6, built in three stages by the directing agent's split: the template and a workspace without the example; the example; `--refresh`. Defaults taken by the directing agent, reported, not yet confirmed: the source is this repository, found from the script's own place with no option to name another; copies are the manifest's explicit file list, never a folder walk; a new workspace gets no `LICENSE`; one `git init` on `main` with no commit, by `project_git.py`'s rule; with no usable Git the command refuses before it writes; a target whose parent a sandboxed agent of another workspace can write is not protected ([`os-ui/workspace-template/README.md`](os-ui/workspace-template/README.md), Limits), and what the app does with such a target is asked at PR 8 | Remove `os-ui/workspace-template/`, its two lines in `ci.yml` and in the kit's `ci.yml` edition and import condition, and its entry in the kit's manifest |
 | Example project in a new workspace | Stage 2 of PR 6, on the same word. Defaults taken by the agents, reported, not yet confirmed: the example's one commit has author and committer `SuperResearch OS example` with a `.invalid` address, date 2026-11-26 00:00 UTC, and message "Example project nanochat_cpu", all constants in the manifest, and its id is pinned there; its files are `HEAD`'s committed tree of `projects-folder/nanochat_cpu`, never the checkout; the example ships as it is, this workspace's instance lines included (design §8 Q2's default); the bundle's place is `os-ui/workspace-template/nanochat_cpu.bundle`, used only by a source with no repository; `check_workspace.py` trusts the folder it is given. Different from design §5.2 and §5.3 on purpose: no `adopt` runs at build time (the registration is four stub editions, proved equal to what `adopt` writes by the check), and nothing clones the bundle (Python writes the example's objects, files, and index, so Git runs only `init` in the folder being built). The `init` hook limit is stated, not patched | Change a constant: set it in the manifest and re-pin to the id the build reports. Remove the example: drop the manifest's `example` section, `stubs/example/`, the example code and tests in `os-ui/workspace-template/`, the second check line in `ci.yml` and in the kit's edition, and the bundle line in the kit's import condition |
 | Refresh command | Stage 3 of PR 6, on the same word; design §5.1's "one narrow command". Defaults taken by the agents, reported, not yet confirmed: it refreshes exactly the manifest's `copies.files` and never a stub, the example, the generated page, a skill link, or anything under a `.git`; the workspace is trusted as the person's own, so a process writing it during a refresh is outside what the command claims, while a link present at the start is refused and never followed; a look at every copy precedes any write, then the writes go file by file, each a new file renamed onto its name; `--dry-run` lists and writes nothing; the person's own edits to a copy are overwritten (the command runs no Git); a target without the app's three markers is refused, so a refresh does not restore a deleted `harness.py` or `generate.py`; a copy with a second name is replaced at its name; no record of past refreshes, no power-loss protection, and where links could not be made the copies written in their place are noted, not refreshed | Remove the refresh block at the end of `new_workspace.py`, `--refresh` and `--dry-run` from its arguments, the `refresh` check in `check_workspace.py`, `tests/test_refresh.py` with its count in the kit's manifest, and the README section |
+| Installer carries the workspace template | On the Human Owner's word of 2026-12-01 (「开始 PR 7」) for design §7's PR 7. Defaults taken by the agents, reported, not yet confirmed: the build makes the example's bundle with uv and the pinned Python only, with no system-Python fallback, so building the client needs uv, that Python, and Git in a checkout; the project template's three `.gitkeep` files reach a workspace as stubs, because the packager drops that name from every folder it copies, so `--refresh` no longer restores them and `check_workspace.py`'s `own-content` lets a file holding only whitespace equal a tracked one; the Windows desktop rows check out with `core.autocrlf false` rather than a `.gitattributes` rule; the installer check holds bundles by place and every other file of `out/` to the file Git tracks, runs in the build's own job, and trusts code that runs during the build or the check (a separate job on a fresh checkout would not; not built); no rule about source maps inside the renderer's assets | Remove the template block in `scripts/build.mjs`, `scripts/workspace-template.ts` and `scripts/check-installer.ts` with their tests, the `extraResources` entry and the `files` exclusion in `electron-builder.yml`, the client step in `ci.yml` and in the kit's edition, and the template and installer steps in `desktop.yml`. The three stubs can stay, or return to the manifest's `copies` with their `stubs/` files removed |
 
 ## Deviations from the original plan
 
