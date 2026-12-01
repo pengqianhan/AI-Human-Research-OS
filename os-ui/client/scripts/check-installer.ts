@@ -1,13 +1,13 @@
 // The installer check: what scripts/build.mjs and electron-builder.yml can put into an
-// installer. It guards the build script, the packaging config, and the template's
-// manifest, on a clean checkout (CI's); it does not vouch for a local build from a
-// checkout that holds untracked or ignored files, nor for a `-c.<key>=` override that
-// a command line adds to electron-builder (README.md, "The installer check").
+// installer. Bundles are held by place; everything else in out/ is held to a named source
+// by bytes (README.md, "The installer check", says what that leaves open). It reads the
+// checkout's files on disk and starts uv and nothing else (the openers below, on the
+// desktop rows, start the tools that open installers).
 //
 //   node scripts/check-installer.ts
-//       out/ (as built), electron-builder.yml, package.json, and none of the folders
-//       electron-builder reads beside them unnamed (resources/, app/, www/); exit 1 on
-//       any problem
+//       out/ (as built), electron-builder.yml, package.json, and none of the entries
+//       electron-builder reads beside them unnamed (resources/, app/, www/,
+//       electron-builder.env); exit 1 on any problem
 //   node scripts/check-installer.ts packaged <release>
 //       the unpacked app's resources folder under <release> (after electron-builder)
 //   node scripts/check-installer.ts installers <release> <scratch>
@@ -16,15 +16,63 @@
 //
 // The template's expected files come from the command's own reader: the pinned Python
 // loads new_workspace.py and lists, through read_plan and read_source, every file it
-// needs to build with and without the example, with its SHA-256 and executable bit. So
-// the check reads neither the assembler's code nor its output to know what to expect.
+// needs to build with and without the example, with its SHA-256 and executable bit. The
+// check shares no code with the assembler (scripts/workspace-template.ts): its hash, its
+// lookup of uv and of the pin, and its paths are its own, so it reads neither the
+// assembler's code nor its output to know what to expect.
 import { spawnSync } from "node:child_process";
-import { chmodSync, closeSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync } from "node:fs";
-import { basename, join, relative, resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { accessSync, chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, statSync } from "node:fs";
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BUNDLED_IDS } from "../../frontend/plugins/bundled.ts";
-import { which } from "../src/main/python.ts";
-import { BuildError, CLIENT, REPO, TEMPLATE, digests, pinnedPython, readManifest, resourcesFolder, sha256, uvPython } from "./workspace-template.ts";
+
+export const CLIENT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+export const REPO = resolve(CLIENT, "../..");
+const TEMPLATE = "os-ui/workspace-template";
+
+/** Where out/'s files other than bundles come from, in the checkout. */
+export interface Sources {
+  /** os-ui/frontend: public/ (the renderer's files) and plugins/<id>/ (each plugin's). */
+  frontend: string;
+  /** docs/brand/app-icon.png, which the build copies to out/icon.png. */
+  icon: string;
+}
+
+export const SOURCES: Sources = { frontend: join(REPO, "os-ui", "frontend"), icon: join(REPO, "docs", "brand", "app-icon.png") };
+
+/** The check stops with one of these: one line, no stack. */
+export class CheckError extends Error {}
+
+export function sha256(file: string): string {
+  return createHash("sha256").update(readFileSync(file)).digest("hex");
+}
+
+/** A program on PATH by name, absolute PATH entries only (on Windows `<name>.exe` first): the check's own lookup. */
+export function findProgram(name: string, path: string = process.env.PATH ?? "", platform: NodeJS.Platform = process.platform): string | null {
+  for (const dir of path.split(platform === "win32" ? ";" : delimiter)) {
+    if (dir === "" || !isAbsolute(dir)) continue;
+    for (const candidate of platform === "win32" ? [`${name}.exe`, name] : [name]) {
+      const file = join(dir, candidate);
+      try {
+        if (!statSync(file).isFile()) continue;
+        if (platform !== "win32") accessSync(file, constants.X_OK);
+        return file;
+      } catch {
+        // not here
+      }
+    }
+  }
+  return null;
+}
+
+/** The pinned Python through uv (`.python-version` at the root), as the check starts it: no download, isolated, no bytecode. */
+export function pinnedUv(root: string = REPO): string[] {
+  const pin = readFileSync(join(root, ".python-version"), "utf8").trim();
+  const uv = findProgram("uv");
+  if (uv === null) throw new CheckError(`installer check: uv not found on PATH (the expected template is read with uv and Python ${pin})`);
+  return [uv, "run", "--no-project", "--no-python-downloads", "--python", pin, "--", "python", "-I", "-B"];
+}
 
 /** What the template folder must hold: each source path's SHA-256 and executable bit, and the bundle's path (the one file the map does not hold). */
 export interface Expected {
@@ -54,18 +102,34 @@ export function expectedTemplate(root: string = REPO): Expected {
     "except m.Refused as refused:",
     "    print(json.dumps({'refused': refused.reason, **refused.detail}))",
   ].join("\n");
-  const pin = pinnedPython(root);
-  const python = uvPython(pin);
+  const python = pinnedUv(root);
+  const name = (JSON.parse(readFileSync(join(root, TEMPLATE, "manifest.json"), "utf8")) as { example: { name: string } }).example.name;
   // The probe goes in on stdin ("-"), so no OS quotes it as an argument.
-  const done = spawnSync(python[0]!, [...python.slice(1), "-", root, readManifest(root).example.name], { cwd: root, encoding: "utf8", input: probe });
+  const done = spawnSync(python[0]!, [...python.slice(1), "-", root, name], { cwd: root, encoding: "utf8", input: probe });
   let answer: Record<string, unknown>;
   try {
     answer = JSON.parse((done.stdout ?? "").trim().split("\n").at(-1) ?? "") as Record<string, unknown>;
   } catch {
-    throw new BuildError(`installer check: new_workspace.py's reader gave no answer (exit ${done.status}): ${(done.stderr ?? "").trim().slice(-300)}`);
+    throw new CheckError(`installer check: new_workspace.py's reader gave no answer (exit ${done.status}): ${(done.stderr ?? "").trim().slice(-300)}`);
   }
-  if (answer.refused !== undefined) throw new BuildError(`installer check: new_workspace.py's reader refused the source: ${JSON.stringify(answer)}`);
+  if (answer.refused !== undefined) throw new CheckError(`installer check: new_workspace.py's reader refused the source: ${JSON.stringify(answer)}`);
   return answer as unknown as Expected;
+}
+
+/**
+ * Names electron-builder's folder walker drops wherever it copies a folder, whatever the patterns say: electron-builder
+ * 26.15.3, builder-util/out/fs.js:68 (`if (name === ".DS_Store" || name === ".gitkeep") return null`). Every folder
+ * copy goes through it: extraResources, and the AppImage target's second copy of the whole app folder into its stage
+ * (app-builder-lib/out/targets/appimage/appImageUtil.js:24 and :59), which no extraResources entry reaches. So no file
+ * the installer carries may have one of these names.
+ */
+export const WALKER_DROPS = [".DS_Store", ".gitkeep"];
+
+/** The expected map with no file named so: else no installer would carry it, and the line says what to do instead. */
+export function checkDropped(expected: Expected): string[] {
+  return [...Object.keys(expected.files), expected.bundle]
+    .filter((rel) => WALKER_DROPS.includes(rel.split("/").at(-1)!))
+    .map((rel) => `workspace-template/${rel}: electron-builder's folder copy drops a file named ${rel.split("/").at(-1)} (builder-util/out/fs.js:68), so no installer would carry it; deliver it as a stub under another name (manifest.json "stubs", as stubs/gitignore gives .gitignore)`);
 }
 
 type Kind = "file" | "dir" | "link" | "other";
@@ -135,8 +199,38 @@ export const OUT_TOP: Record<string, "file" | "dir"> = {
   "workspace-template": "dir",
 };
 
-/** out/ as built: exactly OUT_TOP; renderer/ any files; plugins/ exactly the bundled ids, any files; the template as expected; no link anywhere. */
-export function checkOut(out: string, expected: Expected, ids: readonly string[] = BUNDLED_IDS, platform: NodeJS.Platform = process.platform): string[] {
+/** `rel` below `root` as a regular file reached through no link (lstat at each name), or null. */
+function plainFile(root: string, rel: string): string | null {
+  const parts = rel.split("/");
+  let path = root;
+  for (const [i, part] of parts.entries()) {
+    path = join(path, part);
+    try {
+      if (kindOf(path) !== (i < parts.length - 1 ? "dir" : "file")) return null;
+    } catch {
+      return null;
+    }
+  }
+  return path;
+}
+
+/** A file of out/ held to the source file it is copied from, by bytes: null, or the line that says why not. */
+function heldTo(file: string, outRel: string, root: string, rel: string, label: string): string | null {
+  const source = plainFile(root, rel);
+  if (source === null) return `out/${outRel}: no regular file at ${label}${rel} to come from`;
+  return sha256(file) === sha256(source) ? null : `out/${outRel}: not the bytes of ${label}${rel}`;
+}
+
+/**
+ * out/ as built. Bundles are held by place: main.cjs, preload.cjs (and their maps, which the package leaves out),
+ * renderer/index.html and renderer/assets/**, and each plugin's site/main.js where its source is site/main.ts.
+ * Everything else is held to a named source by bytes: icon.png to docs/brand/app-icon.png; every other file of
+ * renderer/ to the frontend's public/ at the same path; every other file of plugins/<id>/ to the frontend's
+ * plugins/<id>/ at the same path; the template to the expected map. Also: exactly OUT_TOP at the top; plugins/ exactly
+ * the bundled ids; no link or other kind; no file named as WALKER_DROPS; no file with a second name (a hard link); and
+ * no link under the frontend's public/ or a plugin's site/ in the checkout, which the build would copy through.
+ */
+export function checkOut(out: string, expected: Expected, ids: readonly string[] = BUNDLED_IDS, platform: NodeJS.Platform = process.platform, sources: Sources = SOURCES): string[] {
   if (!existsSync(out)) return [`${out}: missing (run the build first)`];
   const problems: string[] = [];
   const top = new Map(readdirSync(out).map((name) => [name, kindOf(join(out, name))]));
@@ -146,10 +240,47 @@ export function checkOut(out: string, expected: Expected, ids: readonly string[]
     else if (kind !== want) problems.push(`out/${name}: a ${kind}, not a ${want}`);
   }
   for (const name of Object.keys(OUT_TOP)) if (!top.has(name)) problems.push(`out/${name}: missing`);
-  for (const folder of ["renderer", "plugins"]) {
-    if (top.get(folder) !== "dir") continue;
-    for (const [rel, kind] of entries(join(out, folder))) {
-      if (kind === "link" || kind === "other") problems.push(`out/${folder}/${rel}: a ${kind}`);
+  if (top.get("icon.png") === "file") {
+    const icon = kindOf(sources.icon) === "file" && sha256(join(out, "icon.png")) === sha256(sources.icon);
+    if (!icon) problems.push("out/icon.png: not the bytes of docs/brand/app-icon.png");
+  }
+  for (const [rel, kind] of entries(out)) {
+    const name = rel.split("/").at(-1)!;
+    const path = join(out, ...rel.split("/"));
+    if (kind === "file" && WALKER_DROPS.includes(name)) problems.push(`out/${rel}: a file named ${name}, which electron-builder's folder copy drops`);
+    if (kind === "file" && lstatSync(path).nlink > 1) problems.push(`out/${rel}: a file with another name too (a hard link)`);
+    if (kind === "link" || kind === "other") {
+      if (rel.startsWith("renderer/") || rel.startsWith("plugins/")) problems.push(`out/${rel}: a ${kind}`);
+      continue;
+    }
+    if (kind !== "file") continue;
+    if (rel.startsWith("renderer/")) {
+      const inner = rel.slice("renderer/".length);
+      if (inner === "index.html" || inner.startsWith("assets/")) continue; // vite's bundle, held by place
+      const problem = heldTo(path, rel, sources.frontend, `public/${inner}`, "the frontend's ");
+      if (problem !== null) problems.push(problem);
+    } else if (rel.startsWith("plugins/")) {
+      const [, id, ...rest] = rel.split("/");
+      const inner = rest.join("/");
+      if (inner === "site/main.js" && plainFile(sources.frontend, `plugins/${id}/site/main.ts`) !== null) continue; // esbuild's bundle, held by place
+      const problem = heldTo(path, rel, sources.frontend, `plugins/${id}/${inner}`, "the frontend's ");
+      if (problem !== null) problems.push(problem);
+    }
+  }
+  for (const folder of ["public", ...ids.map((id) => `plugins/${id}/site`)]) {
+    const at = join(sources.frontend, ...folder.split("/"));
+    let kind: Kind;
+    try {
+      kind = kindOf(at);
+    } catch {
+      continue; // no such folder: nothing is copied from it
+    }
+    if (kind !== "dir") {
+      problems.push(`the frontend's ${folder}: a ${kind} in the checkout, which the build would copy through`);
+      continue;
+    }
+    for (const [rel, kind] of entries(at)) {
+      if (kind === "link" || kind === "other") problems.push(`the frontend's ${folder}/${rel}: a ${kind} in the checkout, which the build would copy through`);
     }
   }
   if (top.get("plugins") === "dir") {
@@ -163,11 +294,14 @@ export function checkOut(out: string, expected: Expected, ids: readonly string[]
 
 // --- electron-builder.yml: a strict reader of the YAML this file uses, and the accept-list -------------------------
 
-export type Yaml = string | boolean | Yaml[] | { [key: string]: Yaml };
+export type Yaml = string | boolean | null | Yaml[] | { [key: string]: Yaml };
 
 export class ConfigError extends Error {}
 
-/** A scalar: a quoted string, a flow list of plain scalars, true/false, or a plain scalar that YAML would read as one. */
+/** A plain scalar electron-builder's YAML reader (js-yaml's core schema) reads as null; quoted, each is a string. */
+const NULLS = ["null", "Null", "NULL", "~"];
+
+/** A scalar: a quoted string, a flow list of plain scalars, true/false, null, or a plain scalar that YAML would read as one. */
 function scalar(text: string, where: number): Yaml {
   const fail = (why: string): never => {
     throw new ConfigError(`electron-builder.yml line ${where}: ${why}`);
@@ -190,6 +324,7 @@ function scalar(text: string, where: number): Yaml {
   if (/^[&*!|>{%@`,\]#?-]/.test(text) || text.includes(": ") || text.includes(" #") || text.endsWith(":")) fail(`a value this reader does not read: ${text}`);
   if (text === "true") return true;
   if (text === "false") return false;
+  if (NULLS.includes(text)) return null;
   return text;
 }
 
@@ -308,9 +443,11 @@ export const CONFIG_SHAPE: { [key: string]: Shape } = {
 /** Keys that would put more into the package or change what goes where: refused by name, wherever they appear. */
 export const REFUSED_KEYS = ["extraFiles", "asarUnpack", "extends", "extraMetadata", "app"];
 
+const isMapping = (value: Yaml | undefined): value is { [key: string]: Yaml } => typeof value === "object" && value !== null && !Array.isArray(value);
+
 function shaped(value: Yaml, shape: Shape, where: string, problems: string[]): void {
   if (shape === "string" || shape === "boolean" || shape === "scalar") {
-    const ok = shape === "scalar" ? !Array.isArray(value) && typeof value !== "object" : typeof value === shape;
+    const ok = shape === "scalar" ? value === null || (!Array.isArray(value) && typeof value !== "object") : typeof value === shape;
     if (!ok) problems.push(`electron-builder.yml ${where}: not a ${shape}`);
     return;
   }
@@ -323,7 +460,7 @@ function shaped(value: Yaml, shape: Shape, where: string, problems: string[]): v
     value.forEach((item, i) => shaped(item, shape.list as Shape, `${where}[${i}]`, problems));
     return;
   }
-  if (typeof value !== "object" || Array.isArray(value)) return void problems.push(`electron-builder.yml ${where}: not a mapping`);
+  if (!isMapping(value)) return void problems.push(`electron-builder.yml ${where}: not a mapping`);
   for (const [key, child] of Object.entries(value)) {
     const path = where === "" ? key : `${where}.${key}`;
     if (REFUSED_KEYS.includes(key)) problems.push(`electron-builder.yml ${path}: refused (it would change what the package holds)`);
@@ -333,32 +470,36 @@ function shaped(value: Yaml, shape: Shape, where: string, problems: string[]): v
 }
 
 /**
- * Values this check pins: where the installers go; the folder electron-builder takes installer files from by name
- * (directories.buildResources: installer.nsh, entitlements, license files, Linux package scripts), which must not
- * exist (checkFolders); the icon; the asar; and no publish provider (one puts app-update.yml into the package).
+ * Values this check pins: the installers' names (artifactName, the one string that may hold a `${` macro), where they
+ * go; the folder electron-builder takes installer files from by name (directories.buildResources: installer.nsh,
+ * entitlements, license files, Linux package scripts), which must not exist (checkBeside); the icon; the asar; and no
+ * publish provider (one puts app-update.yml into the package): a plain null, not the string "null".
  */
 export const PINNED: Record<string, Yaml> = {
+  artifactName: "SuperResearch-OS-${version}-${os}-${arch}.${ext}",
   "directories.output": "release",
   "directories.buildResources": "resources",
   icon: "out/icon.png",
   asar: true,
-  publish: "null",
+  publish: null,
 };
 
 /**
- * Folders beside electron-builder.yml that electron-builder reads with no key naming them: the pinned build-resources
- * folder, and app/ or www/, either of which it packages in place of this folder when it holds a package.json
- * (app-builder-lib, computeDefaultAppDirectory). None may exist (lstat, so a link counts too).
+ * Entries beside electron-builder.yml that electron-builder reads with no key naming them: the pinned build-resources
+ * folder; app/ or www/, either of which it packages in place of this folder when it holds a package.json
+ * (app-builder-lib, computeDefaultAppDirectory); and electron-builder.env, which its command line loads into the
+ * environment of what it starts and into `${env.X}` in config strings. None may exist (lstat, so a link counts too).
  */
-export const UNNAMED_FOLDERS: Record<string, string> = {
+export const UNNAMED_BESIDE: Record<string, string> = {
   resources: "a folder electron-builder takes installer files from by name (directories.buildResources)",
   app: "a folder electron-builder packages in place of this one when it holds a package.json",
   www: "a folder electron-builder packages in place of this one when it holds a package.json",
+  "electron-builder.env": "a file electron-builder's command line loads into the environment of what it starts, and into ${env.X} in config strings",
 };
 
-export function checkFolders(client: string): string[] {
+export function checkBeside(client: string): string[] {
   const problems: string[] = [];
-  for (const [name, what] of Object.entries(UNNAMED_FOLDERS)) {
+  for (const [name, what] of Object.entries(UNNAMED_BESIDE)) {
     try {
       lstatSync(join(client, name));
     } catch (error) {
@@ -370,43 +511,36 @@ export function checkFolders(client: string): string[] {
   return problems;
 }
 
-/**
- * Names electron-builder's folder walker drops wherever it copies a folder, extraResources included, whatever the
- * patterns say: electron-builder 26.15.3, builder-util/out/fs.js:68 (`if (name === ".DS_Store" || name === ".gitkeep")
- * return null`). A file named so reaches the package only as an extraResources entry of its own: a `from` that is one
- * file is copied directly (app-builder-lib/out/fileMatcher.js:276-283), with its mode and read bits added for all
- * (builder-util/out/fs.js:135-185). That copy and the folder's run together (Promise.all, fileMatcher.js:270), but
- * the folder copy never writes a dropped name and only makes folders (mkdir recursive, fs.js:252), so neither undoes
- * the other.
- */
-export const WALKER_DROPS = [".DS_Store", ".gitkeep"];
+/** package.json's scripts, exactly: a new one (a `postbuild`, say) runs with the build and could write into out/. */
+export const SCRIPTS: Record<string, string> = {
+  build: "node scripts/build.mjs",
+  start: "node scripts/build.mjs && electron .",
+  typecheck: "tsc --noEmit",
+  test: 'node --test --test-timeout=600000 --import ../frontend/server/testGuard.ts "test/**/*.test.ts"',
+  "test:e2e": 'node --test --test-concurrency=1 "e2e/**/*.test.ts"',
+  package: "node scripts/build.mjs && electron-builder --publish never",
+  "package:dir": "node scripts/build.mjs && electron-builder --dir --publish never",
+};
 
-export interface Resource {
-  from: string;
-  to: string;
+/** Every string of the parsed file with where it is. */
+function strings(value: Yaml, where: string): [string, string][] {
+  if (typeof value === "string") return [[where, value]];
+  if (Array.isArray(value)) return value.flatMap((item, i) => strings(item, `${where}[${i}]`));
+  if (isMapping(value)) return Object.entries(value).flatMap(([key, child]) => strings(child, where === "" ? key : `${where}.${key}`));
+  return [];
 }
-
-/** extraResources as it must be: the template's folder, then one entry for each of its files whose name the walker drops. */
-export function templateResources(expected: Expected): Resource[] {
-  const dropped = [...Object.keys(expected.files), expected.bundle].filter((rel) => WALKER_DROPS.includes(rel.split("/").at(-1)!)).sort();
-  return [
-    { from: "out/workspace-template", to: "workspace-template" },
-    ...dropped.map((rel) => ({ from: `out/workspace-template/${rel}`, to: `workspace-template/${rel}` })),
-  ];
-}
-
-const shown = (entry: Resource) => `{from: ${entry.from}, to: ${entry.to}}`;
 
 /** package.json keys through which electron-builder packs a project's dependencies (node_modules) into app.asar. */
 const DEPENDENCY_KEYS = ["dependencies", "optionalDependencies", "peerDependencies", "bundleDependencies", "bundledDependencies"];
 
 /**
- * electron-builder.yml and package.json against the accept-list: every key known, the sources only out/… (no `..`) and
- * package.json, the template out of the asar, extraResources exactly templateResources(expected); in package.json no
- * build key (it would replace this file), no dependencies, and neither package for which electron-builder extends the
- * configuration with a preset of its own (react-scripts, electron-webpack).
+ * electron-builder.yml and package.json against the accept-list: every key known, the pinned values, no `${` macro but
+ * artifactName's, the sources only out/… (no `..`) and package.json, the template out of the asar, extraResources
+ * exactly the template's folder; in package.json the scripts exactly SCRIPTS, no build key (it would replace this
+ * file), no dependencies, and neither package for which electron-builder extends the configuration with a preset of
+ * its own (react-scripts, electron-webpack).
  */
-export function checkConfig(configText: string, packageJson: string, expected: Expected): string[] {
+export function checkConfig(configText: string, packageJson: string): string[] {
   const problems: string[] = [];
   let config: Yaml;
   try {
@@ -417,10 +551,13 @@ export function checkConfig(configText: string, packageJson: string, expected: E
   }
   shaped(config, CONFIG_SHAPE, "", problems);
   for (const [path, want] of Object.entries(PINNED)) {
-    const value = path.split(".").reduce<Yaml | undefined>((node, key) => (typeof node === "object" && !Array.isArray(node) ? node[key] : undefined), config);
+    const value = path.split(".").reduce<Yaml | undefined>((node, key) => (isMapping(node) ? node[key] : undefined), config);
     if (value !== want) problems.push(`electron-builder.yml ${path}: not ${JSON.stringify(want)} (a value this check pins)`);
   }
-  if (typeof config === "object" && !Array.isArray(config)) {
+  for (const [where, text] of strings(config, "")) {
+    if (where !== "artifactName" && text.includes("${")) problems.push(`electron-builder.yml ${where}: a \${ macro (electron-builder expands it, \${env.X} from the environment)`);
+  }
+  if (isMapping(config)) {
     const files = Array.isArray(config.files) ? config.files : [];
     for (const pattern of files) {
       if (typeof pattern !== "string") continue;
@@ -430,18 +567,8 @@ export function checkConfig(configText: string, packageJson: string, expected: E
     }
     if (!files.includes("!out/workspace-template/**")) problems.push("electron-builder.yml files: the template is not kept out of app.asar (!out/workspace-template/**)");
     const extra = Array.isArray(config.extraResources) ? config.extraResources : [];
-    const wanted = templateResources(expected).map(shown);
-    const given = extra.map((item) => (typeof item === "object" && !Array.isArray(item) ? shown(item as unknown as Resource) : JSON.stringify(item)));
-    const left = [...wanted];
-    for (const entry of given) {
-      const at = left.indexOf(entry);
-      if (at >= 0) left.splice(at, 1);
-      else problems.push(`electron-builder.yml extraResources: ${entry} is neither the template's folder nor a file of it the walker drops (or it is there twice)`);
-    }
-    for (const entry of left) {
-      const name = entry.slice(entry.lastIndexOf("/") + 1, -1);
-      problems.push(`electron-builder.yml extraResources: missing ${entry}${WALKER_DROPS.includes(name) ? ` (the folder's copy drops ${name})` : ""}`);
-    }
+    const folder = extra.filter((item) => isMapping(item) && item.from === "out/workspace-template" && item.to === "workspace-template");
+    if (extra.length !== 1 || folder.length !== 1) problems.push("electron-builder.yml extraResources: not exactly the template's folder (from: out/workspace-template, to: workspace-template)");
   }
   let pkg: Record<string, unknown>;
   try {
@@ -449,6 +576,9 @@ export function checkConfig(configText: string, packageJson: string, expected: E
   } catch {
     return [...problems, "package.json: not JSON"];
   }
+  const scripts = (typeof pkg.scripts === "object" && pkg.scripts !== null ? pkg.scripts : {}) as Record<string, unknown>;
+  const sorted = (map: Record<string, unknown>) => JSON.stringify(Object.entries(map).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  if (sorted(scripts) !== sorted(SCRIPTS)) problems.push("package.json: scripts are not exactly the ones this check pins (a new one runs with npm and could write into out/)");
   if ("build" in pkg) problems.push("package.json: a build key (electron-builder configuration outside electron-builder.yml)");
   for (const key of DEPENDENCY_KEYS) if (key in pkg) problems.push(`package.json: ${key} (electron-builder packs a project's dependencies into app.asar)`);
   const named = (key: string) => Object.keys((pkg[key] ?? {}) as object);
@@ -467,24 +597,45 @@ export interface Accepted {
   what: string;
   /** A folder that must hold nothing. */
   empty?: boolean;
+  /** Where it is held, and how: in the unpacked app ("unpacked") or an installer (by extension), required or optional. A name pattern that is required needs at least one entry. */
+  forms: Record<string, "required" | "optional">;
 }
 
+/** Where a resources folder is read: the unpacked app, or inside an installer of this extension. */
+export type Form = "unpacked" | ".deb" | ".AppImage" | ".dmg" | ".exe";
+
 /**
- * What each OS's resources folder holds beside app.asar and workspace-template/, from the six desktop rows of PR 7's
- * commit A (the unpacked app's top level, the same on both rows of an OS). Anything else fails.
+ * What each OS's resources folder holds beside app.asar and workspace-template/, from the desktop rows of PR 7 (the
+ * unpacked app, and each installer opened): required where every row showed it, optional only where the rows and
+ * electron-builder's source show it may or may not be there. Anything else fails.
  */
 export const PACKAGED_ENTRIES: Partial<Record<NodeJS.Platform, Accepted[]>> = {
   darwin: [
-    { name: "icon.icns", kind: "file", what: "the app icon, which electron-builder makes from out/icon.png" },
+    { name: "icon.icns", kind: "file", what: "the app icon, which electron-builder makes from out/icon.png", forms: { unpacked: "required", ".dmg": "required" } },
     {
       name: /^[a-z]{2,3}(_[A-Z]{2}|_[0-9]{3})?\.lproj$/,
       kind: "dir",
       empty: true,
-      what: "a locale folder of Electron's app bundle (af.lproj to zh_TW.lproj), by which macOS lists the languages the app offers; each is empty in Electron 44.4.5's own bundle",
+      what: "a locale folder of Electron's app bundle (af.lproj to zh_TW.lproj, 55 in the rows), by which macOS lists the languages the app offers; each is empty",
+      forms: { unpacked: "required", ".dmg": "required" },
     },
   ],
-  linux: [{ name: "apparmor-profile", kind: "file", what: "the AppArmor profile electron-builder adds for Linux, which the .deb installs so that Chromium's sandbox works on Ubuntu 24.04" }],
-  win32: [{ name: "elevate.exe", kind: "file", what: "electron-builder's helper for NSIS targets that starts a program with administrator rights (electron-updater runs an update's installer with it)" }],
+  linux: [
+    {
+      name: "apparmor-profile",
+      kind: "file",
+      what: "the deb target's AppArmor profile, which the .deb installs so that Chromium's sandbox works on Ubuntu 24.04; written into the unpacked app by that target (app-builder-lib/out/targets/FpmTarget.js:145), so in an AppImage only when that target wrote it before the AppImage's copy (targets are built in parallel)",
+      forms: { unpacked: "required", ".deb": "required", ".AppImage": "optional" },
+    },
+  ],
+  win32: [
+    {
+      name: "elevate.exe",
+      kind: "file",
+      what: "electron-builder's helper for NSIS targets that starts a program with administrator rights (electron-updater runs an update's installer with it)",
+      forms: { unpacked: "required", ".exe": "required" },
+    },
+  ],
 };
 
 const accepts = (entry: Accepted, name: string) => (typeof entry.name === "string" ? entry.name === name : entry.name.test(name));
@@ -526,20 +677,25 @@ export function asarPaths(file: string): string[] {
 }
 
 /**
- * An app's resources folder, unpacked or inside an installer: app.asar a file (holding no out/workspace-template),
- * workspace-template/ a folder as expected, and beside them only the entries the OS's table accepts, each of its kind
- * (a folder the table marks empty holding nothing); anything unread or unnamed fails.
+ * An app's resources folder, unpacked or inside an installer (`form`): app.asar a file (holding no
+ * out/workspace-template), workspace-template/ a folder as expected, and beside them only the entries the OS's table
+ * holds for this form, each of its kind (a folder the table marks empty holding nothing), each required one there;
+ * anything unread or unnamed fails.
  */
-export function checkPackaged(resources: string, expected: Expected, platform: NodeJS.Platform, named: Accepted[] | undefined = PACKAGED_ENTRIES[platform]): string[] {
+export function checkPackaged(resources: string, expected: Expected, platform: NodeJS.Platform, form: Form = "unpacked", named: Accepted[] | undefined = PACKAGED_ENTRIES[platform]): string[] {
   if (named === undefined) return [`no accepted entries for ${platform}`];
+  const here = named.filter((entry) => entry.forms[form] !== undefined);
   const problems: string[] = [];
   const present = new Map((existsSync(resources) ? readdirSync(resources) : []).map((name) => [name, kindOf(join(resources, name))]));
   for (const [name, kind] of present) {
     if (name === "app.asar" || name === "workspace-template") continue;
-    const entry = named.find((accepted) => accepts(accepted, name));
+    const entry = here.find((accepted) => accepts(accepted, name));
     if (entry === undefined) problems.push(`resources/${name}: not an entry the package may hold`);
     else if (kind !== entry.kind) problems.push(`resources/${name}: a ${kind}, not a ${entry.kind}`);
     else if (entry.empty === true && readdirSync(join(resources, name)).length > 0) problems.push(`resources/${name}: not empty`);
+  }
+  for (const entry of here) {
+    if (entry.forms[form] === "required" && ![...present.keys()].some((name) => accepts(entry, name))) problems.push(`resources/${String(entry.name)}: missing (${entry.what.split(",")[0]})`);
   }
   const asar = present.get("app.asar");
   if (asar === undefined) problems.push("resources/app.asar: missing");
@@ -558,6 +714,29 @@ export function checkPackaged(resources: string, expected: Expected, platform: N
   else if (template !== "dir") problems.push(`resources/workspace-template: a ${template}, not a dir`);
   else problems.push(...checkTemplate(join(resources, "workspace-template"), expected, platform));
   return problems;
+}
+
+/** The folder's two digests, as the assembled step prints them: of its sorted lines with the executable bit, and bytes only. */
+export function digests(folder: string): string {
+  const lines: [string, string][] = entries(folder)
+    .filter(([, kind]) => kind !== "dir")
+    .map(([rel, kind]) => {
+      const path = join(folder, ...rel.split("/"));
+      if (kind === "file") return [`${rel} ${lstatSync(path).mode & 0o100 ? "x" : "-"} ${sha256(path)}`, `${rel} ${sha256(path)}`];
+      return kind === "link" ? [`${rel} l ${readlinkSync(path)}`, `${rel} l ${readlinkSync(path)}`] : [`${rel} ? -`, `${rel} ? -`];
+    });
+  const hash = (text: string[]) => createHash("sha256").update(text.sort().join("\n")).digest("hex");
+  return `digest ${hash(lines.map(([withBit]) => withBit))} entries=${lines.length}; bytes ${hash(lines.map(([, bytes]) => bytes))}`;
+}
+
+/** The unpacked app's resources folder under electron-builder's `release` folder: the one holding app.asar. */
+export function resourcesFolder(release: string): string | null {
+  for (const entry of readdirSync(release).sort()) {
+    for (const candidate of [join(release, entry, "resources"), join(release, entry, "SuperResearch OS.app", "Contents", "Resources")]) {
+      if (existsSync(join(candidate, "app.asar"))) return candidate;
+    }
+  }
+  return null;
 }
 
 /** What a row prints of a resources folder, for reading the rows against one another: its top level, what the *.lproj folders hold, and the template's digests. */
@@ -590,14 +769,20 @@ export interface Opened {
 export type Opener = (installer: string, into: string) => Opened;
 
 function program(name: string, path?: string): string {
-  const found = path ?? which(name, process.env.PATH ?? "");
-  if (found === null || !existsSync(found)) throw new BuildError(`${name} not found, so this installer cannot be opened here`);
+  const found = path ?? findProgram(name);
+  if (found === null || !existsSync(found)) throw new CheckError(`${name} not found, so this installer cannot be opened here`);
   return found;
 }
 
-function run(file: string, args: string[], cwd: string): void {
-  const done = spawnSync(file, args, { cwd, encoding: "utf8", stdio: ["ignore", "ignore", "pipe"], maxBuffer: 64 << 20, timeout: 10 * 60_000 });
-  if (done.status !== 0) throw new BuildError(`${basename(file)} ${args[0]} exited ${done.error ? done.error.message : String(done.status ?? done.signal)}: ${(done.stderr ?? "").trim().slice(-300)}`);
+/**
+ * A tool the openers start, with a deadline: anything but exit 0 fails, an exit with no status included (killed by a
+ * signal, or past the deadline), with what it said last on stderr.
+ */
+export function runTool(file: string, args: string[], cwd: string, timeout = 10 * 60_000): void {
+  const done = spawnSync(file, args, { cwd, encoding: "utf8", stdio: ["ignore", "ignore", "pipe"], maxBuffer: 64 << 20, timeout });
+  if (done.status === 0) return;
+  const how = done.error ? done.error.message : done.status === null ? `on ${done.signal ?? "no status"}` : String(done.status);
+  throw new CheckError(`${basename(file)} ${args[0]} exited ${how}: ${(done.stderr ?? "").trim().slice(-300)}`);
 }
 
 function files(folder: string): string[] {
@@ -609,41 +794,58 @@ function files(folder: string): string[] {
 }
 
 /** How each installer is opened, every extraction under `into`. */
+/** A disk image's mount, detached; forced when a plain detach fails. */
+function detach(hdiutil: string, mount: string, cwd: string): void {
+  try {
+    runTool(hdiutil, ["detach", mount], cwd);
+  } catch {
+    runTool(hdiutil, ["detach", "-force", mount], cwd);
+  }
+}
+
+/**
+ * A disk image attached read-only at a mount point this check names, under `into`: an attach that fails or runs out
+ * of time after mounting is still detached there, by that name, before its failure is reported.
+ */
+export function openDmg(hdiutil: string, timeout?: number): Opener {
+  return (file, into) => {
+    const mount = join(into, "mount");
+    mkdirSync(mount);
+    try {
+      runTool(hdiutil, ["attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mount, file], into, timeout);
+    } catch (error) {
+      try {
+        detach(hdiutil, mount, into);
+      } catch {
+        // nothing was mounted there, or the detach failed too: the attach's failure is the one reported
+      }
+      throw error;
+    }
+    return { root: mount, close: () => detach(hdiutil, mount, into) };
+  };
+}
+
+/** How each installer is opened, every extraction under `into`. */
 export const OPENERS: Record<string, Opener> = {
   ".deb": (file, into) => {
-    run(program("dpkg-deb"), ["-x", file, into], into);
+    runTool(program("dpkg-deb"), ["-x", file, into], into);
     return { root: into };
   },
   ".AppImage": (file, into) => {
     chmodSync(file, 0o755);
-    run(file, ["--appimage-extract"], into); // the AppImage's own runtime writes squashfs-root/ here; no FUSE needed
+    runTool(file, ["--appimage-extract"], into); // the AppImage's own runtime writes squashfs-root/ here; no FUSE needed
     return { root: join(into, "squashfs-root") };
   },
-  ".dmg": (file, into) => {
-    const hdiutil = program("hdiutil", "/usr/bin/hdiutil"); // by its full path, never a bare name on macOS
-    const mount = join(into, "mount");
-    mkdirSync(mount);
-    run(hdiutil, ["attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", mount, file], into);
-    return {
-      root: mount,
-      close: () => {
-        try {
-          run(hdiutil, ["detach", mount], into);
-        } catch {
-          run(hdiutil, ["detach", "-force", mount], into);
-        }
-      },
-    };
-  },
+  ".dmg": (file, into) => openDmg(program("hdiutil", "/usr/bin/hdiutil"))(file, into), // by its full path, never a bare name on macOS
   ".exe": (file, into) => {
     // NSIS: the installer holds the app as one more 7-Zip archive, $PLUGINSDIR/app-<arch>.7z.
     const sevenZip = program("7z");
     const outer = join(into, "installer");
-    run(sevenZip, ["x", "-y", `-o${outer}`, file], into);
+    runTool(sevenZip, ["x", "-y", `-o${outer}`, file], into);
     const packages = files(outer).filter((path) => /^app-[A-Za-z0-9]+\.7z$/.test(basename(path)));
-    if (packages.length !== 1) throw new BuildError(`${packages.length} app packages (app-*.7z) in the NSIS installer, not one`);
+    if (packages.length !== 1) throw new CheckError(`${packages.length} app packages (app-*.7z) in the NSIS installer, not one`);
     const app = join(into, "app");
-    run(sevenZip, ["x", "-y", `-o${app}`, packages[0]!], into);
+    runTool(sevenZip, ["x", "-y", `-o${app}`, packages[0]!], into);
     return { root: app };
   },
 };
@@ -656,7 +858,7 @@ export function findResources(root: string, depth = 8): string[] {
     try {
       names = readdirSync(dir).sort();
     } catch (error) {
-      throw new BuildError(`cannot list ${relative(root, dir).split("\\").join("/") || "."}: ${(error as NodeJS.ErrnoException).code ?? String(error)}`);
+      throw new CheckError(`cannot list ${relative(root, dir).split("\\").join("/") || "."}: ${(error as NodeJS.ErrnoException).code ?? String(error)}`);
     }
     if ((basename(dir) === "resources" || basename(dir) === "Resources") && names.includes("app.asar") && kindOf(join(dir, "app.asar")) === "file") found.push(dir);
     if (level === depth) return;
@@ -693,15 +895,15 @@ export function checkInstallers(release: string, scratch: string, expected: Expe
         }
         log(`${name}: ${relative(opened.root, found[0]!).split("\\").join("/")}`);
         for (const line of describeResources(found[0]!)) log(`${name}: ${line}`);
-        problems.push(...checkPackaged(found[0]!, expected, platform).map((problem) => `${name}: ${problem}`));
+        problems.push(...checkPackaged(found[0]!, expected, platform, ext as Form).map((problem) => `${name}: ${problem}`));
       } catch (error) {
-        if (!(error instanceof BuildError)) throw error;
+        if (!(error instanceof CheckError)) throw error;
         problems.push(`${name}: ${error.message}`);
       } finally {
         try {
           opened?.close?.();
         } catch (error) {
-          if (!(error instanceof BuildError)) throw error;
+          if (!(error instanceof CheckError)) throw error;
           problems.push(`${name}: ${error.message}`);
         }
       }
@@ -722,9 +924,10 @@ function main(argv: string[]): number {
     const expected = expectedTemplate();
     return report(
       [
+        ...checkDropped(expected),
         ...checkOut(join(CLIENT, "out"), expected),
-        ...checkConfig(readFileSync(join(CLIENT, "electron-builder.yml"), "utf8"), readFileSync(join(CLIENT, "package.json"), "utf8"), expected),
-        ...checkFolders(CLIENT),
+        ...checkConfig(readFileSync(join(CLIENT, "electron-builder.yml"), "utf8"), readFileSync(join(CLIENT, "package.json"), "utf8")),
+        ...checkBeside(CLIENT),
       ],
       `out/ with ${Object.keys(expected.files).length} template files and the bundle; electron-builder.yml; package.json`,
     );
@@ -750,7 +953,7 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(
   try {
     process.exitCode = main(process.argv.slice(2));
   } catch (error) {
-    if (!(error instanceof BuildError)) throw error;
+    if (!(error instanceof CheckError)) throw error;
     console.error(error.message);
     process.exitCode = 1;
   }

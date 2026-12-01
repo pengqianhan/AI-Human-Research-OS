@@ -116,45 +116,71 @@ pinned Python ([scripts/workspace-template.ts](scripts/workspace-template.ts)).
 The installer carries it beside `app.asar`, as `workspace-template/` in the
 app's resources folder, since Python reads no file inside an asar
 (`extraResources` in [electron-builder.yml](electron-builder.yml)).
-electron-builder's folder copy drops every file named `.gitkeep` or
-`.DS_Store`, whatever the patterns say (`WALKER_DROPS` in
+
+electron-builder copies a folder through one walker that drops every file
+named `.gitkeep` or `.DS_Store`, whatever the patterns say (`WALKER_DROPS` in
 [scripts/check-installer.ts](scripts/check-installer.ts) names the source
-line), so each such file of the template has an `extraResources` entry of its
-own; the check below fails until a new one has.
+line), and the AppImage target copies the whole app folder through it a second
+time into its stage (`app-builder-lib/out/targets/appimage/appImageUtil.js`,
+lines 24 and 59), past anything `extraResources` could add. That copy makes no
+empty folder, adds read for everyone and execute for group and others where
+the owner has it, and `mksquashfs -all-root` makes root the owner. So the
+template holds no file with either name (its three `.gitkeep` placeholders
+come as stubs: [../workspace-template/README.md](../workspace-template/README.md),
+"What is copied"), and since a template folder with no file would not survive
+an AppImage, the manifest must never rely on one.
 
 ### The installer check
 
 `node scripts/check-installer.ts`, after `npm run build`, fails on anything
 the build or the packaging config could put into an installer that is not on
 its list. CI's required job runs it, with its tests
-([test/checkInstaller.test.ts](test/checkInstaller.test.ts)).
+([test/checkInstaller.test.ts](test/checkInstaller.test.ts)). What it holds:
+**bundles are held by place; everything else in `out/` is held to a named
+source by bytes.** The bundles are `main.cjs` and `preload.cjs` (and their
+maps, which the package leaves out), `renderer/index.html` and
+`renderer/assets/`, and each plugin's `site/main.js` where its source is
+`site/main.ts`. The check reads the checkout's files on disk and starts uv
+and nothing else.
 
-- **`out/`** holds exactly the names the build writes, each of its kind;
-  `plugins/` exactly the bundled plugins; no link under `renderer/` or
-  `plugins/`.
+- **`out/`** holds exactly the names the build writes, each of its kind, and
+  `plugins/` exactly the bundled plugins. `icon.png` has the bytes of
+  `docs/brand/app-icon.png`; every other file of `renderer/` has the bytes of
+  the regular file at the same path under `os-ui/frontend/public/`; every
+  other file of `plugins/<id>/` has the bytes of the regular file at the same
+  path under `os-ui/frontend/plugins/<id>/`. No file in `out/` is a link,
+  has a second name (a hard link), or is named `.gitkeep` or `.DS_Store`; and
+  no link may sit anywhere under the checkout's `os-ui/frontend/public/` or a
+  plugin's `site/`, which the build would copy through.
 - **`out/workspace-template/`** holds exactly the files `new_workspace.py`'s
   own reader (`read_plan` and `read_source`, run through the pinned Python)
   needs to build a workspace with and without the example, each with the
   source's bytes and executable bit (the bit is not compared on Windows,
   where neither Node nor Python reports one), and the bundle; no link and
-  nothing else. The check reads neither the assembler's code nor its output
-  to know what to expect.
+  nothing else. None of those files may be named `.gitkeep` or `.DS_Store`:
+  the line says why and to deliver it as a stub instead. The check shares no
+  code with the assembler ([scripts/workspace-template.ts](scripts/workspace-template.ts)):
+  its hash, its lookup of uv and of the pin, and its paths are its own, so it
+  reads neither the assembler's code nor its output to know what to expect.
 - **`electron-builder.yml`** holds only keys the check knows, at every
   level, read by a strict reader of the YAML the file uses. The keys that
   would add to the package (`extraFiles`, `asarUnpack`, `extends`,
   `directories.app`, `extraMetadata`, a per-platform `files` or
   `extraResources`) fail by name. `files` sources are only `out/…` and
   `package.json`, with the template kept out of `app.asar`; `extraResources`
-  is exactly the template's folder and one entry per file of it with a name
-  the folder copy drops, computed from the expected files. The output folder,
-  the build-resources folder, the icon, `asar`, and `publish` are pinned.
-- **Beside `electron-builder.yml`**, none of the folders electron-builder
-  reads with no key naming them exists: `resources/` (it takes installer
-  files from it by name) and `app/` or `www/` (it packages either in place of
-  this folder when it holds a `package.json`).
-- **`package.json`** has no `build` key, no dependencies, and neither
-  `react-scripts` nor `electron-webpack` (electron-builder would extend the
-  configuration with its preset).
+  is exactly the template's folder. `artifactName`, the output folder, the
+  build-resources folder, the icon, `asar`, and `publish` (a plain `null`)
+  are pinned, and no other string holds a `${` macro (electron-builder
+  expands `${env.X}` from the environment).
+- **Beside `electron-builder.yml`**, nothing electron-builder reads with no
+  key naming it exists: `resources/` (it takes installer files from it by
+  name), `app/` or `www/` (it packages either in place of this folder when it
+  holds a `package.json`), and `electron-builder.env` (its command line loads
+  it into the environment of what it starts).
+- **`package.json`**'s `scripts` are exactly today's (a new one, such as a
+  `postbuild`, runs with npm and could write into `out/`); it has no `build`
+  key, no dependencies, and neither `react-scripts` nor `electron-webpack`
+  (electron-builder would extend the configuration with its preset).
 - **What was packaged**, on each row of the
   [desktop workflow](../../.github/workflows/desktop.yml) after electron-builder
   (`check-installer.ts packaged release`, then `installers release <scratch>`):
@@ -164,23 +190,34 @@ its list. CI's required job runs it, with its tests
   `.dmg` attached read-only with `hdiutil`, the NSIS `.exe` and the app
   archive inside it with 7-Zip). Each holds `app.asar` (whose header lists no
   `out/workspace-template`), `workspace-template/` held to the expected files
-  as above, and beside them only what the OS's table in the script names,
-  each with what it is: `apparmor-profile` on Linux, `elevate.exe` on
-  Windows, `icon.icns` and Electron's empty `*.lproj` locale folders on macOS.
-  An installer it cannot open, or a kind of installer the row should have
-  built and did not, fails.
+  as above, and beside them only what the OS's table in the script names for
+  that form, each with what it is and each required one there:
+  `apparmor-profile` in the unpacked app and the `.deb` (optional in an
+  AppImage only: the deb target writes it while the AppImage copies, in
+  parallel), `elevate.exe` on Windows, `icon.icns` and Electron's empty
+  `*.lproj` locale folders on macOS. An installer it cannot open, or a kind
+  of installer the row should have built and did not, fails.
 
 What it trusts, and what it does not see:
 
 - **It guards the build script, the packaging config, and the template's
-  manifest, on a clean checkout** (CI's). It answers: can a change to
-  `build.mjs`, `electron-builder.yml`, or the manifest put a file into the
-  installer that is not on the list? It does not vouch for a local build
-  from a checkout that holds untracked or ignored files (the frontend's
-  `public/` caches, for one), nor see a `-c.<key>=` override that a command
-  line in a workflow or a script passes to electron-builder. On the desktop
-  rows, the check of what was packaged sees what such an override puts into
-  the resources folder or the template; not a file put elsewhere in the app
+  manifest, on a clean checkout** (CI's). It answers: does every file in
+  `out/` that is not a bundle have the bytes of the named source it comes
+  from, does every bundle sit in its place, and can the packaging config or
+  `package.json` put anything into the installer but `out/`'s app files and
+  the template? It does not say what a bundle holds.
+- **What stays open.** The contents of `main.cjs`, `preload.cjs`,
+  `renderer/index.html`, `renderer/assets/`, and each plugin's
+  `site/main.js`: an import of a file outside `os-ui/` passes, and so does a
+  build script that writes into one of those places. The toolchain a
+  lockfile names (vite, esbuild, electron-builder) is trusted as installed.
+  A change that also edits the check, its tests, or the workflow steps that
+  run it is not caught by them. A local build from a checkout that holds
+  untracked or ignored files (the frontend's `public/` caches, for one) is
+  checked against those files. A `-c.<key>=` override that a command line in
+  a workflow or a script passes to electron-builder is not read; on the
+  desktop rows, the check of what was packaged sees what it puts into the
+  resources folder or the template, but not a file put elsewhere in the app
   (`extraFiles` lands beside the executable), nor what `app.asar` holds
   besides the template's absence.
 - **The assembled folder is as trusted as the app's own code.** Whoever can

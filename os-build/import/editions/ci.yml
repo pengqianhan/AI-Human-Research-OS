@@ -108,6 +108,6 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build
           node scripts/check-installer.ts
-          node --test test/checkInstaller.test.ts
+          node --test test/checkInstaller.test.ts test/workspaceTemplate.test.ts
           node scripts/workspace-template.ts copy out/workspace-template "$RUNNER_TEMP/workspace-template"
           node scripts/workspace-template.ts compare "$RUNNER_TEMP/workspace-template" "$RUNNER_TEMP/template-builds"

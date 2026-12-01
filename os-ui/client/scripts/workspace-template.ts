@@ -79,9 +79,32 @@ function plainFile(root: string, rel: string): Stats | null {
   }
 }
 
-/** Copies each source file to `dest` at the same relative path with its mode. A source that is a link, sits below one, or is not a regular file is refused. */
+const NAME = /^[A-Za-z0-9._-]+$/;
+const DEVICES = new Set(["con", "prn", "aux", "nul", ...Array.from({ length: 10 }, (_, i) => `com${i}`), ...Array.from({ length: 10 }, (_, i) => `lpt${i}`)]);
+
+/** Why `rel` is not a relative POSIX path of manifest names, or null: new_workspace.py's path_problem, the same rule in the same order. */
+export function pathProblem(rel: unknown): string | null {
+  if (typeof rel !== "string" || rel === "" || rel.includes("\0") || rel.includes("\\")) return "not-a-path";
+  if (rel.startsWith("/") || /^[A-Za-z]:/.test(rel)) return "absolute";
+  const parts = rel.split("/");
+  if (parts.includes("..")) return "dotdot";
+  if (parts.some((part) => part === "" || part === ".")) return "not-a-path";
+  if (parts.some((part) => !NAME.test(part) || part.endsWith(".") || DEVICES.has(part.split(".")[0]!.toLowerCase()))) return "not-a-name";
+  if (parts.some((part) => part.toLowerCase() === ".git")) return "git-path";
+  return null;
+}
+
+/**
+ * Copies each source file to `dest` at the same relative path with its mode. Every path is first held to the
+ * manifest's path rules (pathProblem), all of them before anything is copied; a source that is a link, sits below
+ * one, or is not a regular file is refused.
+ */
 export function assemble(root: string, dest: string, manifest: Manifest = readManifest(root)): string[] {
   const files = templateSources(manifest);
+  for (const rel of files) {
+    const problem = pathProblem(rel);
+    if (problem !== null) throw new BuildError(`build: the workspace template's source ${JSON.stringify(rel)} is not a path the manifest may name (${problem})`);
+  }
   for (const rel of files) {
     const info = plainFile(root, rel);
     if (info === null) throw new BuildError(`build: the workspace template's source ${rel} is missing, a link, or not a regular file`);

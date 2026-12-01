@@ -797,15 +797,24 @@ display). A plain log lives in `<userData>/logs/main.log` (truncated past
   repository; Python reads no file inside an asar. These are the only Python
   scripts the package carries, and the app does not run them yet: every other
   script and every research file is read from the chosen workspace.
-  electron-builder's folder copy drops files named `.gitkeep` or `.DS_Store`,
-  so each such file of the template has an `extraResources` entry of its own.
-  Beside `app.asar` and the template, the resources folder holds only
-  `apparmor-profile` (Linux), `elevate.exe` (Windows), or `icon.icns` and
-  Electron's empty `*.lproj` folders (macOS). [README.md](README.md), "The
-  installer check", says how `ci.yml` holds `out/` and the packaging config to
-  this list, and how `desktop.yml` holds the unpacked app and each installer
-  to it. The Windows rows check out with `core.autocrlf` off, so every
-  installer's template is the committed bytes.
+  electron-builder's folder copies (`extraResources`, and the AppImage
+  target's second copy of the whole app) drop files named `.gitkeep` or
+  `.DS_Store` and make no empty folder, so the template holds no such file and
+  relies on no empty folder: the project template's placeholders come as
+  stubs. Beside `app.asar` and the template, the resources folder holds only
+  `apparmor-profile` (Linux; optional in an AppImage), `elevate.exe`
+  (Windows), or `icon.icns` and Electron's empty `*.lproj` folders (macOS).
+  The Windows rows check out with `core.autocrlf` off, so every installer's
+  template is the committed bytes.
+- The installer check ([README.md](README.md), "The installer check") holds
+  this list: in `ci.yml`, `out/` and the packaging config; in `desktop.yml`,
+  the unpacked app and each installer. Bundles are held by place; everything
+  else in `out/` is held to a named source by bytes. What stays open: what
+  `main.cjs`, `preload.cjs`, `renderer/index.html`, `renderer/assets/`, and
+  each plugin's `site/main.js` contain (an import of a file outside `os-ui/`,
+  or a build script writing into one of those places, passes); the toolchain
+  a lockfile names; and a change that also edits the check, its tests, or the
+  workflow steps that run it.
 - Version skew: renderer and endpoint code are the app's, scripts are the
   workspace's. Settings shows the app version; rebuild the app after
   pulling os-ui changes.
