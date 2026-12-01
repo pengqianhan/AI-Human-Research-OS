@@ -47,14 +47,21 @@ test("macOS gets an app menu; others get Quit and About under File and Help", ()
 test("items call their actions", () => {
   const log: string[] = [];
   const items = menuTemplate({ platform: "linux", appName: "SuperResearch OS", recent: ["/a", "/b"], hasWorkspace: true, notifications: false, actions: actions(log) });
-  click(find(items, "Open Research OS Folder…"));
+  click(find(items, "Open Workspace…"));
   click(find(items, "/b"));
   click(find(items, "Regenerate Snapshot"));
   click(find(items, "System and Prerequisites"));
   click(find(items, "Notify When Agent Turns End"), true);
   assert.deepEqual(log, ["open", "recent:/b", "regenerate", "system", "notify:true"]);
   assert.equal(find(items, "Notify When Agent Turns End")?.checked, false);
-  assert.equal(find(items, "Open Research OS Folder…")?.accelerator, "CmdOrCtrl+O");
+});
+
+test("the File menu's open item reads Open Workspace…, as the Welcome page names it (design §6 S3, B)", () => {
+  const items = menuTemplate({ platform: "darwin", appName: "SuperResearch OS", recent: [], hasWorkspace: false, notifications: true, actions: actions([]) });
+  const file = items.find((item) => item.label === "File")!.submenu as MenuItemConstructorOptions[];
+  assert.equal(file[0]!.label, "Open Workspace…");
+  assert.equal(file[0]!.accelerator, "CmdOrCtrl+O");
+  assert.equal(find(items, "Open Research OS Folder…"), undefined);
 });
 
 test("without a folder, folder actions are disabled and Open Recent says it is empty", () => {

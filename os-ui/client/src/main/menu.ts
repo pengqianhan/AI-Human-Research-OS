@@ -53,7 +53,8 @@ export function menuTemplate(options: {
     {
       label: "File",
       submenu: [
-        { label: "Open Research OS Folder…", accelerator: "CmdOrCtrl+O", click: () => actions.openWorkspace() },
+        // Design §6 S3, alternative B (chosen 2026-11-26): the menu and the Welcome page name it the same way.
+        { label: "Open Workspace…", accelerator: "CmdOrCtrl+O", click: () => actions.openWorkspace() },
         { label: "Open Recent", submenu: recent },
         { type: "separator" },
         { label: `Reveal Folder in ${fileManager}`, enabled: options.hasWorkspace, click: () => actions.revealWorkspace() },
