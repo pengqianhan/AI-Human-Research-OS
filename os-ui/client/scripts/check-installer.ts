@@ -648,11 +648,16 @@ export const OPENERS: Record<string, Opener> = {
   },
 };
 
-/** Every folder named resources or Resources below `root` (links not followed) that holds app.asar as a file. */
+/** Every folder named resources or Resources below `root` (links not followed) that holds app.asar as a file; a folder it cannot list fails. */
 export function findResources(root: string, depth = 8): string[] {
   const found: string[] = [];
   const walk = (dir: string, level: number) => {
-    const names = readdirSync(dir).sort();
+    let names: string[];
+    try {
+      names = readdirSync(dir).sort();
+    } catch (error) {
+      throw new BuildError(`cannot list ${relative(root, dir).split("\\").join("/") || "."}: ${(error as NodeJS.ErrnoException).code ?? String(error)}`);
+    }
     if ((basename(dir) === "resources" || basename(dir) === "Resources") && names.includes("app.asar") && kindOf(join(dir, "app.asar")) === "file") found.push(dir);
     if (level === depth) return;
     for (const name of names) if (kindOf(join(dir, name)) === "dir") walk(join(dir, name), level + 1);

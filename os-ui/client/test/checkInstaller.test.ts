@@ -66,8 +66,10 @@ const TEMPLATE_FILES: Record<string, [string, number]> = {
   "tools/run.py": ["run\n", 0o755],
 };
 const BUNDLE = `${TEMPLATE}/example.bundle`;
+// A Windows host reports no executable bit, so there the map expects none, as the reader's would; then a check run
+// with another OS's rules (the tables' tests) still passes on that host.
 const EXPECTED: Expected = {
-  files: Object.fromEntries(Object.entries(TEMPLATE_FILES).map(([rel, [data, mode]]) => [rel, [hash(data), (mode & 0o100) !== 0]])),
+  files: Object.fromEntries(Object.entries(TEMPLATE_FILES).map(([rel, [data, mode]]) => [rel, [hash(data), (mode & 0o100) !== 0 && HOST !== "win32"]])),
   bundle: BUNDLE,
 };
 
@@ -585,6 +587,26 @@ describe("the installers", () => {
     assert.equal(closed, 1);
     const stuck = (file: string, into: string): Opened => ({ ...openers[".dmg"]!(file, into), close: () => { throw new BuildError("hdiutil detach exited 16: busy"); } });
     has(checkInstallers(release(["SuperResearch-OS-0.1.0-mac-arm64.dmg"]), join(folder(), "open"), EXPECTED, "darwin", { ".dmg": stuck }, quiet), "SuperResearch-OS-0.1.0-mac-arm64.dmg: hdiutil detach exited 16: busy");
+  });
+
+  const unlistable = HOST === "win32" || process.getuid?.() === 0;
+  test("a folder in an opened installer that cannot be listed fails, naming it", { skip: unlistable ? "a mode does not stop this user listing a folder" : false }, () => {
+    const locked = opening((root) => {
+      resources([], join(root, "resources"));
+      mkdirSync(join(root, "locked"));
+      chmodSync(join(root, "locked"), 0);
+    });
+    try {
+      has(checkInstallers(release(LINUX), join(folder(), "open"), EXPECTED, "linux", locked, quiet), `${LINUX[0]}: cannot list locked: EACCES`);
+    } finally {
+      for (const root of roots) for (const name of LINUX) {
+        try {
+          chmodSync(join(root, "open", name, "root", "locked"), 0o755);
+        } catch {
+          // not this folder
+        }
+      }
+    }
   });
 
   test("the folder installers open into must be empty", () => {
