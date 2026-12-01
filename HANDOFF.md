@@ -459,16 +459,15 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       them. **Until PR 9 moves the example,** a commit that changes a file
       under `projects-folder/nanochat_cpu/` must set the new pin in the
       [manifest](os-ui/workspace-template/manifest.json), or CI fails and
-      prints it (README, "When the example changes"). **Known limit of both
-      stages, to close before PR 8 gives the command a screen:** when the
-      target's parent is a folder another agent can write, a `.git` holding
-      only a config, planted in the build folder, makes `git init` run a
-      hook that config names (from Git 2.54); the build is then refused,
-      but the program has run (README, Limits). The guard is
-      `project_git.py`'s, for every caller, so closing it is a pull request
-      of its own that waits for the Human Owner's word: Python writes the
-      empty repository itself (closes it on every Git), or only Git 2.55's
-      switch is passed (Apple Git 2.54 stays open). **Stage 3, pull request
+      prints it (README, "When the example changes"). **A limit of both stages, closed on the Human Owner's word of
+      2026-12-02 (「Python 自己建空仓库」, branch `init-without-git`):** when
+      the target's parent is a folder another agent can write, a `.git`
+      holding only a config, planted in the build folder, made `git init`
+      run a hook that config names (from Git 2.54). Now no Git runs `init`:
+      `project_git.py`'s `make_empty_repository` writes the empty
+      repository, for the workspace, the example, and a project (row "Empty
+      repository written by Python" in Decisions). This closes "Git runs a
+      program at init" and nothing else in the README's Limits. **Stage 3, pull request
       #79:** `new_workspace.py --refresh <workspace>` makes
       the files the manifest names as copies equal to the source's in an
       existing workspace and changes nothing else; it looks at every copy
@@ -482,7 +481,7 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       whether a new workspace gets a `LICENSE`; the authorship lines that
       end two shipped skills' `SKILL.md`; the example commit's author, date,
       and message; whether the example ships with this workspace's instance
-      lines (design §8 Q2, default: as it is); how to close the `init` hook;
+      lines (design §8 Q2, default: as it is);
       and, at PR 8, what the app does with a target whose parent another
       agent can write. On the Human Owner's word of 2026-12-01
       (「开始 PR 7」) **design §7's PR 7, pull request #81:** the client's
@@ -1070,6 +1069,7 @@ and third-party plugins may not ship host-side code although Q29 said 「允许�
 | Example project in a new workspace | Stage 2 of PR 6, on the same word. Defaults taken by the agents, reported, not yet confirmed: the example's one commit has author and committer `SuperResearch OS example` with a `.invalid` address, date 2026-11-26 00:00 UTC, and message "Example project nanochat_cpu", all constants in the manifest, and its id is pinned there; its files are `HEAD`'s committed tree of `projects-folder/nanochat_cpu`, never the checkout; the example ships as it is, this workspace's instance lines included (design §8 Q2's default); the bundle's place is `os-ui/workspace-template/nanochat_cpu.bundle`, used only by a source with no repository; `check_workspace.py` trusts the folder it is given. Different from design §5.2 and §5.3 on purpose: no `adopt` runs at build time (the registration is four stub editions, proved equal to what `adopt` writes by the check), and nothing clones the bundle (Python writes the example's objects, files, and index, so Git runs only `init` in the folder being built). The `init` hook limit is stated, not patched | Change a constant: set it in the manifest and re-pin to the id the build reports. Remove the example: drop the manifest's `example` section, `stubs/example/`, the example code and tests in `os-ui/workspace-template/`, the second check line in `ci.yml` and in the kit's edition, and the bundle line in the kit's import condition |
 | Refresh command | Stage 3 of PR 6, on the same word; design §5.1's "one narrow command". Defaults taken by the agents, reported, not yet confirmed: it refreshes exactly the manifest's `copies.files` and never a stub, the example, the generated page, a skill link, or anything under a `.git`; the workspace is trusted as the person's own, so a process writing it during a refresh is outside what the command claims, while a link present at the start is refused and never followed; a look at every copy precedes any write, then the writes go file by file, each a new file renamed onto its name; `--dry-run` lists and writes nothing; the person's own edits to a copy are overwritten (the command runs no Git); a target without the app's three markers is refused, so a refresh does not restore a deleted `harness.py` or `generate.py`; a copy with a second name is replaced at its name; no record of past refreshes, no power-loss protection, and where links could not be made the copies written in their place are noted, not refreshed | Remove the refresh block at the end of `new_workspace.py`, `--refresh` and `--dry-run` from its arguments, the `refresh` check in `check_workspace.py`, `tests/test_refresh.py` with its count in the kit's manifest, and the README section |
 | Installer carries the workspace template | On the Human Owner's word of 2026-12-01 (「开始 PR 7」) for design §7's PR 7. Defaults taken by the agents, reported, not yet confirmed: the build makes the example's bundle with uv and the pinned Python only, with no system-Python fallback, so building the client needs uv, that Python, and Git in a checkout; the project template's three `.gitkeep` files reach a workspace as stubs, because the packager drops that name from every folder it copies, so `--refresh` no longer restores them and `check_workspace.py`'s `own-content` lets a file holding only whitespace equal a tracked one; the Windows desktop rows check out with `core.autocrlf false` rather than a `.gitattributes` rule; the installer check holds bundles by place and every other file of `out/` to the file Git tracks, runs in the build's own job, and trusts code that runs during the build or the check (a separate job on a fresh checkout would not; not built); no rule about source maps inside the renderer's assets | Remove the template block in `scripts/build.mjs`, `scripts/workspace-template.ts` and `scripts/check-installer.ts` with their tests, the `extraResources` entry and the `files` exclusion in `electron-builder.yml`, the client step in `ci.yml` and in the kit's edition, and the template and installer steps in `desktop.yml`. The three stubs can stay, or return to the manifest's `copies` with their `stubs/` files removed |
+| Empty repository written by Python | On the Human Owner's word of 2026-12-02 (「Python 自己建空仓库」), chosen over passing only Git 2.55's `hook.reference-transaction.enabled=false`, which would have left Apple Git 2.54 open. No Git runs `init` for a new workspace, its example, or a project: [`project_git.py`](research-skills-hub/open-paper-skills/research-project-manager/scripts/project_git.py)'s `make_empty_repository` writes what a guarded `git init` writes, and the clean-init check still decides. Git is still found and held to 2.45 first, so the events, steps, and reasons keep their names. Defaults taken by the agents, reported, not yet confirmed: an entry already in the way is `git-not-clean` (`not-clean` for a project) and another refusal of the OS is `cannot-write` (`failed`); the reason texts that still say "Git" are left as they are; `init_command` stays as the oracle a test runs on every desktop row; the hidden attribute Git for Windows may give `.git` is not copied. | Restore the three `_run(init_command…)` calls (one in `project_git.py`, two in [`new_workspace.py`](os-ui/workspace-template/new_workspace.py)) and the known-limit test, and put the first sub-bullet back in the template README's Limits. |
 
 ## Deviations from the original plan
 
