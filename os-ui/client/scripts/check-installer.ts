@@ -5,7 +5,8 @@
 // a command line adds to electron-builder (README.md, "The installer check").
 //
 //   node scripts/check-installer.ts
-//       out/ (as built), electron-builder.yml, and package.json; exit 1 on any problem
+//       out/ (as built), electron-builder.yml, package.json, and no build-resources folder
+//       beside them; exit 1 on any problem
 //
 // The template's expected files come from the command's own reader: the pinned Python
 // loads new_workspace.py and lists, through read_plan and read_source, every file it
@@ -48,10 +49,11 @@ export function expectedTemplate(root: string = REPO): Expected {
   ].join("\n");
   const pin = pinnedPython(root);
   const python = uvPython(pin);
-  const done = spawnSync(python[0]!, [...python.slice(1), "-c", probe, root, readManifest(root).example.name], { cwd: root, encoding: "utf8" });
+  // The probe goes in on stdin ("-"), so no OS quotes it as an argument.
+  const done = spawnSync(python[0]!, [...python.slice(1), "-", root, readManifest(root).example.name], { cwd: root, encoding: "utf8", input: probe });
   let answer: Record<string, unknown>;
   try {
-    answer = JSON.parse(done.stdout.trim().split("\n").at(-1) ?? "") as Record<string, unknown>;
+    answer = JSON.parse((done.stdout ?? "").trim().split("\n").at(-1) ?? "") as Record<string, unknown>;
   } catch {
     throw new BuildError(`installer check: new_workspace.py's reader gave no answer (exit ${done.status}): ${(done.stderr ?? "").trim().slice(-300)}`);
   }
@@ -190,6 +192,9 @@ interface Line {
   number: number;
 }
 
+/** A mapping with no prototype: a key such as __proto__ or constructor is an entry like any other, which the accept-list then refuses. */
+const mapping = (): Record<string, Yaml> => Object.create(null) as Record<string, Yaml>;
+
 /**
  * The parsed file; ConfigError on anything this reader does not know (an anchor, a tag, a block scalar, a flow mapping,
  * a second document, a duplicate key), on a control character anywhere (a tab, or a lone carriage return, which
@@ -234,7 +239,7 @@ export function parseConfig(source: string): Yaml {
         const rest = line.text.slice(1).trim();
         at++;
         if (/^[A-Za-z0-9_.-]+:( |$)/.test(rest)) {
-          const map: Record<string, Yaml> = {};
+          const map = mapping();
           const [key, value] = pair(line, rest);
           map[key] = value === "" ? block(indent + 2) : scalar(value, line.number);
           while (lines[at]?.indent === indent + 2 && !lines[at]!.text.startsWith("- ")) {
@@ -252,7 +257,7 @@ export function parseConfig(source: string): Yaml {
       }
       return list;
     }
-    const map: Record<string, Yaml> = {};
+    const map = mapping();
     while (lines[at]?.indent === indent && !lines[at]!.text.startsWith("- ")) {
       const line = lines[at]!;
       at++;
@@ -315,9 +320,33 @@ function shaped(value: Yaml, shape: Shape, where: string, problems: string[]): v
   for (const [key, child] of Object.entries(value)) {
     const path = where === "" ? key : `${where}.${key}`;
     if (REFUSED_KEYS.includes(key)) problems.push(`electron-builder.yml ${path}: refused (it would change what the package holds)`);
-    else if (!(key in shape)) problems.push(`electron-builder.yml ${path}: a key this check does not know`);
+    else if (!Object.hasOwn(shape, key)) problems.push(`electron-builder.yml ${path}: a key this check does not know`);
     else shaped(child, (shape as Record<string, Shape>)[key]!, path, problems);
   }
+}
+
+/**
+ * Values this check pins: where the installers go; the folder electron-builder takes installer files from by name
+ * (directories.buildResources: installer.nsh, entitlements, license files, Linux package scripts), which must not
+ * exist (checkBuildResources); the icon; the asar; and no publish provider (one puts app-update.yml into the package).
+ */
+export const PINNED: Record<string, Yaml> = {
+  "directories.output": "release",
+  "directories.buildResources": "resources",
+  icon: "out/icon.png",
+  asar: true,
+  publish: "null",
+};
+
+/** The pinned build-resources folder, beside electron-builder.yml: none may exist (lstat, so a link counts too). */
+export function checkBuildResources(client: string): string[] {
+  try {
+    lstatSync(join(client, PINNED["directories.buildResources"] as string));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+  return ["resources: a folder electron-builder takes installer files from by name (directories.buildResources); this build has none"];
 }
 
 /** package.json keys through which electron-builder packs a project's dependencies (node_modules) into app.asar. */
@@ -339,6 +368,10 @@ export function checkConfig(configText: string, packageJson: string): string[] {
     throw error;
   }
   shaped(config, CONFIG_SHAPE, "", problems);
+  for (const [path, want] of Object.entries(PINNED)) {
+    const value = path.split(".").reduce<Yaml | undefined>((node, key) => (typeof node === "object" && !Array.isArray(node) ? node[key] : undefined), config);
+    if (value !== want) problems.push(`electron-builder.yml ${path}: not ${JSON.stringify(want)} (a value this check pins)`);
+  }
   if (typeof config === "object" && !Array.isArray(config)) {
     const files = Array.isArray(config.files) ? config.files : [];
     for (const pattern of files) {
@@ -451,6 +484,7 @@ function main(): number {
   const problems = [
     ...checkOut(join(CLIENT, "out"), expected),
     ...checkConfig(readFileSync(join(CLIENT, "electron-builder.yml"), "utf8"), readFileSync(join(CLIENT, "package.json"), "utf8")),
+    ...checkBuildResources(CLIENT),
   ];
   for (const problem of problems) console.log(`installer check: ${problem}`);
   console.log(

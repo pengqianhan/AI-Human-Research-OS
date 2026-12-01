@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
 import type { TestContext } from "node:test";
-import { asarPaths, checkConfig, checkOut, checkPackaged, checkTemplate, expectedTemplate } from "../scripts/check-installer.ts";
+import { asarPaths, checkBuildResources, checkConfig, checkOut, checkPackaged, checkTemplate, expectedTemplate } from "../scripts/check-installer.ts";
 import type { Expected } from "../scripts/check-installer.ts";
 import { CLIENT, REPO, TEMPLATE, readManifest, sha256 } from "../scripts/workspace-template.ts";
 
@@ -197,10 +197,31 @@ describe("electron-builder.yml and package.json", () => {
     assert.deepEqual(checkConfig(raw, PACKAGE), []);
   });
 
-  test("a key this check does not know fails, at the top and below", () => {
+  test("a key this check does not know fails, at the top and below, one that names a prototype too", () => {
     has(config(`${CONFIG}compression: maximum\n`), "electron-builder.yml compression: a key this check does not know");
+    has(config(`${CONFIG}constructor: x\n`), "electron-builder.yml constructor: a key this check does not know");
     has(config(edited('  identity: "-"\n', '  identity: "-"\n  entitlements: x.plist\n')), "electron-builder.yml mac.entitlements: a key this check does not know");
     has(config(edited("  hardenedRuntime: false\n", "  hardenedRuntime: false\n  files:\n    - out/**/*\n")), "electron-builder.yml mac.files: a key this check does not know");
+  });
+
+  test("a __proto__ key is an entry the accept-list sees, not a prototype that hides its keys", () => {
+    const hidden = "  - __proto__:\n    from: out/workspace-template\n    to: workspace-template\n    filter: x\n";
+    has(config(edited("  - from: out/workspace-template\n    to: workspace-template\n", hidden)), "electron-builder.yml extraResources[0].__proto__: a key this check does not know");
+  });
+
+  test("each pinned value, changed, fails", () => {
+    has(config(edited("  output: release\n", "  output: elsewhere\n")), "directories.output: not \"release\"");
+    has(config(edited("  buildResources: resources\n", "  buildResources: build\n")), "directories.buildResources: not \"resources\"");
+    has(config(edited("icon: out/icon.png", "icon: out/renderer/icon.png")), "icon: not \"out/icon.png\"");
+    has(config(edited("asar: true", "asar: false")), "asar: not true");
+    has(config(edited("publish: null", "publish: github")), "publish: not \"null\"");
+  });
+
+  test("a build-resources folder beside electron-builder.yml fails (electron-builder takes installer files from it by name)", () => {
+    const client = folder();
+    assert.deepEqual(checkBuildResources(client), []);
+    write(client, "resources/installer.nsh", "!macro customInstall\n!macroend\n");
+    has(checkBuildResources(client), "resources: a folder electron-builder takes installer files from by name");
   });
 
   test("each key that would put more into the package is refused by name, wherever it is", () => {
@@ -269,9 +290,10 @@ describe("electron-builder.yml and package.json", () => {
     has(checkConfig(CONFIG, JSON.stringify({ ...pkg, build: { files: ["**/*"] } })), "package.json: a build key");
   });
 
-  test("package.json with dependencies fails (they are packed into app.asar)", () => {
-    has(checkConfig(CONFIG, JSON.stringify({ ...pkg, dependencies: { leftpad: "1.0.0" } })), "package.json: dependencies");
-    has(checkConfig(CONFIG, JSON.stringify({ ...pkg, optionalDependencies: {} })), "package.json: optionalDependencies");
+  test("package.json with dependencies of any kind fails (they are packed into app.asar)", () => {
+    for (const key of ["dependencies", "optionalDependencies", "peerDependencies", "bundleDependencies", "bundledDependencies"]) {
+      has(checkConfig(CONFIG, JSON.stringify({ ...pkg, [key]: {} })), `package.json: ${key} (`);
+    }
   });
 
   test("package.json naming react-scripts or electron-webpack fails (electron-builder then extends the configuration)", () => {
@@ -423,5 +445,13 @@ describe("the expected map, from new_workspace.py's own reader", () => {
     write(root, `${TEMPLATE}/manifest.json`, JSON.stringify(readManifest())); // names files this folder does not hold
     write(root, ".python-version", readFileSync(join(REPO, ".python-version"), "utf8"));
     assert.throws(() => expectedTemplate(root), /new_workspace\.py's reader refused the source: \{"refused":"bad-manifest"/);
+  });
+
+  test("a reader that gives no answer stops the check, with its exit", () => {
+    const root = folder();
+    write(root, `${TEMPLATE}/new_workspace.py`, "raise SystemExit(3)\n");
+    write(root, `${TEMPLATE}/manifest.json`, JSON.stringify(readManifest()));
+    write(root, ".python-version", readFileSync(join(REPO, ".python-version"), "utf8"));
+    assert.throws(() => expectedTemplate(root), /new_workspace\.py's reader gave no answer \(exit 3\)/);
   });
 });
