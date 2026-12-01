@@ -36,8 +36,8 @@ export interface DoctorReport {
   ready: boolean;
   checks: DoctorCheck[];
   /**
-   * Ready to make a new workspace (step 3): uv or Python 3.12, a Git (below 2.45 only when its version can be read,
-   * for the Git the app's own rule finds), and the app's template.
+   * Ready to make a new workspace (step 3): uv or Python 3.12; a Git, found by the app's own rule, that is not below
+   * 2.45 (a version it will not say is left to the command); and the app's template.
    */
   newWorkspace: { ready: boolean; blocker: NewWorkspaceBlocker | null; gitVersion: string | null };
 }
@@ -96,7 +96,7 @@ export interface FolderFacts {
   /**
    * What Create would refuse here before starting anything, or null: the command's own code (`no-parent`,
    * `not-a-folder`, `not-empty`), or the app's `bad-place` for a place those words would misname (the volume's
-   * root, a folder that would hold it but cannot be searched, a link at the chosen name).
+   * root, a folder that would hold it but cannot be looked at, a link at the chosen name).
    */
   refusal: string | null;
 }

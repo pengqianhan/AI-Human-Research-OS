@@ -335,13 +335,18 @@ describe("New workspace: refused before anything starts", () => {
     }
   });
 
-  test("the volume's root, a folder that would hold it but cannot be searched, and a link at the chosen name are the app's bad-place", async () => {
+  test("the volume's root, a folder that would hold it but cannot be looked at, and a link at the chosen name are the app's bad-place", async () => {
     const top = parse(tmpdir()).root;
     assert.equal(lookAtFolder(top).refusal, "bad-place", top);
     assert.equal(lookAtFolder(top).facts.refusal, "bad-place");
     const links = tempTree({ "real/.keep": "" });
     symlinkSync(join(links, "nowhere"), join(links, "dangling"));
     assert.equal(lookAtFolder(join(links, "dangling")).refusal, "bad-place", "a link to nothing");
+    if (process.platform !== "win32") {
+      // A loop of links where the folder that would hold it should be: the command says cannot-write, not no-parent.
+      symlinkSync(join(links, "loop"), join(links, "loop"));
+      assert.equal(lookAtFolder(join(links, "loop", "new")).refusal, "bad-place", "ELOOP");
+    }
     const h = await harness({}, { target: top });
     assert.equal(failed(await h.nw.create({ example: false }, () => {})).reason, "bad-place");
     assert.equal(h.spawned.length + h.uv.length, 0);
@@ -656,6 +661,19 @@ describe("New workspace: quitting during a run", () => {
     assert.equal(existsSync(h.target), true, "the workspace stays where it was made");
     await flush();
     assert.equal(quits, 1);
+  });
+
+  test("a stop that fails still lets the quit go on", async () => {
+    const timers = fakeTimers();
+    const h = await harness({ timers, log: (line) => { if (line.includes("SIGTERM")) throw new Error("the log is gone"); } });
+    const { outcome, child } = await started(h);
+    let quits = 0;
+    assert.equal(h.nw.holdQuit(() => quits++), true);
+    await timers.advance(QUIT_WAIT_MS);
+    await flush();
+    assert.equal(quits, 1);
+    await child.end(1);
+    await outcome;
   });
 
   test("with no run going a quit is not held; a quit while uv finds or fetches the Python stops that, and nothing else starts", async () => {

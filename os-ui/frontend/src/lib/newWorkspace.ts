@@ -120,7 +120,7 @@ export const APP_CODES: ReadonlyMap<string, Lines> = new Map<string, Lines>([
   ["no-template", say(WORDS.noTemplate)],
   ["no-python", say(WORDS.oldPy)],
   // The app's own look refuses a place the command's words would misname: the volume's root, a folder that
-  // would hold it but cannot be searched, a link at the chosen name. no-git, git-too-old, not-empty,
+  // would hold it but cannot be looked at, a link at the chosen name. no-git, git-too-old, not-empty,
   // not-a-folder, no-parent: the command's own codes, from the app's look before starting.
   ["bad-place", say(WORDS.badPlace)],
   // After starting. A run that ended with no last word: before its first step it did not start; after one,

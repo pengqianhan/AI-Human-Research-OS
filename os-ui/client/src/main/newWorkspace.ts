@@ -28,8 +28,8 @@
  *   again for its own); the folder as it is now, refused with the command's own
  *   codes (`no-parent`, `not-a-folder`, `not-empty`), never stricter than the
  *   command, or with the app's `bad-place` where those would misname it (the
- *   volume's root, a folder that would hold it but cannot be searched, a link
- *   at the chosen name); and a Python.
+ *   volume's root, a folder that would hold it but cannot be looked at, a
+ *   link at the chosen name); and a Python.
  * - The command's events are read as they come, each line capped. The outcome
  *   is its last `done` or `failed`: a `done` counts only with exit status 0 and
  *   a target that is the chosen folder, by real path, with no link at the
@@ -180,14 +180,14 @@ export interface Places {
   platform: NodeJS.Platform;
 }
 
-/** The errors of a look that mean the folder on the way cannot be searched. */
+/** The errors of looking at the chosen name that mean the folder holding it cannot be searched. */
 const UNSEARCHABLE = new Set(["EACCES", "EPERM"]);
 
 /**
  * The facts of a chosen folder, and the code for refusing it as it is now: the command's own (never stricter), or
  * the app's `bad-place` for three places the command's words would misname: the volume's root (nothing holds it), a
- * folder that would hold it but cannot be searched, and a link at the chosen name (the command refuses each too). With
- * `places`, F's rule fills `rule`; it never makes a refusal.
+ * folder that would hold it but cannot be looked at, and a link at the chosen name (the command refuses each too:
+ * `no-parent`, `cannot-write`, `not-a-folder`). With `places`, F's rule fills `rule`; it never makes a refusal.
  */
 export function lookAtFolder(path: string, places: Places | null = null): { facts: FolderFacts; refusal: string | null } {
   const parent = dirname(path);
@@ -198,9 +198,10 @@ export function lookAtFolder(path: string, places: Places | null = null): { fact
     try {
       parentMissing = !statSync(parent).isDirectory();
     } catch (error) {
+      // As check_target: not there (ENOENT, ENOTDIR) is no-parent; any other error (EACCES, ELOOP, ...) is not.
       const code = (error as NodeJS.ErrnoException).code;
-      if (code !== undefined && UNSEARCHABLE.has(code)) unsearchable = true;
-      else parentMissing = true;
+      if (code === "ENOENT" || code === "ENOTDIR") parentMissing = true;
+      else unsearchable = true;
     }
   }
   let kind: FolderFacts["kind"] = "other";
@@ -779,10 +780,12 @@ export class NewWorkspace {
     this.quitting = true;
     if (this.stopping === null) {
       if (!this.busy) return false;
-      this.stopping = this.stop().then(() => {
+      // Let the quit go on even if the stop fails, or the app could never quit.
+      const release = () => {
         this.stopped = true;
         quit();
-      });
+      };
+      this.stopping = this.stop().then(release, release);
     }
     return !this.stopped;
   }

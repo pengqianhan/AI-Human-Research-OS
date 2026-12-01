@@ -589,7 +589,7 @@ Known limits of the channel, not yet handled:
     only what the command would: by the command's codes (`no-parent`,
     `not-a-folder`, `not-empty`); by its own `bad-place` where those codes'
     sentences would be untrue (the volume's root, a folder that would hold it
-    but cannot be searched, a link at the chosen name); a Git missing; and a
+    but cannot be looked at, a link at the chosen name); a Git missing; and a
     Git below 2.45, which holds only when its version can be read and only for
     the Git this app's lookup finds (the command checks again with its own).
   - **A warning about the folder's place** (step 3's F; the Human Owner chose
@@ -793,10 +793,10 @@ line, and an install link; step 3 ([its design](../../os-build/step3-split-and-g
   answers for what New workspace runs, the template's pin: with uv it is ok
   without running anything, so the check downloads nothing (uv fetches the
   pin when Create runs); without uv a system Python is probed.
-- **Git** is required, 2.45 or later, for the Git the app's own rule finds;
-  below that, or when it will not say its version, the row is `error` with
-  its version. Its text, "needed for projects, runs, and new workspaces:
-  version 2.45 or later", holds in every state.
+- **Git** is required, 2.45 or later, for the Git the app's own rule finds:
+  below that the row is `error` with its version, and a Git that will not
+  say its version is `error` too. Its text, "needed for projects, runs, and
+  new workspaces: version 2.45 or later", holds in every state.
 - **Git name and email** is read, never written: the Git the app's own rule
   finds runs `git --no-pager config --get user.name` (then `user.email`) in
   the app's `userData` folder with `GIT_CEILING_DIRECTORIES` set to the folder
