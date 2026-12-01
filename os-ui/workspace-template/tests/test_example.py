@@ -296,9 +296,9 @@ class RouteTest(Base):
         return events, calls
 
     def test_git_runs_exactly_these_commands(self):
-        """With the example, Git runs two read-only commands in the source (the committed tree's id, then the
-        archive) and `init` in the build folder, and nothing else; without a repository, the two inits only; the
-        bundle-building command, --version and the two reads."""
+        """With the example, Git runs --version in the build folder and two read-only commands in the source (the
+        committed tree's id, then the archive), and nothing else: no Git runs init (both empty repositories are
+        Python's); without a repository, --version only; the bundle-building command, --version and the two reads."""
         pg = s.project_git()
         src, tree, pin = small_source(self, self.tmp / "repo")
         build = self.out / ".new-workspace-feedfacecafe0077"
@@ -306,14 +306,13 @@ class RouteTest(Base):
         git_ = calls[0][0][:1]
         rev_parse = [*git_, *pg.guard_args(src / ".git", src), "rev-parse", "--verify", "--end-of-options", f"HEAD:{PLACE}"]
         archive = [*git_, *pg.guard_args(src / ".git", src), "archive", "--format=tar", f"HEAD:{PLACE}"]
-        self.assertEqual(calls, [([*git_, "--version"], build), (pg.init_command(git_, build), build), (rev_parse, src),
-                                 (archive, src), (pg.init_command(git_, build / PLACE), build / PLACE)])
+        self.assertEqual(calls, [([*git_, "--version"], build), (rev_parse, src), (archive, src)])
         _, calls = self.recorded(src, "--build-example-bundle", str(self.out / "b.bundle"))
         self.assertEqual(calls, [([*git_, "--version"], src), (rev_parse, src), (archive, src)])
         plain = plain_source(self.tmp / "plain", src, (self.out / "b.bundle").read_bytes())
         _, calls = self.recorded(plain, str(self.out / "ws2"), "--example", "small_ex")
-        self.assertEqual(calls, [([*git_, "--version"], build), (pg.init_command(git_, build), build),
-                                 (pg.init_command(git_, build / PLACE), build / PLACE)])
+        self.assertEqual(calls, [([*git_, "--version"], build)])
+        self.assertFalse(any("init" in argv for argv, _ in calls), calls)
 
     def test_the_index_is_read_trees_and_reads_clean(self):
         """The index Python writes holds read-tree's entries (read-tree adds a cache-tree extension), and both
@@ -1026,62 +1025,83 @@ class AllowlistTest(Base):
                           "a file with a second name": (second_name, "more than one name")})
 
 
-class KnownLimitInitPlantTest(Base):
-    """A known limit, pinned (README.md, Limits): a process that can write the target's parent plants a .git holding
-    only a config (no HEAD) in the folder before either init. The init then makes HEAD through a ref transaction,
-    and from Git 2.54 a `reference-transaction` hook that config names runs as the user: core.hooksPath=/dev/null
-    does not stop it, and the guard that would is project_git.py's, not changed here. The build is refused
-    afterwards by the clean-init check, and nothing lands. The hooks folder, core.hooksPath, and core.fsmonitor
-    planted the same way start nothing. When this test fails because the hook no longer starts, the limit is gone:
-    update README Limits and this test."""
+class InitPlantTest(Base):
+    """The plant that was a known limit (README.md, Limits, what the review found): a process that can write the target's
+    parent puts a .git in the build folder, or in the example's folder, before either repository is made. With a .git
+    holding only a config (no HEAD), `git init` made HEAD through a ref transaction, and from Git 2.54 a
+    `reference-transaction` hook that config named ran as the user. No Git runs init now: Python's write meets the
+    planted .git, the build is git-not-clean, and nothing runs, on every Git. Each shape is planted with every hook
+    event, the hooks folder, core.hooksPath, core.fsmonitor, include.path, and an alias; a full repository, a .git
+    file naming one, and a plant in the build folder's parent are planted too (the parent's is no refusal: the build
+    goes on, and `git --version`, run there, starts nothing)."""
 
     @staticmethod
-    def plant(folder: Path, base: Path) -> None:
+    def plant(git_dir: Path, base: Path, full: bool) -> None:
         """Each command and hook marks that it ran by a shell redirection, so no program on PATH is needed."""
         marks = base / "marks"
-        (folder / ".git" / "hooks").mkdir(parents=True)
+        (git_dir / "hooks").mkdir(parents=True)
         text = (f"[core]\n\trepositoryformatversion = 0\n\tfsmonitor = : > {marks}/fsmonitor\n\thooksPath = {base}/hooks\n"
-                f"[include]\n\tpath = {base}/included\n")
+                f"[include]\n\tpath = {base}/included\n[alias]\n\tversion = !: > {marks}/alias-version\n")
         text += "".join(f'[hook "c-{e}"]\n\tcommand = : > {marks}/cfg-{e}\n\tevent = {e}\n' for e in EVENTS)
-        (folder / ".git" / "config").write_text(text)
+        (git_dir / "config").write_text(text)
         (base / "included").write_text(f'[hook "inc"]\n\tcommand = : > {marks}/inc\n\tevent = reference-transaction\n')
+        if full:
+            (git_dir / "HEAD").write_text("ref: refs/heads/main\n")
+            for sub in ("objects/info", "objects/pack", "refs/heads", "refs/tags"):
+                (git_dir / sub).mkdir(parents=True)
         for event in EVENTS:
-            for where in (folder / ".git" / "hooks", base / "hooks"):
+            for where in (git_dir / "hooks", base / "hooks"):
                 (where / event).write_text(f"#!/bin/sh\n: > {marks}/dir-{event}\n")
                 os.chmod(where / event, 0o755)
 
-    def test_a_git_planted_before_either_init(self):
+    def test_a_git_planted_before_either_repository_starts_nothing(self):
         pg, command = found_git(self)
         version = subprocess.run([*command, "--version"], env=pg.git_env(), capture_output=True, text=True).stdout.strip()
-        major, minor = (int(n) for n in version.split()[2].split(".")[:2])
-        configured = {"cfg-reference-transaction", "inc"} if (major, minor) >= (2, 54) else set()
-        cases = {"the workspace's init, with the example": ("git_init", ("--example", "small_ex")),
-                 "the workspace's init, without the example": ("git_init", ()),
-                 "the example's init": ("init_repo", ("--example", "small_ex"))}
-        for number, (case, (init, args)) in enumerate(cases.items()):
-            with self.subTest(case=case):
-                base = self.tmp / f"case-{number}"
-                src, tree, pin = small_source(self, base)
-                module = self.module(src)
-                real = getattr(module, init)
-                marks = base / "marks"
-                marks.mkdir()
-                (base / "hooks").mkdir()
+        sites = {"the workspace's, with the example": ("git_init", ("--example", "small_ex")),
+                 "the workspace's, without the example": ("git_init", ()),
+                 "the example's": ("init_repo", ("--example", "small_ex"))}
+        shapes = ("config only", "a full repository", "a .git file naming one", "in the build folder's parent")
+        number, seen = 0, {}
+        for site, (init, args) in sites.items():
+            for shape in shapes:
+                if shape == "in the build folder's parent" and init == "init_repo":
+                    continue                                 # no Git runs in the example's folder or its parent at all
+                number += 1
+                with self.subTest(site=site, shape=shape):
+                    base = self.tmp / f"case-{number}"
+                    src, tree, pin = small_source(self, base)
+                    module = self.module(src)
+                    real = getattr(module, init)
+                    (base / "marks").mkdir()
+                    (base / "hooks").mkdir()
+                    out = base / "out"
+                    out.mkdir()
 
-                def plant_then_init(pg_, git_, folder):
-                    if init == "git_init" or folder.name == "small_ex":
-                        self.plant(folder, base)
-                    return real(pg_, git_, folder)
+                    def plant_then_init(pg_, git_, folder, shape=shape, base=base):
+                        if init == "git_init" or folder.name == "small_ex":
+                            if shape == "config only":
+                                self.plant(folder / ".git", base, full=False)
+                            elif shape == "a full repository":
+                                self.plant(folder / ".git", base, full=True)
+                            elif shape == "a .git file naming one":
+                                self.plant(base / "elsewhere" / ".git", base, full=True)
+                                (folder / ".git").write_text(f"gitdir: {base / 'elsewhere' / '.git'}\n")
+                            else:
+                                self.plant(folder.parent / ".git", base, full=True)
+                        return real(pg_, git_, folder)
 
-                with mock.patch.object(module, init, side_effect=plant_then_init):
-                    code, events, stderr = self.main(module, src, str(self.out / "ws"), *args)
-                self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "git-not-clean"}), stderr)
-                self.assertNothingLeft(self.out / "ws")
-                started = set(os.listdir(marks))
-                self.assertEqual(sorted(started - configured), [],
-                                 f"{version}: the planted hooks folder, core.hooksPath, or core.fsmonitor started these")
-                self.assertEqual(started, configured,
-                                 f"{version}: the hook no longer runs under these guards; update README Limits and this test")
+                    with mock.patch.object(module, init, side_effect=plant_then_init):
+                        code, events, stderr = self.main(module, src, str(out / "ws"), *args)
+                    if shape == "in the build folder's parent":
+                        self.assertEqual((code, events[-1]["event"]), (0, "done"), stderr)
+                    else:
+                        self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "git-not-clean"}), stderr)
+                        self.assertIn("empty repository: .git exists", stderr)
+                        self.assertFalse(os.path.lexists(out / "ws"), "the target was written")
+                        self.assertEqual(self.leftovers(out), [])
+                    seen[f"{site} / {shape}"] = sorted(os.listdir(base / "marks"))
+                    self.assertEqual(seen[f"{site} / {shape}"], [], f"{version}: a planted hook, alias, or command ran")
+        sys.stderr.write(f"\n[plants on {version}: what ran, by site and shape: {seen}]\n")
 
 
 class InitConfigTest(Base):

@@ -155,38 +155,28 @@ if mode == "hang-version-at":  # the real Git, but --version sleeps when run in 
     if "--version" in args and os.path.realpath(os.getcwd()) == os.path.realpath(os.environ["FAKE_GIT_AT"]):
         time.sleep(60)
     os.execv(os.environ["FAKE_GIT_REAL"], [os.environ["FAKE_GIT_REAL"], *args])
-if "--version" in args:
+if "--version" in args:  # the one Git run in the build folder: no Git runs init (project_git's make_empty_repository)
+    if mode == "fail":
+        print("fatal: FAKE-GIT-FAILED", file=sys.stderr)
+        sys.exit(1)
+    if mode == "hang":
+        time.sleep(60)
+    if mode == "slow":
+        time.sleep(float(os.environ.get("FAKE_GIT_SLEEP", "1")))
     print("git version 2.30.0" if mode == "old" else "git version 2.99.0")
     sys.exit(0)
-if mode == "hang-reads" and "init" not in args:
+if mode == "hang-reads":
     time.sleep(60)
-if "init" not in args:
-    sys.exit(2)
-if mode == "fail":
-    print("fatal: FAKE-GIT-FAILED", file=sys.stderr)
-    sys.exit(1)
-if mode == "hang":
-    time.sleep(60)
-if mode == "slow":
-    time.sleep(float(os.environ.get("FAKE_GIT_SLEEP", "1")))
-git_dir = next(a.split("=", 1)[1] for a in args if a.startswith("--git-dir="))
-for sub in ("objects/info", "objects/pack", "refs/heads", "refs/tags"):
-    os.makedirs(os.path.join(git_dir, sub))
-with open(os.path.join(git_dir, "HEAD"), "w") as f:
-    f.write("ref: refs/heads/main\\n")
-with open(os.path.join(git_dir, "config"), "w") as f:
-    f.write("[core]\\n\\trepositoryformatversion = 0\\n\\tfilemode = true\\n\\tbare = false\\n\\tlogallrefupdates = true\\n")
-if mode == "hooks":
-    os.makedirs(os.path.join(git_dir, "hooks"))
+sys.exit(2)
 '''
 
 
 def fake_git(folder: Path) -> Path:
-    """A folder holding `git`, a stand-in that answers --version and writes a clean .git on init; the
-    FAKE_GIT_MODE variable (which Git's environment keeps) makes it old, failing, hanging, slow (FAKE_GIT_SLEEP
-    seconds), unclean, or hanging on every command but --version and init (hang-reads); hang-version-at runs the
+    """A folder holding `git`, a stand-in that answers --version, the one Git run in the build folder (no Git runs
+    init); the FAKE_GIT_MODE variable (which Git's environment keeps) makes its --version old, failing, hanging, or
+    slow (FAKE_GIT_SLEEP seconds), or it hangs on every command but --version (hang-reads); hang-version-at runs the
     Git FAKE_GIT_REAL names, except that --version sleeps when its working folder is FAKE_GIT_AT; FAKE_GIT_LOG names
-    a file it adds one JSON line to per run."""
+    a file it adds one JSON line to per run. Any other command exits 2."""
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / "git"
     path.write_text(FAKE_GIT.format(python=sys.executable))

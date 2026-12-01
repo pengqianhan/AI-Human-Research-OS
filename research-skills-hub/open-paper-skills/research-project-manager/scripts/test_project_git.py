@@ -1607,6 +1607,59 @@ class PinnedInitTest(unittest.TestCase):
         self.assertFalse(any(os.path.lexists(p) for p in made), "a private folder was left")
         self.assertEqual(private_leftovers(), before)
 
+    def test_a_git_planted_in_the_private_folder_before_the_write_starts_nothing(self):
+        # The plant that ran a hook when Git ran the init (os-ui/workspace-template/README.md, Limits, what the review
+        # found): a .git holding only a config that names a reference-transaction hook, directly and through
+        # include.path, plus core.hooksPath, core.fsmonitor, and an alias, put in `w` before the repository is made.
+        # The write meets it (.git exists): not-clean, nothing moved in, and nothing ran. By descriptors and by path.
+        marks = folder()
+        included = folder() / "included"
+        included.write_text(f'[hook "inc"]\n\tcommand = : > {marks.as_posix()}/inc\n\tevent = reference-transaction\n',
+                            encoding="utf-8")
+        config = (f"[core]\n\trepositoryformatversion = 0\n\tfsmonitor = : > {marks.as_posix()}/fsmonitor\n"
+                  f"\thooksPath = {marks.as_posix()}\n[include]\n\tpath = {included.as_posix()}\n"
+                  f"[alias]\n\tversion = !: > {marks.as_posix()}/alias\n"
+                  f'[hook "c"]\n\tcommand = : > {marks.as_posix()}/cfg\n\tevent = reference-transaction\n').encode()
+        real = project_git.make_empty_repository
+
+        def plant_then_write(where):
+            base = Path(where) if isinstance(where, Path) else None
+            if base is None:
+                os.mkdir(".git", dir_fd=where)
+                git_fd = os.open(".git", project_git.O_DIR, dir_fd=where)
+                try:
+                    _append(git_fd, "config", config)
+                finally:
+                    os.close(git_fd)
+            else:
+                (base / ".git").mkdir()
+                (base / ".git" / "config").write_bytes(config)
+            return real(where)
+
+        forms = [True, False] if project_git.FD_SAFE else [False]
+        for descriptors in forms:
+            with self.subTest("descriptors" if descriptors else "paths"):
+                lines = []
+                with recording_private() as made, mock.patch.object(project_git, "FD_SAFE", descriptors), \
+                        mock.patch.object(project_git, "make_empty_repository", plant_then_write):
+                    self.assertEqual(self.init(log=lines.append), "not-clean")
+                self.assertIn("empty repository: .git exists, in the private folder", lines)
+                self.assertFalse(os.path.lexists(self.project / ".git"))
+                self.assertFalse(any(os.path.lexists(p) for p in made), "the private folder was left")
+                self.assertEqual(os.listdir(marks), [], "a planted hook, alias, or command ran")
+
+    def test_a_clean_git_in_the_private_folder_before_the_write_is_refused_not_reused(self):
+        # A .git that would pass every check after it: the write's own refusal is what stops the init (not-clean).
+        real = project_git.make_empty_repository
+
+        def plant_then_write(where):
+            self.assertEqual(real(where), "")                 # a clean one, made before the init's own
+            return real(where)
+
+        with mock.patch.object(project_git, "make_empty_repository", plant_then_write):
+            self.assertEqual(self.init(), "not-clean")
+        self.assertFalse(os.path.lexists(self.project / ".git"))
+
     def place_class(self):
         return project_git._Pinned if project_git.FD_SAFE else project_git._ByPath
 
