@@ -199,6 +199,11 @@ export class EventReader {
   private total = 0;
   overflow = false;
 
+  /** What is held of a line not yet ended: never more than LINE_CAP. */
+  get buffered(): number {
+    return this.pending.length;
+  }
+
   push(chunk: Buffer | string): CommandEvent[] {
     const text = typeof chunk === "string" ? chunk : chunk.toString("utf8");
     this.total += Buffer.byteLength(text);

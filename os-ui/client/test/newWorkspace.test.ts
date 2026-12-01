@@ -45,7 +45,10 @@ class FakeChild extends EventEmitter {
   say(...events: Record<string, unknown>[]): void {
     for (const event of events) this.stdout.write(`${JSON.stringify(event)}\n`);
   }
+  private ended = false;
   async end(code: number | null): Promise<void> {
+    if (this.ended) return;
+    this.ended = true;
     await flush();
     this.stdout.end();
     this.stderr.end();
@@ -125,6 +128,9 @@ async function harness(overrides: Partial<NewWorkspaceDeps> = {}, options: { pin
     spawn: ((command: string, args: readonly string[], spawnOptions: SpawnOptions) => {
       const child = new FakeChild();
       h.spawned.push({ command, args: [...args], options: spawnOptions, child });
+      // A child no test ends (a guard removed, so something starts that should not) ends by itself, so that the
+      // test fails on its assertion rather than waiting for the runner's limit.
+      setTimeout(() => void child.end(1), 10_000).unref();
       return child as unknown as ChildProcess;
     }) as NewWorkspaceDeps["spawn"],
     ...overrides,
@@ -407,6 +413,10 @@ describe("New workspace: what the command says", () => {
     const events = [...reader.push(long.slice(0, LINE_CAP / 2)), ...reader.push(`${long.slice(LINE_CAP / 2)}\n{"event":"step","step":"read-manifest"}\n`)];
     assert.deepEqual(events, [{ event: "step", step: "read-manifest" }]);
     assert.deepEqual(new EventReader().push('[1]\n"s"\n{"step":"x"}\n{"event":1}\n'), [], "only objects with a string event");
+    const unended = new EventReader();
+    unended.push("y".repeat(LINE_CAP + 10));
+    assert.ok(unended.buffered <= LINE_CAP, `a line with no end holds no more than its cap: ${unended.buffered}`);
+    assert.deepEqual(unended.push(`${"y".repeat(10)}\n{"event":"step","step":"read-manifest"}\n`), [{ event: "step", step: "read-manifest" }]);
     const h = await harness();
     const { outcome, child } = await started(h);
     child.stdout.write("x".repeat(STDOUT_CAP + 1));
