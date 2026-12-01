@@ -32,9 +32,11 @@ compares the command line or the environment to a list failed. "Second
 layer" means no test failed; the reason it stays is given. "Outcome check"
 names a test that shows nothing hostile happened without exercising a guard.
 "No longer reached" marks a guard of the Git init, which no Git runs now: the
-empty repository is Python's (make_empty_repository), and its own rules, each
-alone, fail a named EmptyRepositoryTest case when removed (shown when the init
-moved to Python; a .git file or link is held by two layers, either refusing).
+empty repository is Python's (make_empty_repository). Its own rules, each
+removed alone, fail a named EmptyRepositoryTest case (shown when the init moved
+to Python), except where two layers hold: a .git file or link (the exclusive
+mkdir, then the open that follows no link), and a link at a file's name
+(O_EXCL refuses it before O_NOFOLLOW, which no test can fail on alone).
  1. Which repository. Nothing is written on a path inside the workspace but the
     final rename: the empty repository is written by Python in a private folder
     beside the workspace, and the .git is moved into the project folder. No Git
@@ -984,7 +986,8 @@ PRIVATE_PREFIX = ".research-os-init-"  # the private folder's name starts so
 # every CI row that runs it, Linux and Windows included, which were not run here.
 #
 # Every entry is created exclusively and never through a link: .git with one mkdir (any .git there already, in
-# any case, folder, file, or link, fails it), each file with O_EXCL and O_NOFOLLOW, each folder opened following
+# any case, folder, file, or link, fails it), each file with O_EXCL (O_NOFOLLOW beside it is a second layer:
+# O_EXCL already refuses a link at the name, and no test fails without O_NOFOLLOW), each folder opened following
 # no link before anything is made in it. A .git file or link is held by two layers, the exclusive mkdir and the
 # open that follows no link, so no test can fail on either alone. Where there are no directory descriptors
 # (Windows) the same steps run by path, a folder's kind looked at before it is entered: a swap between that

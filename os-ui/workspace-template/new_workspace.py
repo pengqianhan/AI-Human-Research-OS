@@ -815,9 +815,10 @@ def git_init(pg, git: List[str], folder: Path) -> None:
 
 
 def write_repository(pg, folder: Path) -> None:
-    """project_git's make_empty_repository in `folder`, with the stops deferred across it as across a Git run, then
-    the check that .git holds only what a clean init writes. A .git or an entry already in the way is git-not-clean,
-    as is what the check refuses; any other refusal of the OS is cannot-write."""
+    """project_git's make_empty_repository in `folder`, then the check that .git holds only what a clean init writes.
+    A .git or an entry already in the way is git-not-clean, as is what the check refuses; any other refusal of the OS
+    is cannot-write. The stops are deferred across the write as across a Git run: a second layer (a stop raised in it
+    would leave a half-written .git in the build folder, which the cleanup removes anyway; no test fails without it)."""
     problem, refused = "", None
     with stops_deferred():
         try:
