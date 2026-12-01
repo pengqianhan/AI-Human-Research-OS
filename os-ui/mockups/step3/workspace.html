@@ -692,7 +692,8 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
     notAFolder: "There is a file with this name, not a folder. Choose an empty or new folder.",
     insideSource: "This folder is inside SuperResearch OS's own files. Choose a folder elsewhere.",
     gitFailed: "Git did not answer, so the workspace was not made. Nothing was written to the folder.",
-    changed: "The new workspace's repository was changed while it was being made, so nothing was written to the folder. Choose a folder that only you use.",
+    changed: "The new workspace's repository did not come out as expected, so nothing was written to the folder. Choose a folder that only you use.",
+    changedMac: "On a Mac, a drive formatted as FAT or exFAT cannot hold a new workspace.",   // shown on macOS only: such a drive always ends here
     render: "SuperResearch OS could not make the new workspace's paper wiki page. Nothing was written to the folder.",
     damaged: "SuperResearch OS's files for new workspaces are damaged. Nothing was written to the folder. Reinstall the app.",
     interrupted: "Making the workspace was stopped. Nothing was written to the folder.",
@@ -770,7 +771,7 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
   const LEFT_LINE = N.left.replace('<name>', LEFTNAME);
   const FAILS = {
     none: { t: 'nothing (Create succeeds)', codes: '', at: '', lines: [] },
-    cannotwrite: { t: 'cannot-write', codes: 'cannot-write', at: 'first', lines: [[W.noWrite.replace('<reason>', REASON), 'renamed']] },
+    cannotwrite: { t: 'cannot-write', codes: 'cannot-write, at any step (also git-init: Python writes the empty repository)', at: 'first', lines: [[W.noWrite.replace('<reason>', REASON), 'renamed']] },
     notemptylate: { t: 'not-empty (something arrived)', codes: 'not-empty, at the final rename', at: 'files', lines: [[W.notEmpty, 'design']] },
     noparent: { t: 'no-parent', codes: 'no-parent', at: 'first', lines: [[N.noParent, 'new']] },
     notafolder: { t: 'not-a-folder', codes: 'not-a-folder', at: 'first', lines: [[N.notAFolder, 'new']] },
@@ -778,7 +779,7 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
     nogitlate: { t: 'no-git (Git gone since the check)', codes: 'no-git', at: 'first', lines: [[W.noGit, 'design']] },
     oldgitlate: { t: 'git-too-old (since the check)', codes: 'git-too-old', at: 'first', lines: [[N.oldGit.replace('<v>', OLDGIT), 'new']] },
     gitfailed: { t: 'git-failed or git-timed-out', codes: 'git-failed, git-timed-out', at: 'first', lines: [[N.gitFailed, 'new']] },
-    changed: { t: 'git-not-clean or example-not-clean', codes: 'git-not-clean, example-not-clean', at: 'files', lines: [[N.changed, 'new']] },
+    changed: { t: 'git-not-clean or example-not-clean', codes: 'git-not-clean, example-not-clean; the second sentence on a Mac only', at: 'files', lines: [[N.changed, 'new'], [N.changedMac, 'new']] },
     render: { t: 'render-failed', codes: 'render-failed', at: 'files', lines: [[N.render, 'new']] },
     damaged: { t: "the app's template damaged", codes: 'bad-source, bad-manifest, unknown-example, example-source, example-tree, example-bundle, example-commit, internal', at: 'first', lines: [[N.damaged, 'new']] },
     interrupted: { t: 'interrupted', codes: 'interrupted', at: 'files', lines: [[N.interrupted, 'new']] },
