@@ -23,7 +23,8 @@ uv run --no-project --python 3.12 -- python -I -B os-ui/workspace-template/new_w
 
 The first makes a workspace, with the example project when `--example` names
 it. The second, the bundle-building command, writes the example's bundle for
-the installer (PR 7's `build.mjs`). [The example](#the-example) says what both
+the installer (the desktop client's
+[build.mjs](../client/scripts/build.mjs)). [The example](#the-example) says what both
 do with it. Without `--example`, the first does exactly what it did before the
 example existed, and reads none of the example's files.
 
@@ -147,6 +148,19 @@ manifest names at the same relative path, this folder's script and manifest
 included, so the same rule finds it there. A script whose folder is not
 `os-ui/workspace-template/` refuses to run (`bad-source`, rule `layout`). No
 option names another source.
+
+**The installer's folder** is a source with no repository. The desktop
+client's build assembles it as `out/workspace-template/`: every file this
+command opens to build a workspace with and without the example (the
+manifest's copies, its stubs and the example's editions, the example's idea
+file, this script, and the manifest), each at its own path with its mode,
+and the example's bundle at the manifest's `bundle` path, built from the
+checkout by the bundle-building command. With no `.git` there, the example
+comes from that bundle ([The example](#the-example)). `tests/`,
+`check_workspace.py`, this README, and the example's own folder are not in
+it. The installer carries it beside `app.asar`, and the client's installer
+check holds it to what this command's own reader lists
+([../client/README.md](../client/README.md), "The installer check").
 
 ## Refresh a workspace
 

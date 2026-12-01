@@ -781,13 +781,24 @@ display). A plain log lives in `<userData>/logs/main.log` (truncated past
   `SuperResearch-OS-<version>-<os>-<arch>.<ext>`.
 - Icon: `docs/brand/app-icon.png` (1024 px), copied to `out/icon.png` at build;
   electron-builder derives `.icns` and `.ico` from it.
-- The package holds `out/main.cjs`, `out/preload.cjs`, `out/renderer/` (the
+- `app.asar` holds `out/main.cjs`, `out/preload.cjs`, `out/renderer/` (the
   frontend build without `state.json` or a `paper-wiki/` copy), `out/plugins/`
   (each bundled plugin's `plugin.json`, and its `site/` folder if it has one;
   the build fails if a `BUNDLED_IDS` entry is missing), and the icon. A
   plugin's handler code is compiled into `main.cjs`, never read from its
-  folder. Python scripts and research files are always read from the chosen
-  workspace, never bundled.
+  folder.
+- Beside `app.asar`, as `workspace-template/` in the resources folder
+  (`process.resourcesPath`; `extraResources`), the package holds the workspace
+  template, `out/workspace-template/`: every file
+  [new_workspace.py](../workspace-template/README.md) opens to make a
+  workspace with and without the example, at its own path (that script, the
+  manifest, the files it copies, its stubs and the example's editions, the
+  example's idea file), and the example's bundle. It is a source with no
+  repository; Python reads no file inside an asar. These are the only Python
+  scripts the package carries, and the app does not run them yet: every other
+  script and every research file is read from the chosen workspace.
+  [README.md](README.md), "The installer check", says how CI holds `out/` and
+  the packaging config to this list.
 - Version skew: renderer and endpoint code are the app's, scripts are the
   workspace's. Settings shows the app version; rebuild the app after
   pulling os-ui changes.
@@ -805,7 +816,7 @@ display). A plain log lives in `<userData>/logs/main.log` (truncated past
 | Client modules | `node --test` | settings, workspace and real paths, env import and AppImage cleanup, Python choice per platform, generator serialization, input polling, notifier, doctor, protocol routing/traversal/symlinks/CSP/415/401, plugin sites and origin isolation (a second, fake plugin), the read channel on fixture plugins (routing, methods, dot paths, roots, link and junction escapes, listings, caps, headers), the navigation guard's targets, window bounds, menu |
 | E2E | Playwright `_electron` on a copy of the repository **without** `.git` in the system temp folder, a throwaway `HOME` (uv keeps its real Python and cache), its own settings folder, and the fake agent CLI | snapshot generated, Settings, a Root Agent turn without a token prompt, a project turn's commit lines on a repository with one commit and the hash's copy, the Code view (files, Git changes, selection to a reference chip, isolation), the Paper view (PDF.js draws `paper/main.pdf` lazily, pages and zoom, selection to a reference chip, every `paper/` state, a hostile PDF, text a PDF hides shown before Send, two Reloads at once, a stalled worker, a worker that never answers, a page over its time budget and time hidden not counted, a 300,000-page PDF and a page taller than the column, pictures and a non-embedded font read from the canvas, no FontFace, isolation, the worker under the plugin policy, the vendored files as shipped), endpoint refusals, Paper Wiki isolation (no bridge, no app API, no web), the viewer's Status buttons write the note, navigation guard, sidebar regenerate, settings, no CSP violations, unusable-folder welcome |
 | Package smoke | the same E2E (`OS_CLIENT_E2E_EXECUTABLE=release`) on the unpacked app | the asar layout starts, generates, and isolates the viewer |
-| CI | `ci.yml` (required) runs the shared-core tests; `desktop.yml` (advisory, path-filtered) runs everything above, those tests included, on six OS/arch rows and uploads installers as artifacts | |
+| CI | `ci.yml` (required) runs the shared-core tests, the client's build, the installer check and its tests, and the workspace template's moved-copy comparison; `desktop.yml` (advisory, path-filtered) runs everything above, those tests included, on six OS/arch rows and uploads installers as artifacts | |
 
 `erasableSyntaxOnly` and `verbatimModuleSyntax` in both tsconfigs make `tsc`
 reject what Node's type stripping cannot run. The endpoint tests need Node

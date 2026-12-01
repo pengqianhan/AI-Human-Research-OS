@@ -72,7 +72,16 @@ Windows, set such variables as user environment variables.
 ## Develop and build
 
 Run from `os-ui/client` (Node 22.18+; the build installs the frontend's
-packages on first use):
+packages on first use). Building also needs, unlike running the app:
+
+- [uv](https://docs.astral.sh/uv/getting-started/installation/), with the
+  pinned Python already installed (`uv python install "$(cat ../../.python-version)"`):
+  the build never downloads one and uses no other Python;
+- Git 2.45 or later, in a checkout whose `HEAD` holds the example project (a
+  clone of this repository does).
+
+Both serve the workspace template the installer carries (below). A build
+that misses one stops with one line that names it.
 
 ```bash
 npm ci
@@ -93,9 +102,72 @@ installers can only be built on their own OS.
 main process (`out/main.cjs`, bundled with the shared endpoints in
 [../frontend/server](../frontend/server/)), the preload, each bundled plugin's
 manifest from [../frontend/plugins](../frontend/plugins/) (`out/plugins/`;
-the build fails if one is missing), and the icon from
-[docs/brand](../../docs/brand/README.md). At start the app logs the plugins
-it loaded (`plugins: paper-wiki`) and any it could not, as `ERROR` lines.
+the build fails if one is missing), the icon from
+[docs/brand](../../docs/brand/README.md), and the workspace template
+(`out/workspace-template/`). At start the app logs the plugins it loaded
+(`plugins: paper-wiki`) and any it could not, as `ERROR` lines.
+
+The workspace template is a source that
+[new_workspace.py](../workspace-template/README.md) makes a workspace from,
+with no repository: every file the command opens to build one with and
+without the example, at its own path, and the example's bundle, built by this
+checkout's `new_workspace.py --build-example-bundle` through uv with the
+pinned Python ([scripts/workspace-template.ts](scripts/workspace-template.ts)).
+The installer carries it beside `app.asar`, as `workspace-template/` in the
+app's resources folder, since Python reads no file inside an asar
+(`extraResources` in [electron-builder.yml](electron-builder.yml)).
+
+### The installer check
+
+`node scripts/check-installer.ts`, after `npm run build`, fails on anything
+the build or the packaging config could put into an installer that is not on
+its list. CI's required job runs it, with its tests
+([test/checkInstaller.test.ts](test/checkInstaller.test.ts)).
+
+- **`out/`** holds exactly the names the build writes, each of its kind;
+  `plugins/` exactly the bundled plugins; no link under `renderer/` or
+  `plugins/`.
+- **`out/workspace-template/`** holds exactly the files `new_workspace.py`'s
+  own reader (`read_plan` and `read_source`, run through the pinned Python)
+  needs to build a workspace with and without the example, each with the
+  source's bytes and executable bit (the bit is not compared on Windows,
+  where neither Node nor Python reports one), and the bundle; no link and
+  nothing else. The check reads neither the assembler's code nor its output
+  to know what to expect.
+- **`electron-builder.yml`** holds only keys the check knows, at every
+  level, read by a strict reader of the YAML the file uses. The keys that
+  would add to the package (`extraFiles`, `asarUnpack`, `extends`,
+  `directories.app`, `extraMetadata`, a per-platform `files` or
+  `extraResources`) fail by name. `files` sources are only `out/…` and
+  `package.json`, with the template kept out of `app.asar`; `extraResources`
+  is exactly the template's entry. The output folder, the build-resources
+  folder, the icon, `asar`, and `publish` are pinned, and the build-resources
+  folder (`resources/`) must not exist: electron-builder takes installer
+  files from it by name.
+- **`package.json`** has no `build` key, no dependencies, and neither
+  `react-scripts` nor `electron-webpack` (electron-builder would extend the
+  configuration with its preset).
+
+What it trusts, and what it does not see:
+
+- **It guards the build script, the packaging config, and the template's
+  manifest, on a clean checkout** (CI's). It answers: can a change to
+  `build.mjs`, `electron-builder.yml`, or the manifest put a file into the
+  installer that is not on the list? It does not vouch for a local build
+  from a checkout that holds untracked or ignored files (the frontend's
+  `public/` caches, for one), nor see a `-c.<key>=` override that a command
+  line in a workflow or a script passes to electron-builder. A check of the
+  packaged app on the desktop rows is to cover the second; it is not wired
+  yet.
+- **The assembled folder is as trusted as the app's own code.** Whoever can
+  write the installed app's resources can already replace `main.cjs`.
+  Nothing here defends that folder after install.
+- **The source is trusted as for a build.** The manifest's path rules and
+  `read_source`'s refusals apply unchanged, because the command itself reads
+  the assembled folder. A file with uncommitted edits in the checkout goes
+  into the template with them, as into a workspace built there
+  ([../workspace-template/README.md](../workspace-template/README.md),
+  Limits).
 
 Useful variables:
 
@@ -289,6 +361,8 @@ os-ui/client/
   DESIGN.md              # plan and settled design
   electron-builder.yml   # packaging targets per OS
   scripts/build.mjs      # frontend build + esbuild bundles → out/
+  scripts/workspace-template.ts  # assembles out/workspace-template/; the rows' probes
+  scripts/check-installer.ts     # the installer check
   src/main/              # main process: index.ts wires the modules
   src/preload/           # window.osDesktop bridge
   src/shared/            # IPC channel names

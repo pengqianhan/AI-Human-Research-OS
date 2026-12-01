@@ -91,7 +91,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: os-ui/frontend/package-lock.json
+          cache-dependency-path: |
+            os-ui/frontend/package-lock.json
+            os-ui/client/package-lock.json
 
       - name: os-ui type-check and build
         working-directory: os-ui/frontend
@@ -106,3 +108,22 @@ jobs:
       - name: os-ui endpoint tests
         working-directory: os-ui/frontend
         run: npm test
+
+      # The desktop client's build, which assembles the workspace template the
+      # installer carries (out/workspace-template) and builds the example's
+      # bundle from this checkout; the installer check on out/ and the
+      # packaging config, and its tests (os-ui/client/README.md, "The
+      # installer check"); and a workspace without and with the example built
+      # from a copy of the assembled folder outside the checkout, compared file
+      # for file with the same builds from the checkout. No Electron binary.
+      - name: Desktop client build and installer check
+        working-directory: os-ui/client
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          node scripts/check-installer.ts
+          node --test test/checkInstaller.test.ts
+          node scripts/workspace-template.ts copy out/workspace-template "$RUNNER_TEMP/workspace-template"
+          node scripts/workspace-template.ts compare "$RUNNER_TEMP/workspace-template" "$RUNNER_TEMP/template-builds"
