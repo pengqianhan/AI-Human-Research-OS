@@ -6,19 +6,26 @@ app.
 
 | File | What it is |
 |---|---|
-| [manifest.json](manifest.json) | Everything a new workspace gets: the copies (an explicit list of files), the files under the copied folders that are not copied and why, the stubs, the skill links, and the generated `paper-wiki/viz.html` |
-| [stubs/](stubs/) | The new files a workspace starts with: `AGENTS.md`, `.gitignore` (kept as `stubs/gitignore`), and empty memory, ideas, inbox, paper wiki, and projects index |
-| [new_workspace.py](new_workspace.py) | Builds a workspace from the manifest. Standard library only, Python 3.12 |
-| [check_workspace.py](check_workspace.py) | Builds a workspace into a folder and checks that it works; CI runs it |
-| [tests/](tests/) | Unit tests for the manifest, the stubs, the command, its Git, its renderer, and the check |
+| [manifest.json](manifest.json) | Everything a new workspace gets: the copies (an explicit list of files), the files under the copied folders that are not copied and why, the stubs, the skill links, the generated `paper-wiki/viz.html`, and the example project with its pinned commit |
+| [stubs/](stubs/) | The new files a workspace starts with: `AGENTS.md`, `.gitignore` (kept as `stubs/gitignore`), and empty memory, ideas, inbox, paper wiki, and projects index. [stubs/example/](stubs/example/) holds the editions a workspace with the example gets instead of four of them |
+| [new_workspace.py](new_workspace.py) | Builds a workspace from the manifest, with or without the example, and builds the example's bundle. Standard library only, Python 3.12 |
+| [check_workspace.py](check_workspace.py) | Builds a workspace into a folder and checks that it works, with or without the example; CI runs both |
+| [tests/](tests/) | Unit tests for the manifest, the stubs, the command, its Git, its renderer, the example, and the check |
 
 ## Make a workspace
 
 From the repository root:
 
 ```bash
-uv run --no-project --python 3.12 -- python -I -B os-ui/workspace-template/new_workspace.py <target> [--json]
+uv run --no-project --python 3.12 -- python -I -B os-ui/workspace-template/new_workspace.py <target> [--example nanochat_cpu] [--json]
+uv run --no-project --python 3.12 -- python -I -B os-ui/workspace-template/new_workspace.py --build-example-bundle <out file> [--json]
 ```
+
+The first makes a workspace, with the example project when `--example` names
+it. The second, the bundle-building command, writes the example's bundle for
+the installer (PR 7's `build.mjs`). [The example](#the-example) says what both
+do with it. Without `--example`, the first does exactly what it did before the
+example existed, and reads none of the example's files.
 
 - **Start it isolated and without bytecode.** Use `python -I -B`.
   - `-I` keeps any `PYTHON*` variable, the user site folder and the script's
@@ -49,17 +56,25 @@ uv run --no-project --python 3.12 -- python -I -B os-ui/workspace-template/new_w
   - relative links in `.claude/skills/` and `.agents/skills/` to the five
     skills' copies;
   - `paper-wiki/viz.html`, rendered from the stub wiki in the command's own
-    process (below).
+    process (below);
+  - with `--example`: the example's folder with its own `.git`, the idea's
+    copy, and the stub editions in place of their stubs
+    ([The example](#the-example)).
 - **The command's own code starts no program from the build folder and no
   child Python, and reads nothing from the build folder except its own
   state.** That state is the stat of the folder itself, when it is made,
   renamed or removed, and the clean-init check of its `.git`, which follows
-  no link.
-  - Git is the only program the command starts, and `git init` is its one
-    run in the build folder. What Git itself reads there, and can be made
-    to start, is in Limits. On macOS, when PATH's first
-    `git` is the `/usr/bin/git` shim, `project_git.py` also runs
-    `/usr/bin/xcode-select -p` to find the developer folder's Git.
+  no link. With the example, it is also the example's check, which reads its
+  `.git` and its files back ([The example](#the-example), step 5). What is
+  read back decides only whether the build goes on.
+  - Git is the only program the command itself starts, and `git init` is
+    the one Git command run on the build folder: once for the workspace, as
+    always, and once more for the example. (`git --version`, the floor's
+    check, has the build folder as its working folder too.) What Git itself
+    reads there, and can be made to start, is in Limits. On macOS, when
+    PATH's first `git` is the `/usr/bin/git` shim, `project_git.py` also
+    runs `/usr/bin/xcode-select -p` to find the developer folder's Git.
+  - With the example, Git also runs two read-only commands in the source.
   - Two files of the source run in the command's own process:
     `research-project-manager`'s `scripts/project_git.py` and
     `paper-wiki-manager`'s `scripts/generate_viz.py`.
@@ -147,10 +162,10 @@ a screen shows belong to the app.
 
 | Event | Fields |
 |---|---|
-| `step` | `step`: one of `read-manifest`, `check-target`, `find-git`, `git-init`, `copy-files`, `write-stubs`, `make-links`, `render-viz`, `move-into-place`, in that order |
+| `step` | `step`: one of `read-manifest`, `check-target`, `find-git`, `git-init`, `copy-files`, `write-stubs`, `make-links`, `render-viz`, `move-into-place`, in that order. With `--example`: `read-manifest`, `check-target`, `find-git`, `git-init`, `example-commit`, `example-checkout`, `copy-files`, `write-stubs`, `make-links`, `render-viz`, `move-into-place`, in that order. The bundle-building command: `read-manifest`, `check-target`, `find-git`, `example-commit`, `example-checkout`, `move-into-place`, in that order |
 | `note` | `code` `inside-git-repository`, and `path`, the nearest folder above the target that holds a `.git` (found by looking, not by running Git). A note never stops the build |
-| `done` | `target` (with its parent's real path), `linked` (the links made), `copied` (link paths written as copies instead), `notes` |
-| `failed` | `reason`, one code from the table below, and that code's fields. Also `left`, the build folder's path, when its removal failed; a line saying so goes to stderr too |
+| `done` | `target` (with its parent's real path), `linked` (the links made), `copied` (link paths written as copies instead), `notes`; with `--example`, also `example`: `name`, `commit` (the pinned id), and `from` (`repository` or `bundle`). The bundle-building command's `done` has `bundle` (the file, with its parent's real path) and `commit`; it is the only sign that the file is whole |
+| `failed` | `reason`, one code from the table below, and that code's fields. Also `left`, the build folder's path, when its removal failed; a line saying so goes to stderr too. For the bundle-building command, `left` is its file, when something stays at the file's name that it could not remove |
 
 **The exit status agrees with the last event:** 0 after `done`, 1 after
 `failed`.
@@ -161,8 +176,8 @@ a screen shows belong to the app.
   reaches another thread once the last event is printing. This holds where
   the platform can block signals: not on Windows, where none of it has run.
 - A caller that must choose between them trusts the last event.
-- A usage error, such as the `--example` option, which this stage does not
-  accept, exits 2 with argparse's own message.
+- A usage error, such as a target together with `--build-example-bundle`, or
+  neither, exits 2 with argparse's own message.
 - A stop that arrives before the command has installed its handlers ends it
   with the signal's own status. That happens while it reads its arguments,
   before any event and before anything is written.
@@ -178,11 +193,21 @@ a screen shows belong to the app.
 | `cannot-write` | The OS refused a write: making the build folder, a file, a link or a link's folder, or the rename. Writing `viz.html` where something already is, a link planted there included, is one too | `os_reason`, the OS's message, and `errno`, its symbolic name |
 | `no-git` | No Git by `project_git.py`'s rule: none in an absolute PATH entry, and on macOS none behind the `/usr/bin/git` shim (the Command Line Tools stub does not count). Nothing is written | |
 | `git-too-old` | The Git found is older than the floor | `floor` |
-| `git-failed` | `git --version` or the init failed. Git's stderr goes to stderr, for the log only | |
-| `git-timed-out` | `git --version` or the init passed `project_git.py`'s deadline | |
-| `git-not-clean` | The `.git` holds what a clean init does not write, right after the init or just before the rename. The finding goes to stderr | |
+| `git-failed` | `git --version`, an init, or one of the example's two reads of the source (`git rev-parse`, `git archive`) failed, a source whose `HEAD` has no folder at the example's source path included; the archive passed 64 MiB; or `rev-parse` answered with something other than one SHA-1 id, as a SHA-256 repository does. Git's stderr goes to stderr, for the log only | |
+| `git-timed-out` | `git --version`, an init, or one of the example's two reads of the source passed `project_git.py`'s deadline | |
+| `git-not-clean` | The `.git` holds what a clean init does not write, right after the init or just before the rename; with the example, also the example's `.git`, right after its init and again after its config is read. The finding goes to stderr | |
 | `render-failed` | A `generate_viz.py` function raised anything while `viz.html` was rendered. The traceback goes to stderr, for the log only | `path`, and `error`, the exception's type |
 | `interrupted` | SIGINT, SIGTERM, SIGHUP or SIGQUIT during the build. During a Git run it takes effect when the run returns, within `project_git.py`'s deadline | |
+| `unknown-example` | `--example` names another example than the manifest's | |
+| `example-source` | No `.git` at the source root and no bundle at the manifest's place (`none`); the bundle-building command from a source with no `.git` (`no-repository`) | `rule` |
+| `example-tree` | A member of the archive is not a folder or a regular file without an execute bit (a link, a hard link, a FIFO, an executable), is named twice, or is one more than 65,536; an entry of a bundled tree is not a folder or a mode-100644 file (a link, an executable, a gitlink, a zero-padded mode), or its name holds `/`; any path not of manifest names (so no `.git`), `.env` in any case, equal to another lower-cased, or more than 256 names deep; a path both a file and a folder; or a tree not in Git's own form | `entry` (below the example) and `mode` |
+| `example-bundle` | The bundle at the manifest's place is a link or not a regular file (`not-a-file`), or is over 64 MiB (`size`); a bundle's header is not exactly a v2 bundle of `refs/heads/main` at the pin with no prerequisite (`header`); its pack is not one this command would write: not version 2, a wrong SHA-1, a delta, a tag or no type, a size written in more bytes than it needs, a stream that inflates past or short of its size or not at all, an object twice, more than 65,536 objects or 64 MiB, a byte after the last object (`pack`); or its objects are not exactly those the pinned commit reaches (`objects`) | `rule` |
+| `example-converted` | The tree Python makes from the files `git archive` gives is not the committed tree `git rev-parse` names: the archive changed them. An attribute does that (`export-ignore`, an end-of-line or `ident` attribute), and so does the source's config (`tar.umask` hiding an executable's mode bits); a gitlink, which the archive gives as an empty folder, shows here too. It is checked before the pin, so no pin is ever set to converted files | `committed` (the tree `rev-parse` names) and `archived` (the tree the archive's files make) |
+| `example-commit` | The commit the manifest's author, date, and message make for the committed tree, the commit a bundle names, or the one they make for a bundled tree, is not the manifest's pin | `expected` (the pin) and `got` |
+| `example-not-clean` | The example's `.git` or files are not what the allowlist and the pinned commit say, after the checkout or just before the rename. The finding goes to stderr | |
+| `out-exists` | The bundle-building command's file exists, a link included, or appeared before it was created | |
+| `out-in-git` | The bundle-building command's file would lie inside a folder named `.git` in any case | |
+| `out-not-a-file` | The bundle-building command's file is named with a trailing separator | |
 | `internal` | Any other fault. The traceback goes to stderr | `error`, the exception's type |
 
 The `bad-manifest` rules:
@@ -212,14 +237,205 @@ The `bad-manifest` rules:
   - `render-input`: a stub under `paper-wiki/` whose source is not its own
     path under `stubs/`;
   - `copied-and-not-copied`: a file is listed as both;
-  - `not-in-this-stage`: the example is set.
+  - `shape` also covers the example's section, checked whenever the manifest
+    is read: its keys and their types, a 40-hex `commit`, an `author` of the
+    form `Name <address>`, a `date` of the form `<seconds> <zone>`;
+  - `edition-not-a-stub`: with `--example`, an edition's path is not a stub's.
 - **The destinations.** Every name is plain ASCII, so destinations are
   compared lower-cased, as a case-folding file system compares such names:
   - `duplicate`: two destinations that compare equal;
   - `file-and-folder`: a destination inside another destination, a link
-    included;
+    included; with `--example`, the example's folder counts as one;
   - `link-target`: a link that does not name a folder of copies inside the
     workspace, in exactly that folder's spelling.
+
+## The example
+
+With `--example nanochat_cpu`, the workspace also holds
+`projects-folder/nanochat_cpu/`: the example's files and a `.git` with one
+commit, whose id the manifest pins. The commit is made with no Git name or
+email of the user's and with no network, so every machine gets the same id
+for the same source. The manifest's `example` section names:
+
+- the folder in the source's committed tree (`source`);
+- its place in the workspace (`path`);
+- where a source with no repository keeps the bundle (`bundle`);
+- the pinned `commit`, and the `author` (also the committer), `date`, and
+  `message` it is made with, each one constant;
+- the idea file, a copy that goes with the example only (`copies`);
+- four stub editions (`stubs`), written in place of their stubs.
+
+**Where the commit comes from.**
+
+- **From the repository**, when the source root holds a `.git` (a folder, or
+  a linked worktree's file; a shallow clone will do). Git reads the source
+  twice, read-only and guarded:
+  1. `git rev-parse --verify --end-of-options HEAD:<source>`: the id of the
+     committed tree. (`HEAD:<source>^{tree}` would be read as part of the
+     path.)
+  2. `git archive --format=tar HEAD:<source>`: its files.
+  - The tree Python makes from the files the archive gives must be that
+    committed tree, else the build is refused with `example-converted`.
+    `git archive` applies the attributes that change what it writes
+    (`export-ignore`, an end-of-line or `ident` attribute), and the source's
+    config can change a mode (`tar.umask`); a gitlink is given as an empty
+    folder, which no tree holds. Each makes another tree. So the files are
+    exactly `HEAD`'s committed tree, never the checkout's: an uncommitted
+    edit is not carried.
+  - Only then must the commit the manifest's constants make for that tree be
+    the pin (`example-commit`). A pin is therefore never set to converted
+    files.
+- **From a bundle**, only when the source has no `.git`: the file at the
+  manifest's place, read once. No Git command runs on this route but the
+  inits. No bundle there is `example-source` `none`. The example's files on
+  disk are never used instead, and a repository that fails to read is never
+  replaced by a bundle.
+
+**How the example is made.**
+
+1. **The archive.** Python reads it from memory with `tarfile`, never
+   extracting it. Only regular files and folders are taken; a link, a hard
+   link, any other member, a file with an execute bit, or a name given twice
+   is refused. Every path is held to the tree rule:
+   - folders and non-executable files only;
+   - paths of manifest names, so no `.git`;
+   - no `.env`;
+   - no two paths equal lower-cased;
+   - at most 256 names deep, which also bounds every walk down a tree.
+
+   Python then makes each blob and tree in Git's form, compares the top tree
+   with the committed one, and makes the commit from it and the manifest's
+   constants. The tar's own mode bits are not what holds against an
+   executable: with `tar.umask=0777` in the source's config every member
+   reads as no permission at all, and it is the tree comparison that refuses
+   it.
+2. **The bundle.** Python writes it: the header
+   `# v2 git bundle\n<pin> refs/heads/main\n\n`, then a version-2 pack with
+   no deltas. The objects go in a fixed order (the commit, then the trees by
+   id, then the blobs by id), each its type-and-size header and one zlib
+   stream, then the pack's SHA-1. It is never written into the build folder.
+3. **The reader.** Python is the only reader of a bundle, the one it just
+   wrote and one at the manifest's place alike. It refuses everything the
+   writer would not produce:
+   - any other header;
+   - a pack that is not version 2, or whose SHA-1 is wrong;
+   - more than 65,536 objects, or 64 MiB inflated;
+   - a delta, a tag, or no type;
+   - a size written in more bytes than it needs, the pack's form of a
+     leading zero;
+   - a stream inflating past or short of its declared size, or not at all;
+   - an object twice, or a byte after the last object.
+
+   Then it checks the objects:
+   - each object hashes to its id;
+   - the commit is exactly what the constants make for its tree;
+   - each tree is in Git's own form and held to the tree rule, and no entry
+     name holds `/`;
+   - the objects are exactly those the commit reaches.
+4. **The example's `.git`.** `projects-folder/nanochat_cpu/` is made and
+   inited by project_git, and checked clean. Its config is read and checked
+   clean again. Then Python writes, each with the exclusive, no-link write
+   every other file gets:
+   - every object, loose;
+   - `refs/heads/main`;
+   - the files;
+   - the index.
+
+   The index holds no stat data, as `git read-tree` writes its entries. Git
+   never writes the example's objects, working tree, or index.
+5. **The example's checks**, now and again just before the rename. Each level
+   of `.git` and of the files is opened without following a link, by
+   descriptor where the platform has them. Each file is opened without
+   blocking and without following a link at its name, judged by the `fstat`
+   of that descriptor (a regular file of one name; for a file of the
+   example, no execute bit; for a file of `.git`, at most 64 MiB), and read
+   from it: what is checked is what is read. That it is also the file
+   looked at before is a second check only, since a file made again can keep
+   the old one's inode number.
+   - `.git` holds exactly:
+     - `HEAD` on `refs/heads/main`;
+     - the config the clean init wrote;
+     - the index written here;
+     - `objects/info/` and `objects/pack/`, both empty;
+     - the loose objects written, and no other;
+     - `refs/heads/main` at the pin;
+     - `refs/tags/`, empty.
+   - So there is no remote, reflog, `packed-refs`, `FETCH_HEAD`,
+     `ORIG_HEAD`, `description`, `info/`, hook, alternates, or pack.
+   - Every object file is read again, inflated within 64 MiB, and hashed to
+     its name: what is checked is the content, not a record of it. Its
+     header must be exactly `<type> <length>`, the length in decimal with no
+     sign or leading zero and equal to the body's, as Git writes it; the name
+     is the hash of that form, so another spelling of the header would
+     otherwise pass.
+   - The files, read back from disk, recompute to a tree whose commit by the
+     manifest's constants is the pin. So every byte is the commit's, every
+     file has mode 100644 and one name, and there is no link, extra file,
+     empty folder, `.git` below the top, or path more than 256 names deep.
+
+**Every status reads every file.** The index holds no stat data, so a status
+run without optional locks hashes every file each time; `git_state.py` runs
+it that way, so it never refreshes the index. Here that read took 50 to 100
+ms for the example's 73 files (1.4 MB). A plain `git status`, with optional
+locks, refreshes the index once.
+
+**The registration.** `research-project-manager adopt nanochat_cpu` would
+write three things: the portfolio row in `memory/MEMORY.md`, the bullet in
+`projects-folder/index.md`, and the line `/projects-folder/nanochat_cpu/` in
+`.gitignore`.
+
+- Those three are stub editions in [stubs/example/](stubs/example/), written
+  in place of their stubs. Nothing of the project manager runs during the
+  build.
+- `check_workspace.py --example` and `tests/test_example.py` prove that they
+  are byte for byte what the real `adopt` writes: in a copy of a built
+  workspace, they put the three base stubs back and run `adopt`.
+- A fourth edition adds the idea's bullet to `ideas/index.md`. It is outside
+  what `adopt` proves; the dangling-link check covers it.
+- `adopt`'s edits read no date and no machine. Its line ends follow the
+  platform's text mode, so the proof holds where that is `\n`.
+
+**What is pinned, and what is not.**
+
+- The commit id is pinned: it is a SHA-1 of fixed bytes.
+- The bundle's bytes are not pinned: zlib's output is the library's.
+- A real Git accepts both: `tests/test_example.py` runs `git bundle verify`
+  and a clone of the bundle, and `fsck --strict --full` on the clone and on
+  a built example. `check_workspace.py --example` has a guarded Git clone
+  the bundle and `fsck` the clone, and asks it about the finished example
+  too.
+
+**When the example changes.** Any commit that changes a file of the
+example's folder changes its committed tree, so its commit, and the build is
+refused with `example-commit`, giving `expected` and `got`. Then:
+
+1. Set `example.commit` in [manifest.json](manifest.json) to the `got` id,
+   and only to an id `example-commit` gave: it means the committed tree
+   itself changed. `example-converted` is never a reason to re-pin; it means
+   the archive did not give the committed tree, so the attribute or config
+   that changed it must go. `tests/test_example.py` names the pin too.
+2. If the example's `PROJECT_MEMORY.md` Snapshot changed, set the row in
+   [stubs/example/memory/MEMORY.md](stubs/example/memory/MEMORY.md) (and the
+   bullet in the projects index if its goal changed) to what `adopt` writes.
+   `check_workspace.py --example`'s `adopt` check fails until they match.
+
+**`--build-example-bundle <out>`.**
+
+- It needs a repository. Its rules for `<out>`:
+  - `<out>` must not exist (`out-exists`);
+  - its parent must be a folder (`no-parent`);
+  - it may not lie inside a folder named `.git` (`out-in-git`);
+  - it may not end in a separator (`out-not-a-file`).
+- It finds Git and checks the floor, as a build does (`no-git`,
+  `git-too-old`). It runs the two reads of the source (`rev-parse`, then the
+  archive), makes the bundle, and reads its own bytes back through the
+  reader.
+- Then it creates `<out>` exclusively and without following a link at its
+  name, and writes the bytes from memory. No folder is made beside `<out>`,
+  and no repository anywhere.
+- On a failure or a stop before the file is whole, it removes `<out>` only
+  while that name is still the file it made. When something stays at the
+  name, the `failed` event names it in `left`.
 
 ## What is copied, and what is not
 
@@ -245,12 +461,23 @@ this folder.
 ## Check a workspace
 
 ```bash
-uv run --no-project --python 3.12 -- python -I -B os-ui/workspace-template/check_workspace.py <folder>
+uv run --no-project --python 3.12 -- python -I -B os-ui/workspace-template/check_workspace.py <folder> [--example nanochat_cpu]
 ```
 
-- `<folder>` must be absent or empty. The check builds a workspace at
-  `<folder>/workspace` with this source's `new_workspace.py`, started with
-  `-I -B`, then checks it, and writes only inside `<folder>`.
+- `<folder>` must be absent or empty, and a folder only the person (or CI)
+  writes. The check builds a workspace at `<folder>/workspace` with this
+  source's `new_workspace.py`, started with `-I -B`, then checks it. Given
+  that `<folder>` is the person's own, the check writes only inside it.
+- **The check is not built against another process writing `<folder>`
+  while it runs.** It reads the workspace by path, following links, and it
+  runs Git (the bundle's clone, `fsck`, `count-objects`, `rev-parse`) and
+  the real `adopt` there. So such a process can make Git run its program, or
+  move the clone's writes elsewhere, while the check still passes (Limits).
+  A `passed` is the person's evidence only for a folder of their own.
+- With `--example`, the workspace is built with the example, and the
+  bundle-building command writes its bundle to `<folder>/bundle/`. A source
+  with neither a repository nor a bundle fails the build check: the check is
+  never skipped.
 - Every Python it starts carries `-I -B`, a script through a small runner
   that puts the script's own folder on `sys.path`, as a plain start would. Each
   runs as the same Python, in the workspace, with a throwaway `HOME` (and
@@ -259,6 +486,16 @@ uv run --no-project --python 3.12 -- python -I -B os-ui/workspace-template/check
   the network.
 - Each check prints `OK`, `FAIL`, `SKIP` with its reason, or `REPORT`, which
   never fails. The exit status is 0 when nothing failed.
+- **Deadlines, two cases.**
+  - A program the check itself times out (`subprocess.run`'s deadline: 180 s
+    for a Python, `project_git.py`'s 10 s for a Git command) fails the check
+    that started it, with the command and the deadline named. No check after
+    it runs, and the run ends `check: FAILED`. The program is killed, but a
+    child of a timed-out Git may outlive it.
+  - A Git that `project_git.py`'s rule cannot give (none found, too old, or
+    its own `--version` run past the rule's deadline) fails each check that
+    asks for it, with the rule's reason in the line. The run goes on to the
+    checks that need no Git.
 
 The checks:
 
@@ -277,10 +514,12 @@ The checks:
 
    So a copy swapped during the build fails.
 4. The `.git` is what `project_git.py`'s clean-init check accepts.
-5. Nothing of the source came along. This runs where the source is a Git
-   checkout. No non-empty file other than a copy may have the content of a
-   file the source tracks outside this folder. This folder's stubs are the
-   workspace's by design, so they are not compared with themselves.
+5. Nothing of the source came along. No non-empty file other than a copy may
+   have the content of a file the source tracks outside this folder. This
+   folder's stubs are the workspace's by design, so they are not compared
+   with themselves. It is skipped for one reason only: a source that is not
+   a Git checkout (`SKIP`, saying so). No Git by `project_git.py`'s rule,
+   with the rule's reason, or `git ls-files` failing, fails it.
 6. The stubs, `AGENTS.md` included, have no relative link the workspace
    lacks. The copies' links that lead nowhere are reported, without failing.
 7. The workspace's own `os-harness/git_state.py` reads it as a repository on
@@ -296,6 +535,48 @@ The checks:
     - the installer's `list`;
     - the project manager's `status`;
     - paper-search's `sources`.
+
+With `--example`, these change or are added:
+
+- **build:** the example's steps. The check computes the commit the
+  example's files give, from the bytes on disk; it must be the manifest's
+  pin and the one the `done` event names.
+- **bundle:** the bundle-building command exits 0. The check reads its bytes
+  itself, and the commit its files give must be the workspace's. Then a
+  guarded Git reads the pack too, whatever the check's own reading found: it
+  clones the bundle into the check's folder (only the file transport, no
+  hook, no template, objects checked as they arrive, nothing checked out),
+  `fsck --strict --full` exits 0 there, the clone's `HEAD` is the
+  workspace's commit, and its `HEAD^{tree}` is the tree the check's own
+  reading of the bundle gave, when that reading succeeded. (`git bundle
+  verify` reads only the header: it accepts a bundle whose pack is
+  damaged.)
+- **tree:** the editions take the place of their stubs, and the idea's copy
+  is there. The example's files are there, each with the bytes and mode
+  100644 of the blob its commit lists: from the source's `HEAD` where the
+  source is a checkout, else from the example's own repository.
+- **example-git:** with no state of the build's:
+  - the example's `.git` passes `new_workspace.py`'s allowlist, and its
+    config is a clean init's;
+  - every object file is read, inflated, and hashed again;
+  - the objects are exactly those the pinned commit reaches, found by
+    reading them;
+  - the index is the one their files give, and the files recompute to the
+    pin.
+
+  Then a guarded Git judges it: `fsck --strict --full` exits 0, its object
+  count is the files' with none in a pack, and `HEAD^{tree}` is the source's
+  `HEAD:<source>` where the source is a checkout.
+- **own-content:** one named exception, exactly the example's files and its
+  idea's copy.
+- **stub-links:** the editions and the idea's copy are checked too.
+- **git-state:** `git_state.py` also reads the example as on `main` at the
+  pin, with nothing changed or untracked.
+- **ignored:** the workspace's repository sees the example's folder as
+  ignored.
+- **generator:** its `state.json` holds the example as a registered project.
+- **validate:** it reports no finding for the example.
+- **adopt:** the proof of [The example](#the-example)'s registration.
 
 ## Tests
 
@@ -316,10 +597,20 @@ of the source. Git is found by `research-project-manager`'s rule in
 - The Git failures use a fake Git placed first on PATH. It records the folder
   it runs in, as it sees it.
 - Git also lists what the source tracks, read-only.
+- The example's tests make a small example in a Git repository in the test's
+  own folder: a plain one, a linked worktree, and a shallow clone. Each sets
+  the manifest's pin to that example's commit. A test commits with the
+  identity on the command line only. Bundles the reader must refuse are made
+  in Python by the tests.
+- The stop tests place a Git first on PATH that sleeps before `archive`, then
+  runs the Git the rule finds. Each stop signal is sent while it sleeps.
 - No test writes a name or an email into any config.
 - Skips, each with its reason:
   - the tests that read the source's Git, where the source is not a Git
     checkout or no Git is found;
+  - the tests of the real example, where the source is not a Git checkout or
+    has no `ideas/nanochat-cpu-baseline.md` (the import kit's default export
+    has neither);
   - the tests against the kit, where `os-build/import/` is absent;
   - the case-folding test, on a volume that tells names apart by case.
 - On Linux, `test_the_git_found_on_macos_is_never_the_shim` compares with
@@ -334,17 +625,28 @@ A build needs Git, so without one the build tests fail with `no-git`.
   project. The command's own code runs nothing of that agent's and reads
   nothing from the build folder but its own state. But the agent can still:
   - **make `git init` run its program.** It plants a `.git` that holds only
-    a `config` in the build folder before the init. From Git 2.54, a hook
-    that config names for `reference-transaction` then runs as the user,
-    outside the agent's sandbox; the build is refused afterwards
-    (`git-not-clean`) and nothing lands, but the program has run.
+    a `config` in the build folder before the workspace's init, or in the
+    example's folder before the example's. From Git 2.54, a hook that config
+    names for `reference-transaction` (directly or through `include.path`)
+    then runs as the user, outside the agent's sandbox. The build is refused
+    afterwards (`git-not-clean`, or `git-failed` when the hook exits
+    non-zero) and nothing lands, but the program has run.
     - `core.hooksPath=/dev/null`, the hook guard `project_git.py` passes,
       does not stop a hook named in the config.
       `-c hook.reference-transaction.enabled=false` stops it from Git 2.55;
       nothing found stops it on Git 2.54, the Git a Mac's developer tools
       give today. Before 2.54 Git has no such hooks.
-    - Found by a second agent's review: a process that watched the target's
-      parent and planted when the build folder appeared won 5 of 5 tries.
+    - Found by a second agent's review, which watched the target's parent
+      and planted as soon as the folder appeared. It won 20 of 20 tries at
+      the workspace's init and 20 of 20 at the example's on Git 2.55, 5 of 5
+      and 4 of 5 on Apple Git 2.54, and 5 of 5 on a build with no example.
+      The review saw the hook run only when the planted `.git` has no
+      `HEAD`, which the init then makes through a ref transaction.
+    - `tests/test_example.py`'s `KnownLimitInitPlantTest` pins it at both
+      inits, with and without the example. It fails once the hook no longer
+      runs, so that this text and the test change together. The hooks
+      folder, `core.hooksPath`, and `core.fsmonitor`, planted the same way,
+      start nothing.
     - Not fixed here: the guard is `project_git.py`'s, for every caller.
   - redirect the command's writes through a folder link, since only a file's
     own name is guarded;
@@ -356,6 +658,36 @@ A build needs Git, so without one the build tests fail with `no-git`.
 
   Mode 0700 on the build folder does not stop a process of the same user.
   Choose a target whose parent only the person writes.
+- **With `--example`, in that same case.** The one Git command run on the
+  build folder is `init` (`--version` has it as its working folder too), so
+  the repository Git reads there is its own init's `.git`. The bundle never touches the build folder: Python writes it, keeps
+  it in memory, and is its only reader. Python writes the example's objects,
+  ref, files, and index.
+  - **What remains.** The example's init meets the same plant as the
+    workspace's, in the example's folder between its making and the init:
+    its configured `reference-transaction` hook runs, as the first bullet
+    says, and the build is then refused.
+  - **What was found and removed.** Before this route, these did start a
+    program or move a write: `git bundle unbundle` (a planted
+    `core.alternateRefsCommand`, with a bundle given a prerequisite);
+    `git read-tree` (a configured `post-index-change` hook); `bundle create
+    <file>` (through a link at its file). None of these commands runs now.
+  - A folder link still redirects Python's writes into the example, as the
+    first bullet concedes. The example's checks then refuse what they read.
+- **`check_workspace.py` and a `<folder>` another process writes.** The
+  check trusts its folder (Check a workspace). A third review raced a writer
+  of `<folder>` against `check_workspace.py --example`. A
+  `reference-transaction` hook appended to the clone's config as the clone
+  wrote it ran in 1 of 3 tries, and so did a planted
+  `core.alternateRefsCommand` with `objects/info/alternates`; each time the
+  check exited 0. A link at `<folder>/bundle-clone` to an empty folder
+  elsewhere got the clone's `.git`, and the check still exited 0. The check
+  is not hardened against this, by decision: hardening the clone alone would
+  claim more than the check holds.
+- **The bundle-building command's file.** A kill mid-write leaves a partial
+  `<out>`. Only the `done` event says the file is whole. A process that can
+  write `<out>`'s parent can replace the file once it exists, before or
+  after `done`.
 - **What leaves the build folder** beside the target, never at it:
   - a terminating signal other than the four handled (SIGINT, SIGTERM,
     SIGHUP, SIGQUIT), such as SIGKILL, SIGUSR1 or SIGALRM;
@@ -367,16 +699,48 @@ A build needs Git, so without one the build tests fail with `no-git`.
     remove.
 - **Copies are the working tree's bytes, not the committed ones.** An
   installer or a workspace built from a checkout with uncommitted edits
-  carries those edits. Nothing checks for it.
+  carries those edits. Nothing checks for it. The example's idea file is a
+  copy like the others; the example's own files are the committed ones.
+- **The source repository is read by two commands**, `git rev-parse` and
+  `git archive`, with project_git's guards. The source's Git is trusted with
+  the script itself.
+  - The source's own config and attributes apply to the archive: a filter
+    its config names and an attribute assigns would run. That is the
+    source's owner's choice. What they change in the files is refused
+    (`example-converted`); that a filter ran is not undone.
+  - A source of another object format (SHA-256) is `git-failed`: `rev-parse`
+    answers with a 64-hex id, not one SHA-1 id, and the log says so.
+  - A blob-less partial clone fails in the archive itself (`git-failed`):
+    `--no-lazy-fetch` stops the fetch of the missing blobs.
+  - The bundle at the manifest's place is as trusted as the script beside
+    it, and read by the same reader.
+  - `out-in-git` goes by the folder's name `.git` alone: a repository whose
+    files are elsewhere is not recognised.
 - **`PATH` is trusted**, as `project_git.py` states. An entry in a temporary
   folder is accepted like any other.
 - **The command uses two skills' files as they are,** private names
   included: `project_git.py`, and `generate_viz.py`'s functions and the bundle
   name its `main` uses. `tests/test_git.py` and `tests/test_render.py` pin
   every name used, so that a change there fails those tests first.
-- **The command builds no example project, and has no `--refresh`.** Both
-  come in later stages of PR 6.
-- **Windows is unrun.** A rename there cannot replace a folder, so an existing
-  empty target is removed just before the rename and made again if the rename
-  fails. That is not one atomic step. Neither it nor the link fallback has
-  run on Windows.
+- **The command has no `--refresh`.** It comes in the next stage of PR 6.
+- **Where the example's route has run.**
+  - Homebrew Git 2.55.0 and Apple Git 2.54.0, on macOS, ran the archive
+    probe: a plain repository, a linked worktree, a shallow clone, and long
+    names.
+  - Each ran the builds and the tests, `rev-parse` and `check_workspace.py`'s
+    clone of the bundle included, when it came first on PATH: Homebrew Git
+    2.55.0, and Apple Git 2.54.0 from the developer folder.
+  - CI's Ubuntu job, with the Git of CI's Ubuntu image, ran the tests and
+    built and checked a workspace with the example at `621cf89`.
+  - Git 2.45, the floor, did not.
+  - Each command of a build took under 0.06 s, `rev-parse` included,
+    against `project_git.py`'s 10 s deadline. The check's clone, `fsck`
+    and `rev-parse` of the bundle took under 0.4 s together.
+- **Windows is unrun.**
+  - A rename there cannot replace a folder, so an existing empty target is
+    removed just before the rename and made again if the rename fails. That
+    is not one atomic step.
+  - Neither that nor the link fallback has run on Windows.
+  - With the example: its `.git` and files are read back by path, not by
+    descriptor, so a swap there is not closed. `adopt` writes `\r\n` line
+    ends there, so the `adopt` check cannot hold.

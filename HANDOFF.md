@@ -445,13 +445,39 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       `git init` and no commit, and `check_workspace.py`, which CI runs as
       "A new workspace builds and works". No screen calls it yet. A second
       agent attacked it in four passes; the pull request lists them and the
-      README's Limits hold what is conceded. **Still to build:** stage 2,
-      the example (its bundle, the clone, `adopt`); stage 3, `--refresh`.
-      **Waiting on the Human Owner from stage 1:** what belongs in the
+      README's Limits hold what is conceded. **Stage 2, pull request #77:**
+      `new_workspace.py --example nanochat_cpu` adds the example project
+      with its own repository and one commit whose id the manifest pins,
+      and `--build-example-bundle` writes that commit as a bundle for the
+      installer (PR 7). Git reads the source with `rev-parse` and `archive`
+      and runs only `init` in the folder being built; Python makes the
+      commit from the manifest's constants, writes every object, and reads
+      each back against the pin. `check_workspace.py --example` checks it
+      from outside, and CI builds and checks a workspace with and without
+      the example (row "Example project in a new workspace" in Decisions).
+      A second agent attacked it in three passes; the pull request lists
+      them. **Until PR 9 moves the example,** a commit that changes a file
+      under `projects-folder/nanochat_cpu/` must set the new pin in the
+      [manifest](os-ui/workspace-template/manifest.json), or CI fails and
+      prints it (README, "When the example changes"). **Known limit of both
+      stages, to close before PR 8 gives the command a screen:** when the
+      target's parent is a folder another agent can write, a `.git` holding
+      only a config, planted in the build folder, makes `git init` run a
+      hook that config names (from Git 2.54); the build is then refused,
+      but the program has run (README, Limits). The guard is
+      `project_git.py`'s, for every caller, so closing it is a pull request
+      of its own that waits for the Human Owner's word: Python writes the
+      empty repository itself (closes it on every Git), or only Git 2.55's
+      switch is passed (Apple Git 2.54 stays open). **Still to build:**
+      stage 3, `--refresh`.
+      **Waiting on the Human Owner from PR 6:** what belongs in the
       workspace's [`AGENTS.md` stub](os-ui/workspace-template/stubs/AGENTS.md);
       whether a new workspace gets a `LICENSE`; the authorship lines that
-      end two shipped skills' `SKILL.md`; and, at PR 8, what the app does
-      with a target whose parent another agent can write. Next,
+      end two shipped skills' `SKILL.md`; the example commit's author, date,
+      and message; whether the example ships with this workspace's instance
+      lines (design §8 Q2, default: as it is); how to close the `init` hook;
+      and, at PR 8, what the app does with a target whose parent another
+      agent can write. Next,
       in this repository: step 3's remaining pull requests, each page after
       its mockup. Every step 3 pull request that adds or removes a product file
       updates [`os-build/import/manifest.json`](os-build/import/manifest.json)
@@ -1008,8 +1034,16 @@ and third-party plugins may not ship host-side code although Q29 said 「允许�
 | Selected text on screen | When a view offers a selection, the ask bar shows the start and size of the text. A reference chip opens its "Sent before your message, exactly:" text by itself only when the quote comes from a PDF (Human Owner, 2026-11-23, choosing among screenshots: 「仅 PDF 自动展开」): a chip from the Code view is added closed, as in mockup C, and opens on a click; a chip from the Paper view, or from any view the host has not listed as quoting exactly what it draws, opens by itself, because an independent review showed a PDF's text layer putting text the page does not show into a quote. The ask bar's extra lines depart from mockup C on the agent's default, shown to the Human Owner in the same screenshots | The list is `QUOTES_AS_DRAWN` in `os-ui/frontend/src/plugins/select.ts` (rule in [os-ui/PLUGINS.md](os-ui/PLUGINS.md)): add a view to close its chips, empty it to open every chip; the one-line ask bar is commit `270a829` reversed |
 | How the Paper view reads | Pages scroll continuously and are drawn as they come into view (mockup C pages one at a time); zoom steps go up to 300%; PDF.js draws glyphs itself (`disableFontFace`), so no font from a PDF is loaded and text can look slightly different from a system viewer; the first 1,000 pages are laid out, a page that takes more than 15 s of visible time to draw is stopped with a note, and images over 4096 × 4096 are left out. Defaults taken by the agent on 2026-11-23, the bounds after an independent review; reported to the Human Owner, not yet confirmed by them | Each is one constant or option in `os-ui/frontend/plugins/paper-view/site/` (`logic.ts`, `pdfjs.ts`), described with its measured cost in [os-ui/PLUGINS.md](os-ui/PLUGINS.md); paging one page at a time would be a change to the page's layout code |
 | New workspace command | On the Human Owner's word of 2026-11-30 (「开始 PR 6」) for design §7's PR 6, built in three stages by the directing agent's split: the template and a workspace without the example; the example; `--refresh`. Defaults taken by the directing agent, reported, not yet confirmed: the source is this repository, found from the script's own place with no option to name another; copies are the manifest's explicit file list, never a folder walk; a new workspace gets no `LICENSE`; one `git init` on `main` with no commit, by `project_git.py`'s rule; with no usable Git the command refuses before it writes; a target whose parent a sandboxed agent of another workspace can write is not protected ([`os-ui/workspace-template/README.md`](os-ui/workspace-template/README.md), Limits), and what the app does with such a target is asked at PR 8 | Remove `os-ui/workspace-template/`, its two lines in `ci.yml` and in the kit's `ci.yml` edition and import condition, and its entry in the kit's manifest |
+| Example project in a new workspace | Stage 2 of PR 6, on the same word. Defaults taken by the agents, reported, not yet confirmed: the example's one commit has author and committer `SuperResearch OS example` with a `.invalid` address, date 2026-11-26 00:00 UTC, and message "Example project nanochat_cpu", all constants in the manifest, and its id is pinned there; its files are `HEAD`'s committed tree of `projects-folder/nanochat_cpu`, never the checkout; the example ships as it is, this workspace's instance lines included (design §8 Q2's default); the bundle's place is `os-ui/workspace-template/nanochat_cpu.bundle`, used only by a source with no repository; `check_workspace.py` trusts the folder it is given. Different from design §5.2 and §5.3 on purpose: no `adopt` runs at build time (the registration is four stub editions, proved equal to what `adopt` writes by the check), and nothing clones the bundle (Python writes the example's objects, files, and index, so Git runs only `init` in the folder being built). The `init` hook limit is stated, not patched | Change a constant: set it in the manifest and re-pin to the id the build reports. Remove the example: drop the manifest's `example` section, `stubs/example/`, the example code and tests in `os-ui/workspace-template/`, the second check line in `ci.yml` and in the kit's edition, and the bundle line in the kit's import condition |
 
 ## Deviations from the original plan
+
+- **2026-12-01, PR 6 stage 2** — design §5.2 has New workspace run
+  `adopt nanochat_cpu` and §5.3 has it clone the example's bundle. The built
+  command does neither: both would run a program on the folder being built,
+  which the review of stage 1 showed another agent can prepare. The
+  registration is written from stub editions and the example's repository by
+  Python; row "Example project in a new workspace" in Decisions.
 
 - **2026-11-21 directional repositioning** — The 2026-07-03 stance (the owner's own
   research first, machinery only on OS Feedback evidence) is replaced by a desktop product

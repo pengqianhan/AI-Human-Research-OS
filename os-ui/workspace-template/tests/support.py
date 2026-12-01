@@ -25,6 +25,7 @@ SCRIPT_REL = f"{TEMPLATE_REL}/new_workspace.py"
 KIT = ROOT / "os-build" / "import"
 PROJECT_GIT = ROOT / "research-skills-hub/open-paper-skills/research-project-manager/scripts/project_git.py"
 FIVE = ("paper-search", "paper-wiki-manager", "project-dispatch", "research-project-manager", "research-skill-installer")
+IDEA = "ideas/nanochat-cpu-baseline.md"  # the example's idea file: absent from the import kit's default export
 
 
 def manifest(template: Path = TEMPLATE) -> dict:
@@ -50,8 +51,9 @@ def load_module(path: Path, name: str):
 
 
 def template_files(m: dict) -> List[str]:
-    """The template's own files a source needs: the script, its manifest, and every stub."""
-    return [SCRIPT_REL, f"{TEMPLATE_REL}/manifest.json", *(f"{TEMPLATE_REL}/{src}" for src in m["stubs"]["files"].values())]
+    """The template's own files a source needs: the script, its manifest, every stub, and the example's stub editions."""
+    return [SCRIPT_REL, f"{TEMPLATE_REL}/manifest.json", *(f"{TEMPLATE_REL}/{src}" for src in m["stubs"]["files"].values()),
+            *(f"{TEMPLATE_REL}/{src}" for src in m["example"]["stubs"].values())]
 
 
 def make_source(base: Path, extra: Tuple[str, ...] = ()) -> Path:
@@ -149,9 +151,15 @@ if os.environ.get("FAKE_GIT_LOG"):  # what this Git process itself sees: its fol
                "dispositions": {{n: name(signal.getsignal(getattr(signal, n))) for n in ("SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT")}}}}
     with open(os.environ["FAKE_GIT_LOG"], "a") as log:
         log.write(json.dumps(record) + "\\n")
+if mode == "hang-version-at":  # the real Git, but --version sleeps when run in FAKE_GIT_AT
+    if "--version" in args and os.path.realpath(os.getcwd()) == os.path.realpath(os.environ["FAKE_GIT_AT"]):
+        time.sleep(60)
+    os.execv(os.environ["FAKE_GIT_REAL"], [os.environ["FAKE_GIT_REAL"], *args])
 if "--version" in args:
     print("git version 2.30.0" if mode == "old" else "git version 2.99.0")
     sys.exit(0)
+if mode == "hang-reads" and "init" not in args:
+    time.sleep(60)
 if "init" not in args:
     sys.exit(2)
 if mode == "fail":
@@ -176,7 +184,9 @@ if mode == "hooks":
 def fake_git(folder: Path) -> Path:
     """A folder holding `git`, a stand-in that answers --version and writes a clean .git on init; the
     FAKE_GIT_MODE variable (which Git's environment keeps) makes it old, failing, hanging, slow (FAKE_GIT_SLEEP
-    seconds), or unclean, and FAKE_GIT_LOG names a file it adds one JSON line to per run."""
+    seconds), unclean, or hanging on every command but --version and init (hang-reads); hang-version-at runs the
+    Git FAKE_GIT_REAL names, except that --version sleeps when its working folder is FAKE_GIT_AT; FAKE_GIT_LOG names
+    a file it adds one JSON line to per run."""
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / "git"
     path.write_text(FAKE_GIT.format(python=sys.executable))

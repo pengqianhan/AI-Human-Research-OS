@@ -24,7 +24,7 @@ from unittest import mock
 
 import support as s
 
-USED = {"find_git", "git_env", "locate", "init_command", "clean_init_problem_at", "_run", "_Small", "_Stop",
+USED = {"find_git", "git_env", "guard_args", "locate", "init_command", "clean_init_problem_at", "_run", "_Small", "_Stop",
         "DEADLINE", "MIN_GIT"}  # and its reason strings, which GIT_REASONS maps (checked against REASONS below)
 
 
@@ -54,6 +54,8 @@ class ProjectGitNamesTest(unittest.TestCase):
         self.shape("find_git", "env")
         self.assertIn("timeout", inspect.signature(self.pg.find_git).parameters, "project_git.find_git lost its timeout")
         self.shape("git_env", "inherited")
+        self.shape("guard_args", "git_dir", "work_tree")
+        self.assertIn("--no-optional-locks", self.pg.guard_args(Path("g"), Path("w")), "project_git.guard_args changed")
         self.shape("locate", "workspace", "env", "git", "deadline", "log")
         self.shape("init_command", "git", "folder")
         self.shape("clean_init_problem_at", "git_dir")

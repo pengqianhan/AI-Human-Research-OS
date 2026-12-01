@@ -106,6 +106,7 @@ patterns=${PATTERNS:?the patterns file, outside the repository}
 py() { uv run --no-project --python 3.12 -- python "$@"; }
 py os-build/import/export.py --dest "$out"
 py os-build/import/import_check.py --export "$out" --patterns "$patterns"
+py -I -B os-ui/workspace-template/new_workspace.py --build-example-bundle "$out-example.bundle"
 (cd "$out" && ./verify.sh)
 (cd "$out" && for s in paper-wiki-manager research-project-manager paper-search research-skill-installer; do
   py -m unittest discover -s "research-skills-hub/open-paper-skills/$s/scripts" -p 'test_*.py' || exit 1
@@ -126,3 +127,21 @@ These are the steps of the product's `ci.yml` and the client's own, run on
 the export without a placeholder workspace. The end-to-end suite copies the
 checkout as its workspace, so it needs one at the root until step 3 gives it
 workspaces of its own; until then that line cannot pass on the real import.
+
+**The example project.** The export does not run
+`check_workspace.py --example`.
+
+- The example's commit is made from a repository's committed tree, or taken
+  from a bundle. The export holds neither, and the real import holds no idea
+  file. The check would fail there, by design, rather than skip
+  ([os-ui/workspace-template/README.md](../../os-ui/workspace-template/README.md),
+  "The example").
+- Instead, the `--build-example-bundle` line runs from this checkout's root,
+  at the commit to import. It shows that the example there still makes the
+  commit the manifest pins, and its bundle lands beside the export, not in
+  it.
+- The product's `ci.yml` edition runs the example's check on every pull
+  request, where the checkout is a repository. That holds once the idea file
+  travels with the example (PR 9).
+- The workspace template's own tests of the real example skip on the export,
+  each with its reason.

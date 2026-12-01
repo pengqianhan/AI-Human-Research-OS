@@ -1,0 +1,9 @@
+# This workspace's ignore rules. Each project is a Git repository of its own:
+# research-project-manager adds its line, /projects-folder/<Name>/, below.
+.env
+os-harness/sessions/
+os-ui/frontend/public/state.json*
+.venv/
+__pycache__/
+.DS_Store
+/projects-folder/nanochat_cpu/

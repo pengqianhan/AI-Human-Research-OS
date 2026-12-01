@@ -294,9 +294,56 @@ class EntryCheckTest(unittest.TestCase):
                 reason, detail = self.refused(lambda data: data["links"]["files"].update({".claude/skills/paper-search": target}))
                 self.assertEqual((reason, detail["rule"]), ("bad-manifest", "link-target"))
 
-    def test_a_manifest_naming_the_example_is_refused_in_this_stage(self):
-        reason, detail = self.refused(lambda data: data["example"].update({"path": "projects-folder/nanochat_cpu"}))
-        self.assertEqual((reason, detail["rule"]), ("bad-manifest", "not-in-this-stage"))
+    def test_an_example_section_of_the_wrong_shape_is_refused_even_without_the_example(self):
+        """Replaces stage 1's test that refused any example: the section is now read, by its shape alone, always."""
+        cases = {
+            "no section": lambda data: data.pop("example"),
+            "a short commit": lambda data: data["example"].update({"commit": "d38c161"}),
+            "an author without an address": lambda data: data["example"].update({"author": "Someone"}),
+            "a date that is not seconds and a zone": lambda data: data["example"].update({"date": "2026-11-26"}),
+            "copies not a list": lambda data: data["example"].update({"copies": "ideas/x.md"}),
+        }
+        for name, change in cases.items():
+            with self.subTest(case=name):
+                self.src = s.make_source(self.tmp / name.replace(" ", "-"))
+                self.script = self.src / s.SCRIPT_REL
+                reason, detail = self.refused(change)
+                self.assertEqual((reason, detail["entry"], detail["rule"]), ("bad-manifest", "example", "shape"))
+        self.src = s.make_source(self.tmp / "path")
+        self.script = self.src / s.SCRIPT_REL
+        reason, detail = self.refused(lambda data: data["example"].update({"path": "../elsewhere"}))
+        self.assertEqual((reason, detail["rule"]), ("bad-manifest", "dotdot"))
+
+    def test_the_example_files_are_not_read_without_the_example(self):
+        """A source with none of the example's files (the import kit's default export has no idea file) builds a
+        plan without it; asking for the example there is refused as a missing copy."""
+        self.assertFalse((self.src / s.IDEA).exists())
+        _, plan = self.plan()
+        self.assertIsNone(plan.example)
+        module = s.load_module(self.script, f"new_workspace_ex_{id(self)}")
+        with self.assertRaises(module.Refused) as caught:
+            module.read_plan(self.script, "nanochat_cpu")
+        self.assertEqual((caught.exception.reason, caught.exception.detail), ("bad-manifest", {"entry": s.IDEA, "rule": "missing"}))
+        with self.assertRaises(module.Refused) as caught:
+            module.read_plan(self.script, "another")
+        self.assertEqual(caught.exception.reason, "unknown-example")
+
+    def test_an_edition_must_replace_a_stub_and_the_example_folder_must_hold_nothing_else(self):
+        (self.src / "ideas").mkdir()
+        shutil.copy2(s.ROOT / "os-ui/workspace-template/stubs/ideas/log.md", self.src / s.IDEA)  # any file will do here
+
+        def check(change, rule, entry):
+            s.edit_manifest(self.src, change)
+            module = s.load_module(self.script, f"new_workspace_ed_{id(self)}_{rule}")
+            with self.assertRaises(module.Refused) as caught:
+                module.read_plan(self.script, "nanochat_cpu")
+            self.assertEqual((caught.exception.reason, caught.exception.detail), ("bad-manifest", {"entry": entry, "rule": rule}))
+
+        original = s.manifest()["example"]
+        check(lambda data: data["example"]["stubs"].update({"memory/other.md": "stubs/example/memory/MEMORY.md"}),
+              "edition-not-a-stub", "memory/other.md")
+        check(lambda data: data["example"].update({"stubs": original["stubs"], "path": "projects-folder/templates"}),
+              "file-and-folder", "projects-folder/templates")
 
     def test_a_script_outside_os_ui_workspace_template_refuses(self):
         moved = self.tmp / "elsewhere" / "workspace-template"
@@ -314,8 +361,9 @@ class StubTest(unittest.TestCase):
         self.stubs = {dest: (s.TEMPLATE / src).read_bytes() for dest, src in self.m["stubs"]["files"].items()}
 
     def test_every_stub_file_is_named_and_every_named_stub_exists(self):
+        """Changed in stage 2: the example's stub editions are named under example.stubs."""
         on_disk = {p.relative_to(s.TEMPLATE).as_posix() for p in (s.TEMPLATE / "stubs").rglob("*") if p.is_file()}
-        self.assertEqual(on_disk, set(self.m["stubs"]["files"].values()))
+        self.assertEqual(on_disk, set(self.m["stubs"]["files"].values()) | set(self.m["example"]["stubs"].values()))
 
     def test_no_stub_has_the_content_of_a_file_tracked_outside_this_folder(self):
         listing = s.tracked()

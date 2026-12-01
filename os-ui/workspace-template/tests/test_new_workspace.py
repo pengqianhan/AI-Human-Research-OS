@@ -237,10 +237,17 @@ class BuildTest(Base):
                 if args:
                     self.assertEqual(json.loads(lines[-1])["target"], str(target))
 
-    def test_the_example_option_is_not_accepted_in_this_stage(self):
-        code, events, _ = s.run(self.src, str(self.out / "ws"), "--example", "nanochat_cpu")
-        self.assertEqual((code, events), (2, []))
-        self.assertFalse((self.out / "ws").exists())
+    def test_the_command_takes_a_target_or_the_bundle_file_never_both(self):
+        """Replaces stage 1's test that refused --example: it is accepted now (tests/test_example.py), and the
+        usage errors are a target with --build-example-bundle, or neither (argparse's own message, exit 2)."""
+        for args in ((str(self.out / "ws"), "--build-example-bundle", str(self.out / "b.bundle")), ()):
+            with self.subTest(args=args):
+                code, events, _ = s.run(self.src, *args)
+                self.assertEqual((code, events), (2, []))
+        self.assertEqual(os.listdir(self.out), [])
+        code, events, _ = s.run(self.src, str(self.out / "ws"), "--example", "another")
+        self.assertEqual((code, events[-1]), (1, {"event": "failed", "reason": "unknown-example"}))
+        self.assertEqual(os.listdir(self.out), [])
 
     def test_the_script_never_names_the_system_temporary_folder(self):
         text = (s.TEMPLATE / "new_workspace.py").read_text(encoding="utf-8")

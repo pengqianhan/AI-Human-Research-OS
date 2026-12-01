@@ -15,8 +15,13 @@ class ReadmeTest(unittest.TestCase):
         self.module = s.load_module(s.TEMPLATE / "new_workspace.py", "new_workspace_readme")
 
     def test_the_step_list_is_the_scripts(self):
+        """Changed in stage 2: the row lists the steps without the example, with it, and of the bundle-building command."""
         row = next(line for line in self.readme.splitlines() if line.startswith("| `step` |"))
-        self.assertEqual(re.findall(r"`([a-z-]+)`", row.split("|")[2].split("one of", 1)[1]), list(self.module.STEPS))
+        plain, rest = row.split("|")[2].split("one of", 1)[1].split("With `--example`:", 1)
+        example, bundle = rest.split("The bundle-building command:", 1)
+        self.assertEqual(re.findall(r"`([a-z-]+)`", plain), list(self.module.STEPS))
+        self.assertEqual(re.findall(r"`([a-z-]+)`", example), list(self.module.EXAMPLE_STEPS))
+        self.assertEqual(re.findall(r"`([a-z-]+)`", bundle), list(self.module.BUNDLE_STEPS))
 
     def test_the_reason_codes_are_the_ones_the_script_can_give(self):
         table = self.readme.split("| Reason | When | Fields |", 1)[1].split("\n\n", 1)[0]
