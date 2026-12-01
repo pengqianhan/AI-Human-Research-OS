@@ -3,6 +3,7 @@
 
     uv run --no-project --python 3.12 -- python -I -B os-ui/workspace-template/new_workspace.py <target> [--example nanochat_cpu] [--json]
     uv run --no-project --python 3.12 -- python -I -B os-ui/workspace-template/new_workspace.py --build-example-bundle <out> [--json]
+    uv run --no-project --python 3.12 -- python -I -B os-ui/workspace-template/new_workspace.py --refresh <workspace> [--dry-run] [--json]
 
 Start it isolated and without bytecode (`python -I -B`): the start is the caller's, and the app must pass
 both too. The script also turns bytecode writing off first thing. What it writes is what manifest.json
@@ -71,6 +72,18 @@ checkout and again just before the rename. Its registration (the portfolio row, 
 writes (check_workspace.py proves it with the real adopt). --build-example-bundle writes that bundle to a new
 file, created exclusively from the bytes in memory, for the installer.
 
+--refresh <workspace> makes each file the manifest names under copies equal to the source's (bytes and the
+executable bit) in an existing workspace, and changes nothing else: never a stub, the example or its idea file,
+the generated file, a link, anything under a .git, or a file the manifest does not name (README.md, "Refresh a
+workspace"). It starts no program and executes no source file. The workspace is the person's own: a process
+writing it while the refresh runs is outside the claim. Against what is in it when the refresh starts, nothing
+is written outside it: a link at a copy's name or at a folder on the way is refused, never followed. A look
+pass reads every source and looks at every copy's place before anything is written; then each changed or
+missing copy is written as a new file beside its name and renamed onto it, so a stop or a kill of the process
+leaves the name holding the old file or the new one (nothing is claimed about a power loss), and each is
+reported as it lands. An unchanged copy is never written. --dry-run is the look pass
+alone.
+
 Output is data, not sentences (the screen's words belong to the app): one event per line, JSON with
 --json (ASCII, every control character escaped), else the same fields as tokens with every character that
 is not printable, and the backslash, escaped. The events, the step names, and the fixed reason codes are
@@ -118,6 +131,9 @@ STEPS = ("read-manifest", "check-target", "find-git", "git-init", "copy-files", 
 EXAMPLE_STEPS = ("read-manifest", "check-target", "find-git", "git-init", "example-commit", "example-checkout", "copy-files",
                  "write-stubs", "make-links", "render-viz", "move-into-place")
 BUNDLE_STEPS = ("read-manifest", "check-target", "find-git", "example-commit", "example-checkout", "move-into-place")
+REFRESH_STEPS = ("read-manifest", "check-target", "compare", "write")  # a dry run ends after compare
+REFRESH_PREFIX = ".new-workspace-refresh-"  # a copy's new file, beside its name until renamed onto it
+MARKERS = ("AGENTS.md", "os-harness/harness.py", "os-ui/generator/generate.py")  # a workspace, as the app tells one
 # research-project-manager's guarded Git, used as it is (the manifest must copy it).
 GIT_MODULE = "research-skills-hub/open-paper-skills/research-project-manager/scripts/project_git.py"
 GIT_NAMES = ("find_git", "git_env", "guard_args", "locate", "init_command", "clean_init_problem_at", "_run", "_Small", "_Stop",
@@ -1755,6 +1771,245 @@ def build_bundle(raw_out: str, out: Output, script: Path, example: Optional[str]
             raise
 
 
+# --- Refresh: the copies of an existing workspace -----------------------------------------------
+#
+# The workspace is the person's own, and a process writing it while the refresh runs is outside the claim: no
+# step here tries to win a race. Against what is in the workspace when the refresh starts, nothing is written
+# outside it, because every name is reached from the workspace's own folder one name at a time, never through a
+# link. No program is started and no source file is executed: the sources are read, and the copies written.
+
+
+def holds(folder: Path, root: Path) -> bool:
+    """Whether the source root is `folder` or lies below it, by (device, inode) of the root and of each folder above
+    it, as `inside` compares; a folder that cannot be looked at counts as holding it."""
+    try:
+        wanted = identity(os.lstat(folder))
+    except OSError:
+        return True
+    for each in (root, *root.parents):
+        try:
+            if identity(os.stat(each)) == wanted:
+                return True
+        except OSError:
+            return True
+    return False
+
+
+def _walk_to(top: _Folder, rel: str, make: bool = False) -> Tuple[Optional[_Folder], str]:
+    """(the folder holding `rel`, the name in it), reached from `top` one name at a time without following a link;
+    (None, name) where a folder on the way is missing, or, with `make`, that folder made (never through a link).
+    A link or a non-folder on the way is refused (refresh-blocked). The caller closes the folder unless it is
+    `top`."""
+    parts = rel.split("/")
+    folder = top
+    try:
+        for i, part in enumerate(parts[:-1]):
+            try:
+                info = folder.lstat(part)
+            except FileNotFoundError:
+                if not make:
+                    if folder is not top:
+                        folder.close()
+                    return None, parts[-1]
+                if folder.fd is not None:
+                    os.mkdir(part, dir_fd=folder.fd)
+                else:
+                    os.mkdir(folder.path / part)
+                info = folder.lstat(part)
+            kind = _kind(info)
+            if kind != "dir":
+                raise Refused("refresh-blocked", path="/".join(parts[:i + 1]), rule="link" if kind == "link" else "not-a-folder")
+            below = folder.child(part)
+            if folder is not top:
+                folder.close()
+            folder = below
+    except BaseException:
+        if folder is not top:
+            folder.close()
+        raise
+    return folder, parts[-1]
+
+
+def open_workspace(raw: str, root: Path) -> Tuple[Path, _Folder]:
+    """(the workspace, with its parent's real path; its folder, opened without following a link): an existing folder,
+    itself no link, not inside a folder named .git in any case, neither the source root nor inside it nor holding
+    it, holding the client's three markers as regular files reached without a link. Refused otherwise; nothing
+    is ever made here."""
+    given = Path(os.path.abspath(raw))
+    target = Path(os.path.realpath(given.parent)) / given.name if given.name else given
+    try:
+        info = os.lstat(target)
+    except (FileNotFoundError, NotADirectoryError):
+        raise Refused("no-workspace")
+    except OSError as exc:
+        raise cannot_write(exc)
+    if _kind(info) != "dir":
+        raise Refused("not-a-folder")
+    if any(part.casefold() == ".git" for part in target.parts):
+        raise Refused("target-in-git")
+    if inside(target, root):
+        raise Refused("target-inside-source")
+    if holds(target, root):
+        raise Refused("source-inside-target")
+    try:
+        top = _Folder(target)
+    except OSError as exc:
+        raise cannot_write(exc)
+    try:
+        for marker in MARKERS:
+            try:
+                folder, name = _walk_to(top, marker)
+            except Refused:
+                raise Refused("not-a-workspace", marker=marker)
+            if folder is None:
+                raise Refused("not-a-workspace", marker=marker)
+            try:
+                kind = _kind(folder.lstat(name))
+            except FileNotFoundError:
+                kind = "missing"
+            finally:
+                if folder is not top:
+                    folder.close()
+            if kind != "file":
+                raise Refused("not-a-workspace", marker=marker)
+    except OSError as exc:
+        top.close()
+        raise cannot_write(exc)
+    except BaseException:
+        top.close()
+        raise
+    return target, top
+
+
+def link_notes(plan: Plan, top: _Folder) -> List[dict]:
+    """A note for each skill link's path that holds something other than a link: where links could not be made,
+    the build copied the skill there, and those files are not refreshed. Nothing there is written or read."""
+    notes = []
+    for rel in sorted(plan.links):
+        try:
+            folder, name = _walk_to(top, rel)
+        except Refused:
+            continue  # a link or a file on the way: no copies of the build's at the link's path
+        if folder is None:
+            continue
+        try:
+            kind = _kind(folder.lstat(name))
+        except FileNotFoundError:
+            kind = "missing"
+        finally:
+            if folder is not top:
+                folder.close()
+        if kind not in ("link", "missing"):
+            notes.append({"code": "link-holds-copies", "path": rel})
+    return notes
+
+
+def _any_file(seen: os.stat_result) -> str:
+    """A copy in the workspace: any regular file, whatever its link count (the rename replaces only its name)."""
+    return ""
+
+
+def look(top: _Folder, rel: str, data: bytes, executable: bool) -> str:
+    """"unchanged", "changed", or "missing" for the copy at `rel`, against the source's bytes and executable bit.
+    A link at its name or at a folder on the way, anything but a regular file at its name, or a non-folder on the
+    way is refused (refresh-blocked). A file of another size or executable bit is changed unread."""
+    folder, name = _walk_to(top, rel)
+    if folder is None:
+        return "missing"
+    try:
+        try:
+            info = folder.lstat(name)
+        except FileNotFoundError:
+            return "missing"
+        kind = _kind(info)
+        if kind != "file":
+            raise Refused("refresh-blocked", path=rel, rule="link" if kind == "link" else "not-a-file")
+        if info.st_size != len(data) or bool(info.st_mode & stat.S_IXUSR) != executable:
+            return "changed"
+        try:
+            held = folder.read(name, info, _any_file, rel)
+        except ValueError:
+            raise Refused("refresh-blocked", path=rel, rule="not-a-file")
+        return "unchanged" if held == data else "changed"
+    finally:
+        if folder is not top:
+            folder.close()
+
+
+def write_copy(top: _Folder, rel: str, data: bytes, executable: bool, out: Output, event: str) -> None:
+    """The copy at `rel` written as a new file beside its name (created exclusively, never through a link) and
+    renamed onto the name, so a stop or a kill of the process leaves the name holding the old file or the new one
+    (nothing is claimed about a power loss); missing folders on the way made, never through a link. Only a new
+    file this call created is removed on a failure. The stops are held across it, and its event is printed before they are let through: after a
+    stop, the copy is whole and reported, and no new file is left beside it."""
+    with signals_held(defer=True):
+        folder, name = _walk_to(top, rel, make=True)
+        try:
+            new = REFRESH_PREFIX + secrets.token_hex(8)
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | O_NOFOLLOW | O_BINARY
+            mode = 0o755 if executable else 0o644  # filtered by the umask, as any new file is
+            fd = os.open(new, flags, mode, dir_fd=folder.fd) if folder.fd is not None else os.open(folder.path / new, flags, mode)
+            try:
+                try:
+                    view = memoryview(data)
+                    while view:
+                        view = view[os.write(fd, view):]
+                finally:
+                    os.close(fd)
+                if folder.fd is not None:
+                    os.rename(new, name, src_dir_fd=folder.fd, dst_dir_fd=folder.fd)
+                else:
+                    os.replace(folder.path / new, folder.path / name)
+            except BaseException:
+                try:
+                    os.unlink(new, dir_fd=folder.fd) if folder.fd is not None else os.unlink(folder.path / new)
+                except OSError:
+                    pass
+                raise
+            out.emit({"event": event, "path": rel})
+        finally:
+            if folder is not top:
+                folder.close()
+
+
+def refresh(raw_target: str, out: Output, script: Path, dry_run: bool = False) -> None:
+    """The refresh: the manifest and every source checked (as for a build), the workspace checked, then a look at
+    every copy's place before anything is written, then each changed or missing copy written and reported as it
+    lands, then the done event with the counts. --dry-run stops after the look, naming what would change."""
+    out.step("read-manifest")
+    plan = read_plan(script)
+    out.step("check-target")
+    target, top = open_workspace(raw_target, plan.root)
+    try:
+        out.step("compare")
+        notes = link_notes(plan, top)
+        for note in notes:
+            out.emit({"event": "note", **note})
+        looked = []
+        for rel in plan.copies:
+            data, executable = read_source(plan.root, rel)
+            looked.append((rel, data, executable, look(top, rel, data, executable)))
+        counts = {state: sum(1 for *_, seen in looked if seen == state) for state in ("changed", "missing", "unchanged")}
+        if not dry_run:
+            out.step("write")
+        for rel, data, executable, state in looked:
+            if state == "unchanged":
+                continue
+            if dry_run:
+                out.emit({"event": "would-change" if state == "changed" else "would-create", "path": rel})
+            else:
+                try:
+                    write_copy(top, rel, data, executable, out, "changed" if state == "changed" else "created")
+                except OSError as exc:  # the copy being written is named: the copies before it were each reported
+                    raise Refused("cannot-write", path=rel, **cannot_write(exc).detail)
+        out.end({"event": "done", "target": str(target), "changed": counts["changed"], "created": counts["missing"],
+                 "unchanged": counts["unchanged"], "dry_run": dry_run, "notes": notes})
+    except OSError as exc:
+        raise cannot_write(exc)
+    finally:
+        top.close()
+
+
 def _on_stop(signum, frame):
     block_stops()  # before the raise: no second stop can land between it and the cleanup
     if not _final:  # once the last event is printing, the outcome is decided
@@ -1766,9 +2021,17 @@ def parse_args(argv: Optional[List[str]]) -> argparse.Namespace:
     where = parser.add_mutually_exclusive_group(required=True)
     where.add_argument("target", nargs="?", help="the new workspace's folder: absent, or an empty folder")
     where.add_argument("--build-example-bundle", metavar="OUT")
+    where.add_argument("--refresh", metavar="WORKSPACE")
     parser.add_argument("--example", metavar="NAME")
+    parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--json", action="store_true", help="one JSON object per line")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.refresh is not None and args.example is not None:  # in argparse's own words for an exclusive pair
+        parser.error("argument --example: not allowed with argument --refresh")
+    if args.dry_run and args.refresh is None:
+        parser.error("argument --dry-run: not allowed with argument "
+                     + ("--build-example-bundle" if args.build_example_bundle is not None else "target"))
+    return args
 
 
 def main(argv: Optional[List[str]] = None, script: Optional[Path] = None, leave_stops_blocked: bool = False) -> int:
@@ -1787,6 +2050,8 @@ def main(argv: Optional[List[str]] = None, script: Optional[Path] = None, leave_
         try:
             if args.build_example_bundle is not None:
                 build_bundle(args.build_example_bundle, out, script or Path(__file__), args.example)
+            elif args.refresh is not None:
+                refresh(args.refresh, out, script or Path(__file__), args.dry_run)
             else:
                 build(args.target, out, script or Path(__file__), args.example)
         finally:

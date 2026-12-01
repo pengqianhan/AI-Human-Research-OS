@@ -8,9 +8,9 @@ app.
 |---|---|
 | [manifest.json](manifest.json) | Everything a new workspace gets: the copies (an explicit list of files), the files under the copied folders that are not copied and why, the stubs, the skill links, the generated `paper-wiki/viz.html`, and the example project with its pinned commit |
 | [stubs/](stubs/) | The new files a workspace starts with: `AGENTS.md`, `.gitignore` (kept as `stubs/gitignore`), and empty memory, ideas, inbox, paper wiki, and projects index. [stubs/example/](stubs/example/) holds the editions a workspace with the example gets instead of four of them |
-| [new_workspace.py](new_workspace.py) | Builds a workspace from the manifest, with or without the example, and builds the example's bundle. Standard library only, Python 3.12 |
+| [new_workspace.py](new_workspace.py) | Builds a workspace from the manifest, with or without the example, builds the example's bundle, and refreshes an existing workspace's copies. Standard library only, Python 3.12 |
 | [check_workspace.py](check_workspace.py) | Builds a workspace into a folder and checks that it works, with or without the example; CI runs both |
-| [tests/](tests/) | Unit tests for the manifest, the stubs, the command, its Git, its renderer, the example, and the check |
+| [tests/](tests/) | Unit tests for the manifest, the stubs, the command, its Git, its renderer, the example, the refresh, and the check |
 
 ## Make a workspace
 
@@ -148,6 +148,106 @@ included, so the same rule finds it there. A script whose folder is not
 `os-ui/workspace-template/` refuses to run (`bad-source`, rule `layout`). No
 option names another source.
 
+## Refresh a workspace
+
+```bash
+uv run --no-project --python 3.12 -- python -I -B os-ui/workspace-template/new_workspace.py --refresh <workspace> [--dry-run] [--json]
+```
+
+It makes each file the manifest names under `copies` in `<workspace>` equal
+to the source's, bytes and executable bit, and changes nothing else. Those
+copies are the code the app runs from the workspace: the harness, the
+generator, the project template, and the five skills. It never touches a
+stub, the example or its idea file, `paper-wiki/viz.html`, a skill link,
+anything under a `.git`, or a file the manifest does not name. It starts no
+program, no Git and no child Python, and executes no source file. Each file
+it writes is reported as it lands.
+
+**What it trusts, and what it holds.**
+
+- **The workspace is the person's own.** A process that can write the
+  workspace can replace the copies after any refresh; no refresh defends
+  against that, as a build does not (Limits).
+- **A process that writes the workspace while the refresh runs is outside
+  the claim.** Such a process can already rewrite the copies.
+- **Against what is in the workspace when it starts, it writes no byte
+  outside `<workspace>`.** Every name is reached from the workspace's folder
+  one name at a time, never through a link. A link at a copy's name, or at
+  any folder on the way to it, is refused, not followed, and so is anything
+  at a copy's name that is not a regular file.
+- **The source** is trusted as for a build: the manifest and every source
+  file are held to the same rules (`bad-manifest`, `bad-source`), stubs
+  included, though no stub is written.
+
+**What counts as a workspace.** Each is refused before anything is read
+from it beyond what decides it, and nothing is ever made:
+
+- nothing at `<workspace>` (`no-workspace`);
+- a file, or a link, a link to a workspace included (`not-a-folder`);
+- a path with a folder named `.git`, in any case (`target-in-git`);
+- the source root or a folder inside it (`target-inside-source`), or a
+  folder holding the source root (`source-inside-target`). Both compare
+  file identities, as the build does;
+- a folder without the client's three markers, `AGENTS.md`,
+  `os-harness/harness.py` and `os-ui/generator/generate.py`, each a regular
+  file reached without a link (`not-a-workspace`, naming the marker). Two of
+  them are copies, so a workspace that lost one of those two is refused, not
+  repaired.
+
+**How it runs.**
+
+1. **The look.** It reads every source once and looks at every copy's place
+   before anything is written. A copy whose size or executable bit differs
+   from the source's is changed; one of the same size is read and compared.
+   A missing copy, or a missing folder on the way, will be created. A link,
+   or anything but a regular file at a copy's name, or a file where a
+   folder of copies should be, refuses the whole refresh
+   (`refresh-blocked`), and nothing is written.
+2. **The writes,** one copy at a time, in the manifest's order. An
+   unchanged copy is never written, so its modification time stays. Each
+   changed or missing copy is written as a new file beside its name, named
+   `.new-workspace-refresh-` plus random hex, created exclusively and never
+   through a link, then renamed onto the name. So, whenever the process is
+   stopped or killed, the name holds the old file or the new one. Nothing is
+   claimed about a power loss. Something already at the new file's name, a
+   link included, is never written through: the run ends `cannot-write`. A
+   missing folder on the way is made, never through a link. The new file's
+   mode is `755` or `644`, filtered by the umask, as in a build.
+3. **The stops.** SIGINT, SIGTERM, SIGHUP and SIGQUIT are held across each
+   copy's write: a stop takes effect once that copy is whole and reported,
+   and no new file is left beside it. A stop during the look writes nothing.
+   Either way the result is `failed` with `interrupted`.
+
+`--dry-run` is the look alone: it writes nothing and names each copy that
+would be changed or created.
+
+**Before and after.** Edits a person made to a copy are overwritten: the
+command runs no Git and cannot tell an edit from an old copy. Commit first,
+run `--dry-run`, refresh, and read `git diff` after.
+
+**What a refresh leaves.**
+
+- A failure after the look ends the run with `failed` `cannot-write`,
+  naming in `path` the copy being written. The copies already written were
+  each reported before it. The look does not examine whether each folder
+  can be written, nor the caller's umask. So a folder that cannot be
+  written, a full disk, or a umask that removes the owner's write or search
+  bit from new folders ends the run after some copies have been written.
+  Folders made for a copy whose write then failed are left, and under such
+  a umask they cannot be used. The copies after it are as they were.
+- A copy the manifest no longer names stays in the workspace: the command
+  keeps no record of what an earlier source named.
+- A skill link that holds the skill's copies instead, which a build writes
+  where links cannot be made, is noted (`link-holds-copies`) and not
+  refreshed.
+- A file at a copy's name with a second name is replaced by the rename; the
+  other name keeps the old bytes, though its link count drops by one and its
+  change time moves. "No byte outside" does not mean "nothing outside
+  touched".
+- After a kill, or a power loss, run the refresh again. A
+  `.new-workspace-refresh-` file may be left beside a copy; a later refresh
+  neither looks for it nor removes it.
+
 ## Result contract
 
 The command prints one event per line, as data, never a sentence: the words
@@ -162,9 +262,11 @@ a screen shows belong to the app.
 
 | Event | Fields |
 |---|---|
-| `step` | `step`: one of `read-manifest`, `check-target`, `find-git`, `git-init`, `copy-files`, `write-stubs`, `make-links`, `render-viz`, `move-into-place`, in that order. With `--example`: `read-manifest`, `check-target`, `find-git`, `git-init`, `example-commit`, `example-checkout`, `copy-files`, `write-stubs`, `make-links`, `render-viz`, `move-into-place`, in that order. The bundle-building command: `read-manifest`, `check-target`, `find-git`, `example-commit`, `example-checkout`, `move-into-place`, in that order |
-| `note` | `code` `inside-git-repository`, and `path`, the nearest folder above the target that holds a `.git` (found by looking, not by running Git). A note never stops the build |
-| `done` | `target` (with its parent's real path), `linked` (the links made), `copied` (link paths written as copies instead), `notes`; with `--example`, also `example`: `name`, `commit` (the pinned id), and `from` (`repository` or `bundle`). The bundle-building command's `done` has `bundle` (the file, with its parent's real path) and `commit`; it is the only sign that the file is whole |
+| `step` | `step`: one of `read-manifest`, `check-target`, `find-git`, `git-init`, `copy-files`, `write-stubs`, `make-links`, `render-viz`, `move-into-place`, in that order. With `--example`: `read-manifest`, `check-target`, `find-git`, `git-init`, `example-commit`, `example-checkout`, `copy-files`, `write-stubs`, `make-links`, `render-viz`, `move-into-place`, in that order. The bundle-building command: `read-manifest`, `check-target`, `find-git`, `example-commit`, `example-checkout`, `move-into-place`, in that order. The refresh: `read-manifest`, `check-target`, `compare`, `write`, in that order; a dry run stops after `compare` |
+| `note` | `code` `inside-git-repository`, and `path`, the nearest folder above the target that holds a `.git` (found by looking, not by running Git). A note never stops the build. The refresh's note: `code` `link-holds-copies`, and `path`, a skill link's path that holds something other than a link |
+| `changed`, `created` | The refresh: `path`, a copy rewritten, or written where none was. One per file, printed as it lands |
+| `would-change`, `would-create` | A dry run: `path`, a copy the refresh would rewrite or create |
+| `done` | `target` (with its parent's real path), `linked` (the links made), `copied` (link paths written as copies instead), `notes`; with `--example`, also `example`: `name`, `commit` (the pinned id), and `from` (`repository` or `bundle`). The bundle-building command's `done` has `bundle` (the file, with its parent's real path) and `commit`; it is the only sign that the file is whole. The refresh's `done` has `target`, the counts `changed`, `created` and `unchanged` (for a dry run, what would be), `dry_run`, and `notes` |
 | `failed` | `reason`, one code from the table below, and that code's fields. Also `left`, the build folder's path, when its removal failed; a line saying so goes to stderr too. For the bundle-building command, `left` is its file, when something stays at the file's name that it could not remove |
 
 **The exit status agrees with the last event:** 0 after `done`, 1 after
@@ -177,7 +279,9 @@ a screen shows belong to the app.
   the platform can block signals: not on Windows, where none of it has run.
 - A caller that must choose between them trusts the last event.
 - A usage error, such as a target together with `--build-example-bundle`, or
-  neither, exits 2 with argparse's own message.
+  neither, exits 2 with argparse's own message. So do `--refresh` with a
+  target, `--build-example-bundle` or `--example`, and `--dry-run` without
+  `--refresh`.
 - A stop that arrives before the command has installed its handlers ends it
   with the signal's own status. That happens while it reads its arguments,
   before any event and before anything is written.
@@ -187,17 +291,17 @@ a screen shows belong to the app.
 | `bad-source` | The script is not in `os-ui/workspace-template/` (`layout`); `manifest.json` is missing, unreadable, or of another format (`manifest`); a checked source file cannot be read (`unreadable`); the source's `project_git.py` (`git-module`) or `generate_viz.py` (`renderer-module`) fails to compile, raises anything (an exit, or a `KeyboardInterrupt` it raises itself, included) while it loads, or lacks a name the command uses; or `stubs/paper-wiki/` holds anything other than the wiki stubs the manifest names, with their copied bytes (`render-input`) | `rule`, `entry`; for `unreadable`, `os_reason`; for the two module rules, `error` (the exception's type) or `missing` (the name) |
 | `bad-manifest` | An entry the builder refuses. Nothing is written | `entry` and `rule`, one of the rules below |
 | `no-parent` | The target's parent does not exist or is not a folder | |
-| `target-inside-source` | The target is the source or lies inside it, compared by file identity, so a spelling in another case on a case-folding volume counts too | |
-| `not-a-folder` | The target is a file or a link, or became one during the build | |
+| `target-inside-source` | The target, or the refresh's workspace, is the source or lies inside it, compared by file identity, so a spelling in another case on a case-folding volume counts too | |
+| `not-a-folder` | The target is a file or a link, or became one during the build; the refresh's workspace is a file or a link | |
 | `not-empty` | The target holds anything, hidden files counted. It is checked first, and the final rename fails if something arrived during the build | |
-| `cannot-write` | The OS refused a write: making the build folder, a file, a link or a link's folder, or the rename. Writing `viz.html` where something already is, a link planted there included, is one too | `os_reason`, the OS's message, and `errno`, its symbolic name |
+| `cannot-write` | The OS refused a write: making the build folder, a file, a link or a link's folder, or the rename. Writing `viz.html` where something already is, a link planted there included, is one too. For the refresh, also a look the OS refused, at the workspace or a copy's place | `os_reason`, the OS's message, and `errno`, its symbolic name; for a refresh's write, also `path`, the copy being written |
 | `no-git` | No Git by `project_git.py`'s rule: none in an absolute PATH entry, and on macOS none behind the `/usr/bin/git` shim (the Command Line Tools stub does not count). Nothing is written | |
 | `git-too-old` | The Git found is older than the floor | `floor` |
 | `git-failed` | `git --version`, an init, or one of the example's two reads of the source (`git rev-parse`, `git archive`) failed, a source whose `HEAD` has no folder at the example's source path included; the archive passed 64 MiB; or `rev-parse` answered with something other than one SHA-1 id, as a SHA-256 repository does. Git's stderr goes to stderr, for the log only | |
 | `git-timed-out` | `git --version`, an init, or one of the example's two reads of the source passed `project_git.py`'s deadline | |
 | `git-not-clean` | The `.git` holds what a clean init does not write, right after the init or just before the rename; with the example, also the example's `.git`, right after its init and again after its config is read. The finding goes to stderr | |
 | `render-failed` | A `generate_viz.py` function raised anything while `viz.html` was rendered. The traceback goes to stderr, for the log only | `path`, and `error`, the exception's type |
-| `interrupted` | SIGINT, SIGTERM, SIGHUP or SIGQUIT during the build. During a Git run it takes effect when the run returns, within `project_git.py`'s deadline | |
+| `interrupted` | SIGINT, SIGTERM, SIGHUP or SIGQUIT during the build. During a Git run it takes effect when the run returns, within `project_git.py`'s deadline. During a refresh's write it takes effect once that copy is whole and reported | |
 | `unknown-example` | `--example` names another example than the manifest's | |
 | `example-source` | No `.git` at the source root and no bundle at the manifest's place (`none`); the bundle-building command from a source with no `.git` (`no-repository`) | `rule` |
 | `example-tree` | A member of the archive is not a folder or a regular file without an execute bit (a link, a hard link, a FIFO, an executable), is named twice, or is one more than 65,536; an entry of a bundled tree is not a folder or a mode-100644 file (a link, an executable, a gitlink, a zero-padded mode), or its name holds `/`; any path not of manifest names (so no `.git`), `.env` in any case, equal to another lower-cased, or more than 256 names deep; a path both a file and a folder; or a tree not in Git's own form | `entry` (below the example) and `mode` |
@@ -208,6 +312,11 @@ a screen shows belong to the app.
 | `out-exists` | The bundle-building command's file exists, a link included, or appeared before it was created | |
 | `out-in-git` | The bundle-building command's file would lie inside a folder named `.git` in any case | |
 | `out-not-a-file` | The bundle-building command's file is named with a trailing separator | |
+| `no-workspace` | The refresh's workspace does not exist. Nothing is made | |
+| `target-in-git` | The refresh's workspace has a folder named `.git` in any case in its path | |
+| `source-inside-target` | The refresh's workspace holds the source root, compared by file identity | |
+| `not-a-workspace` | The refresh's workspace lacks one of the client's three markers as a regular file reached without a link | `marker` |
+| `refresh-blocked` | The refresh's look found, at a copy's place, a link at its name or at a folder on the way (`link`), a file or anything else where a folder on the way should be (`not-a-folder`), or a folder, FIFO or anything but a regular file at its name (`not-a-file`). Nothing is written | `path` (below the workspace) and `rule` |
 | `internal` | Any other fault. The traceback goes to stderr | `error`, the exception's type |
 
 The `bad-manifest` rules:
@@ -470,8 +579,9 @@ uv run --no-project --python 3.12 -- python -I -B os-ui/workspace-template/check
   that `<folder>` is the person's own, the check writes only inside it.
 - **The check is not built against another process writing `<folder>`
   while it runs.** It reads the workspace by path, following links, and it
-  runs Git (the bundle's clone, `fsck`, `count-objects`, `rev-parse`) and
-  the real `adopt` there. So such a process can make Git run its program, or
+  runs Git (the bundle's clone, `fsck`, `count-objects`, `rev-parse`), the
+  real `adopt`, and the `refresh` check's refresh, in
+  `<folder>/refresh-copy`, there. So such a process can make Git run its program, or
   move the clone's writes elsewhere, while the check still passes (Limits).
   A `passed` is the person's evidence only for a folder of their own.
 - With `--example`, the workspace is built with the example, and the
@@ -535,6 +645,14 @@ The checks:
     - the installer's `list`;
     - the project manager's `status`;
     - paper-search's `sources`.
+11. The refresh, last, on a copy of the workspace at `<folder>/refresh-copy`:
+    a copy changed, a copy deleted, the stub `AGENTS.md` edited, and a file
+    the manifest does not name added. `new_workspace.py --refresh` reports
+    and restores exactly the two copies, to their sources' bytes and
+    executable bit, and every other entry, each `.git` included, keeps its
+    bytes, inode and modification time. A second refresh writes nothing.
+    With `--example`, the example's files and its `.git` are among those
+    entries.
 
 With `--example`, these change or are added:
 
@@ -722,7 +840,35 @@ A build needs Git, so without one the build tests fail with `no-git`.
   included: `project_git.py`, and `generate_viz.py`'s functions and the bundle
   name its `main` uses. `tests/test_git.py` and `tests/test_render.py` pin
   every name used, so that a change there fails those tests first.
-- **The command has no `--refresh`.** It comes in the next stage of PR 6.
+- **What a refresh concedes** ([Refresh a workspace](#refresh-a-workspace)):
+  - a process that writes the workspace while the refresh runs is outside
+    its claim, and any process that can write the workspace can replace the
+    copies after it;
+  - edits a person made to a copy are overwritten, and a copy the manifest
+    no longer names stays;
+  - a skill link's path that holds the skill's copies instead (the build's
+    fallback where links cannot be made) is noted, never refreshed;
+  - comparing an unchanged copy reads it, so its access time moves where
+    the file system records one: every copy's did on this Mac's APFS
+    volume. Its modification and change times stay;
+  - on a case-folding volume a copy held under another case, such as
+    `os-harness/Core.py`, is refreshed through the copy's name and keeps
+    that spelling (seen on APFS). On a case-sensitive volume the same rules
+    make it a file the manifest does not name, with the copy created beside
+    it (not run);
+  - a umask that removes the owner's execute bit, such as `177`, leaves the
+    executable copy without it, so every refresh rewrites it again (seen
+    with umask `177`; `077` keeps the bit);
+  - the look does not examine whether each folder can be written, nor the
+    caller's umask: a folder that cannot be written, or a umask that removes
+    the owner's write or search bit from new folders, ends the run after
+    some copies have been written (each reported, and the failure naming the
+    copy being written). Folders made for a copy whose write then failed are
+    left, unusable under such a umask;
+  - a copy with a second name outside the workspace keeps its bytes there,
+    but its link count drops and its change time moves;
+  - after a kill or a power loss the person runs it again; a
+    `.new-workspace-refresh-` file may be left beside a copy.
 - **Where the example's route has run.**
   - Homebrew Git 2.55.0 and Apple Git 2.54.0, on macOS, ran the archive
     probe: a plain repository, a linked worktree, a shallow clone, and long
@@ -744,3 +890,4 @@ A build needs Git, so without one the build tests fail with `no-git`.
   - With the example: its `.git` and files are read back by path, not by
     descriptor, so a swap there is not closed. `adopt` writes `\r\n` line
     ends there, so the `adopt` check cannot hold.
+  - The refresh goes by path there too, and has not run on Windows.

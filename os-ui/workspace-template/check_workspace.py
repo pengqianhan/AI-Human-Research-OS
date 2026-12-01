@@ -11,8 +11,8 @@ plain start would) and runs as this Python, in the workspace, with that HOME (an
 CLAUDE_CONFIG_DIR, and OS_HARNESS_SESSIONS unset, and with bytecode off. None of them uses the network.
 
 The check is not built against another process writing <folder> while it runs: it reads the workspace by
-path, following links, and runs Git (the bundle's clone, fsck, count-objects, rev-parse) and the real adopt
-there, so such a process can make Git run its program, or move the clone's writes elsewhere, while the check
+path, following links, and runs Git (the bundle's clone, fsck, count-objects, rev-parse), the real adopt, and the
+refresh check's refresh, in <folder>/refresh-copy, there, so such a process can make Git run its program, or move the clone's writes elsewhere, while the check
 still passes (README.md, Limits). A `passed` is evidence only for a folder of the person's own.
 
 Deadlines, two cases. A program the check itself times out (subprocess.run's deadline: 180 s for a Python,
@@ -42,6 +42,9 @@ The checks, each printed as OK, FAIL, REPORT (never fails), or SKIP with its rea
   paper-wiki     the paper-wiki validation passes, as verify.sh runs it
   skills         the installer's read-only status shows the five skills installed in both agents' folders
   read-only      harness sessions, installer list, project manager status, paper-search sources: each exits 0
+  refresh        on a copy of the workspace at <folder>/refresh-copy, with a copy changed, a copy deleted, a stub
+                 edited, and an unnamed file added: new_workspace.py --refresh reports and restores exactly the two
+                 copies and leaves every other entry (each .git included) as it was; a second refresh writes nothing
 With --example the workspace is built with the example, and the checks change or are added so:
   build          the example's steps; the commit its files give, computed here from the bytes on disk, is the
                  manifest's pin and the one the done event names
@@ -321,6 +324,20 @@ def workspace_folders(ws: Path) -> set:
                 dirnames.remove(name)
             else:
                 found.add((Path(dirpath) / name).relative_to(ws).as_posix())
+    return found
+
+
+def snapshot(root: Path) -> Dict[str, tuple]:
+    """Every entry under `root`, links not followed: its kind, mode, inode, and modification time, and a file's
+    digest or a link's target."""
+    found: Dict[str, tuple] = {}
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        for name in dirnames + filenames:
+            path = Path(dirpath) / name
+            info = os.lstat(path)
+            extra = (hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() and not path.is_symlink()
+                     else os.readlink(path) if path.is_symlink() else "")
+            found[path.relative_to(root).as_posix()] = (info.st_mode, info.st_ino, info.st_mtime_ns, extra)
     return found
 
 
@@ -648,6 +665,47 @@ def checks(argv: Optional[List[str]], report: Report) -> int:
         if done.returncode != 0:
             problems.append(f"{' '.join(command[:2])}: {tail(done)}")
     report.check("read-only", problems, "harness, installer, project manager, paper-search")
+
+    # refresh: on a copy of the workspace, a changed copy and a deleted one restored, and nothing else touched
+    report.at = "refresh"
+    copy = folder / "refresh-copy"
+    shutil.copytree(ws, copy, symlinks=True)
+    named = manifest["copies"]["files"]
+    changed, deleted = "os-harness/core.py", "os-harness/git_state.py"  # two copies, neither a marker
+    (copy / changed).write_bytes(b"changed by the check\n")
+    (copy / deleted).unlink()
+    with open(copy / "AGENTS.md", "ab") as handle:  # a stub the person edited
+        handle.write(b"a line of the check's own\n")
+    (copy / "refresh-check.md").write_bytes(b"a file the manifest does not name\n")
+    before = snapshot(copy)
+    problems = []
+    rounds = ((1, [("changed", changed), ("created", deleted)], ["done", 1, 1, len(named) - 2]), (2, [], ["done", 0, 0, len(named)]))
+    for round_, want, ends in rounds:
+        done = run([str(TEMPLATE / "new_workspace.py"), "--refresh", str(copy), "--json"], folder, env, direct=True)
+        try:
+            events = [json.loads(line) for line in done.stdout.splitlines()]
+        except ValueError:
+            events = []
+        if done.returncode != 0 or not events:
+            problems.append(f"refresh {round_}: {tail(done)}")
+            break
+        wrote = [(e.get("event"), e.get("path")) for e in events if e.get("event") in ("changed", "created")]
+        counts = [events[-1].get(k) for k in ("event", "changed", "created", "unchanged")]
+        if wrote != want or counts != ends:
+            problems.append(f"refresh {round_} wrote {wrote} and ended {counts}")
+        if round_ == 1:
+            for rel in (changed, deleted):
+                if (copy / rel).read_bytes() != (ROOT / rel).read_bytes() or \
+                        bool((copy / rel).stat().st_mode & 0o100) != bool((ROOT / rel).stat().st_mode & 0o100):
+                    problems.append(f"refresh did not restore {rel} to its source's bytes and executable bit")
+            after = snapshot(copy)
+            moved = sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k)
+                           and k not in (changed, deleted, os.path.dirname(changed)))
+            problems += [f"refresh changed {rel}" for rel in moved]
+        elif snapshot(copy) != after:
+            problems.append("a second refresh changed the workspace")
+    report.check("refresh", problems, f"in {copy.name}: {changed} and {deleted} restored, {len(named) - 2} copies unchanged "
+                 "and unwritten, the stub, the added file, and every .git untouched; a second refresh writes nothing")
 
     print("check: " + ("passed" if not report.failed else f"FAILED ({report.failed})"), flush=True)
     return 1 if report.failed else 0

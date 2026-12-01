@@ -19,9 +19,9 @@ import support as s
 
 CHECK_REL = f"{s.TEMPLATE_REL}/check_workspace.py"
 NAMES = ["build", "markers", "tree", "git-clean", "own-content", "stub-links", "copy-links", "git-state", "generator",
-         "validate", "paper-wiki", "skills", "read-only"]
+         "validate", "paper-wiki", "skills", "read-only", "refresh"]  # refresh: added in stage 3
 EXAMPLE_NAMES = ["build", "bundle", "markers", "tree", "git-clean", "example-git", "own-content", "stub-links", "copy-links",
-                 "git-state", "ignored", "generator", "validate", "paper-wiki", "adopt", "skills", "read-only"]
+                 "git-state", "ignored", "generator", "validate", "paper-wiki", "adopt", "skills", "read-only", "refresh"]
 
 
 def check(source: Path, folder: Path, *args: str):
@@ -149,6 +149,28 @@ class CheckTest(unittest.TestCase):
         code, lines, text = check(src, self.tmp / "run")
         self.assertEqual((code, lines.get("git-clean")), (1, "FAIL"), text)
         self.assertEqual(lines.get("tree"), "FAIL", text)
+
+    def test_a_refresh_that_does_or_says_otherwise_fails(self):
+        """The refresh check judges what the refresh did and what it said: a refresh made to rewrite every copy, to
+        report a wrong count, or to remove a file the manifest does not name, each fails it."""
+        cases = {
+            "every copy rewritten": ('        return "unchanged" if held == data else "changed"\n', '        return "changed"\n'),
+            "a wrong count": ('"unchanged": counts["unchanged"],', '"unchanged": counts["unchanged"] + 1,'),
+            "an unnamed file removed": ("        out.end({\"event\": \"done\", \"target\": str(target), \"changed\"",
+                                        "        if os.path.lexists(target / \"refresh-check.md\"):\n"
+                                        "            os.unlink(target / \"refresh-check.md\")\n"
+                                        "        out.end({\"event\": \"done\", \"target\": str(target), \"changed\""),
+        }
+        for case, (old, new) in cases.items():
+            with self.subTest(case=case):
+                base = self.tmp / case.replace(" ", "-")
+                src = s.make_source(base, extra=(CHECK_REL,))
+                script = src / s.SCRIPT_REL
+                text = script.read_text(encoding="utf-8")
+                self.assertEqual(text.count(old), 1, old)
+                script.write_text(text.replace(old, new), encoding="utf-8")
+                code, lines, text = check(src, base / "run")
+                self.assertEqual((code, lines.get("refresh")), (1, "FAIL"), text)
 
     def test_a_stub_with_the_content_of_a_tracked_file_fails(self):
         """The source is made a Git checkout here (an index, no commit), in the test's folder only."""
@@ -384,7 +406,7 @@ class GitRuleTest(unittest.TestCase):
         self.assertFalse([line for line in lines if line.startswith("SKIP") and "own-content" in line], text)
         self.assertEqual([line for line in lines if line.startswith("FAIL")], ["FAIL   own-content: no Git by project_git's rule (timed-out)"])
         self.assertEqual(lines[-1], "check: FAILED (1)")
-        self.assertIn("read-only", lines[-2], "the run did not go on to the checks that need no Git")
+        self.assertIn("refresh", lines[-2], "the run did not go on to the checks that need no Git")
 
     def test_a_source_that_is_not_a_checkout_skips_own_content_and_can_pass(self):
         src = s.make_source(self.tmp, extra=(CHECK_REL,))
