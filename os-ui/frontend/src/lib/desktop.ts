@@ -4,23 +4,39 @@
  * caller must treat `desktop` as possibly null.
  */
 
-export type CheckState = "ok" | "warn" | "missing" | "error";
+/**
+ * A prerequisite's state. Step 3 adds three (design §6 S1, S4): `later`, an
+ * agent before a workspace is open (checked once one is); `notset`, a Git name
+ * or email missing; `needsgit`, the name and email unread for want of Git.
+ */
+export type CheckState = "ok" | "warn" | "missing" | "error" | "later" | "notset" | "needsgit";
 
 export interface DoctorCheck {
-  id: "workspace" | "uv" | "python" | "git" | "claude" | "codex";
+  id: "workspace" | "uv" | "python" | "git" | "claude" | "codex" | "ident";
   label: string;
   state: CheckState;
   required: boolean;
   version: string | null;
   detail: string;
   help: string | null;
+  /** A program's path, shown under the detail (Git's). */
+  path?: string | null;
 }
+
+/** Why New workspace cannot be offered, first in the mockup's order, or null when it can. */
+export type NewWorkspaceBlocker = "no-python" | "no-git" | "git-too-old" | "old-python" | "no-template";
 
 export interface DoctorReport {
   at: string;
-  /** Workspace and Python are usable, and at least one agent CLI is logged in. */
+  /**
+   * Ready to work: with a workspace open, the folder, Python, Git, and at
+   * least one logged-in agent; before one is open, uv or Python, and Git
+   * (design §6 S4, S1).
+   */
   ready: boolean;
   checks: DoctorCheck[];
+  /** Ready to make a new workspace (step 3): uv or Python 3.12, Git 2.45, and the app's template. */
+  newWorkspace: { ready: boolean; blocker: NewWorkspaceBlocker | null; gitVersion: string | null };
 }
 
 export interface SnapshotEvent {

@@ -138,7 +138,9 @@ let throwawayHome: string | null = null;
 function isolatedHome(): Record<string, string> {
   const home = tempDir("os-client-home-");
   throwawayHome = home;
-  const env: Record<string, string> = { HOME: home };
+  // XDG_CONFIG_HOME too: the app reads the Git name and email from the global configuration, which Git also
+  // looks for there, and no launch may read the developer's.
+  const env: Record<string, string> = { HOME: home, XDG_CONFIG_HOME: join(home, ".config") };
   if (process.platform === "win32") env.USERPROFILE = home;
   for (const [name, args] of [
     ["UV_PYTHON_INSTALL_DIR", ["python", "dir"]],
@@ -4431,7 +4433,18 @@ describe("desktop client without a usable folder", () => {
       await welcome.waitFor({ timeout: 60_000 });
       await welcome.getByText("is not a Research OS folder").first().waitFor();
       await welcome.getByRole("button", { name: "Choose folder…" }).waitFor();
-      await page.locator('[data-check="workspace"][data-state="missing"]').waitFor({ timeout: 60_000 });
+      // The prerequisite rows before a workspace is open (design §6 S1, S4): no Folder row, the agents neutral,
+      // Git required, and the Git name and email read from this launch's throwaway home, where none is set.
+      await page.locator('[data-check="git"][data-state="ok"]').waitFor({ timeout: 60_000 });
+      assert.equal(await page.locator('[data-check="workspace"]').count(), 0, "no Folder row before a workspace is open");
+      for (const agent of ["claude", "codex"]) await page.locator(`[data-check="${agent}"][data-state="later"]`).waitFor();
+      await welcome.getByText("Checked once a workspace is open.").first().waitFor();
+      const ident = page.locator('[data-check="ident"][data-state="notset"]');
+      await ident.waitFor();
+      await ident.getByText("Git name and email").click();
+      await ident.getByText('git config --global user.name "Your Name"', { exact: false }).waitFor();
+      await ident.getByRole("button", { name: "Copy the two lines" }).waitFor();
+      await welcome.getByRole("button", { name: "Check again" }).waitFor();
     } finally {
       await app.close();
       rmSync(notWorkspace, { recursive: true, force: true });

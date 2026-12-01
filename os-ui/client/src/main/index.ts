@@ -9,7 +9,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, protocol, screen, session, shell } from "electron";
 import type { IpcMainInvokeEvent } from "electron";
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { BUNDLED_IDS } from "../../../frontend/plugins/bundled.ts";
@@ -38,7 +38,7 @@ import { resolveEnv } from "./shellEnv.ts";
 import type { ResolvedEnv } from "./shellEnv.ts";
 import { canonical, describeProblem, initialWorkspace, missingMarkers, workspaceArgument } from "./workspace.ts";
 import { MIN_SIZE, restoreBounds } from "./windowState.ts";
-import { NewWorkspace, templateFolder } from "./newWorkspace.ts";
+import { NewWorkspace, readTemplate, templateFolder } from "./newWorkspace.ts";
 import { WORDS as NEW_WORKSPACE_WORDS } from "../../../frontend/src/lib/newWorkspace.ts";
 
 const APP_ID = "io.github.pengqianhan.superresearchos";
@@ -105,9 +105,10 @@ let win: BrowserWindow | null = null;
  * chooser below returned; a workspace it made opens without the trust
  * question. No page calls it yet.
  */
+const template = templateFolder(app.isPackaged, process.resourcesPath, __dirname);
 const newWorkspace = new NewWorkspace({
   platform: process.platform,
-  template: templateFolder(app.isPackaged, process.resourcesPath, __dirname),
+  template,
   userData: app.getPath("userData"),
   env: () => childEnv,
   chooseFolder: async () => {
@@ -442,14 +443,21 @@ function registerIpc(): void {
   handle(CHANNELS.doctor, async () => {
     const cwd = current?.dir ?? app.getPath("home");
     const path = childEnv.PATH ?? "";
+    // Before a workspace is open, the Python row answers for what New workspace runs: the template's pin.
+    const pinned = readTemplate(template);
+    const userData = app.getPath("userData");
+    mkdirSync(userData, { recursive: true });
     return runDoctor({
       workspace: current?.dir ?? null,
       workspaceProblem,
-      python: current?.python ?? (await choosePython({ repoRoot: cwd, path, probe: probe(cwd), version: null })),
+      python: current?.python ?? (await choosePython({ repoRoot: template, path, probe: probe(cwd), version: pinned?.pin ?? null })),
       uvPath: which("uv", path),
       // The Code view's rule: absolute PATH entries, outside the workspace, never the macOS shim.
       gitPath: await findGit({ env: childEnv, dir: current?.dir, probe: probe(cwd) }),
       exec: processRunner(childEnv),
+      template: pinned !== null,
+      // The name and email are read in the app's own folder, which no repository holds.
+      identityCwd: userData,
     });
   });
   // New workspace: the chooser's path stays in this process; Create takes { example } alone (checked again there).
