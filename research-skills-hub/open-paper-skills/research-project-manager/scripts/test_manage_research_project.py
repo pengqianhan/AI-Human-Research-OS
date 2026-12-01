@@ -173,14 +173,19 @@ def snapshot(root: Path) -> dict[str, bytes]:
             if p.is_file() and not p.is_symlink() and ".git" not in p.relative_to(root).parts}
 
 
-def fake_git(base: Path, init_exit: int = 1) -> list[str]:
-    """A git that reports 2.50 and whose init fails; on any OS."""
+def fake_git(base: Path) -> list[str]:
+    """A git that reports 2.50 and answers anything else with nothing; on any OS. The init runs no Git
+    (project_git's make_empty_repository), so a failed init is staged by refusing that write (write_refused)."""
     script = base / "fake_git.py"
     script.write_text(
         "import sys\n"
-        "if '--version' in sys.argv: print('git version 2.50.0')\n"
-        f"elif 'init' in sys.argv: sys.exit({init_exit})\n", encoding="utf-8")
+        "if '--version' in sys.argv: print('git version 2.50.0')\n", encoding="utf-8")
     return [sys.executable, str(script)]
+
+
+def write_refused():
+    """The empty repository's write refused by the OS, which init_project answers with "failed"."""
+    return mock.patch.object(project_git, "make_empty_repository", side_effect=PermissionError("refused by the test"))
 
 
 def codes(root: Path, *argv: str) -> set[str]:
@@ -484,7 +489,7 @@ class NewGitTests(FixtureCase):
                 else:
                     self.gitignore().write_bytes(before)
                 name = "Kept" if before else "Created"
-                with mock.patch.object(project_git, "locate", return_value=(fake_git(self.tmp), "")):
+                with mock.patch.object(project_git, "locate", return_value=(fake_git(self.tmp), "")), write_refused():
                     code, out, err = run(self.root, "new", name)
                 self.assertEqual(code, 1)
                 self.assertIn(f"error: git init in projects-folder/{name}/ failed: Git failed. "
@@ -705,7 +710,7 @@ class AdoptTests(FixtureCase):
         (self.root / ".git").mkdir()
         before = snapshot(self.root)
         with mock.patch.object(project_git, "locate", return_value=(fake_git(self.tmp), "")), \
-                mock.patch.object(project_git, "tracked_count", return_value=(0, "")):
+                mock.patch.object(project_git, "tracked_count", return_value=(0, "")), write_refused():
             code, _, err = run(self.root, "adopt", "Hand")
         self.assertEqual(code, 1)
         self.assertIn("git init in projects-folder/Hand/ failed: Git failed. The .gitignore line was taken back.", err)
