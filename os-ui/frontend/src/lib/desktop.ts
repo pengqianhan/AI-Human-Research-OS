@@ -52,6 +52,97 @@ export type WorkspaceChoice =
 
 export type DesktopCommand = "open-system";
 
+/**
+ * New workspace (os-build/step3-split-and-git.md §6 S2): what the main process
+ * found at the folder its own chooser returned. Facts only: the command
+ * (os-ui/workspace-template/new_workspace.py) decides, and this look is advice.
+ */
+export interface FolderFacts {
+  /** The path the chooser returned. The renderer shows it and never sends it back. */
+  path: string;
+  /** What is at the path now: nothing yet, a folder, a file, a link, or anything else. */
+  kind: "missing" | "folder" | "file" | "link" | "other";
+  /** For a folder: whether it holds nothing, hidden files counted. Null for any other kind, or when it cannot be listed. */
+  empty: boolean | null;
+  /** The folder that would hold it does not exist, or is not a folder. */
+  parentMissing: boolean;
+  /** The nearest folder at or above the one that would hold it with a `.git` entry (looked at; no Git runs), else null. */
+  enclosingRepository: string | null;
+  /**
+   * A rule's answer about this place, for the question of a folder another
+   * program can write (the design's F, not yet chosen): always null until one
+   * is chosen, so a rule fills this field without changing the bridge's shape.
+   */
+  rule: FolderRule | null;
+}
+
+/** One rule's answer about the chosen place (reserved: no rule is built yet). */
+export interface FolderRule {
+  /** The rule's own code, e.g. a kind of place. */
+  code: string;
+  /** The folder the answer is about, when it names one. */
+  path: string | null;
+  /** Whether Create is refused (a block) or only warned about. */
+  blocks: boolean;
+}
+
+export type FolderChoice = { canceled: true } | { canceled: false; folder: FolderFacts };
+
+/** What Create carries from the renderer: whether to add the example. The folder is the one the main process's chooser returned. */
+export interface CreateRequest {
+  example: boolean;
+}
+
+/** What happens while a workspace is made, in order. */
+export type CreateProgress =
+  /** The program is starting; the command has said nothing yet (uv may be fetching Python). */
+  | { kind: "started" }
+  /** The command's step, one of its README's step names. */
+  | { kind: "step"; step: string }
+  /** A note of the command's, such as `inside-git-repository`. */
+  | { kind: "note"; code: string; path: string | null }
+  /** The workspace is made; the app is opening it. */
+  | { kind: "opening" };
+
+export interface CreateSuccess {
+  ok: true;
+  /** The workspace the app opened: the command's `done` target, which is the chosen folder. */
+  workspace: string;
+  /** The example, when it was added. */
+  example: { name: string; commit: string } | null;
+}
+
+export interface CreateFailure {
+  ok: false;
+  /**
+   * A reason code of new_workspace.py (its README, "Result contract"), or one
+   * of the app's own: `busy`, `no-folder`, `no-template`, `no-python`,
+   * `did-not-start`, `stopped`, `output-too-long`, `unconfirmed`,
+   * `unexpected-target`, `not-opened` (os-ui/client/src/main/newWorkspace.ts).
+   */
+  reason: string;
+  /** The command's last step before it ended, or null when it gave none. */
+  step: string | null;
+  /** Whether the program was started at all. */
+  started: boolean;
+  /** The failed event's other fields, as text (`os_reason`, `errno`, `floor`, `rule`, `entry`, …). */
+  fields: Record<string, string>;
+  /** A build folder the command could not remove, beside the chosen one (its `left`), or null. */
+  left: string | null;
+  /** The program was ended without its own cleanup (a kill, or any stop on Windows): a `.new-workspace-…` folder may be left beside the chosen one. */
+  buildFolderMayRemain: boolean;
+  /** The Git version the app found before starting, when that is the reason (`git-too-old`). */
+  gitVersion: string | null;
+  /** The main process's platform (`process.platform`). */
+  platform: string;
+  /** The folder where the command said it made a workspace, when the app did not open it; then that folder is not empty. */
+  made: string | null;
+  /** Why a made workspace did not open: the app's own text for the folder. */
+  problem: string | null;
+}
+
+export type CreateOutcome = CreateSuccess | CreateFailure;
+
 export interface DesktopBridge {
   /** This launch's token for the token-gated endpoints (/api/chat, /api/paper-sources). */
   readonly token: string;
@@ -61,6 +152,11 @@ export interface DesktopBridge {
   doctor(): Promise<DoctorReport>;
   onSnapshot(callback: (event: SnapshotEvent) => void): () => void;
   onCommand(callback: (command: DesktopCommand) => void): () => void;
+  /** New workspace: the main process's folder chooser, and the facts of the folder chosen. Create uses that folder. */
+  chooseNewWorkspaceFolder(): Promise<FolderChoice>;
+  /** New workspace: make one in the chosen folder and, when it is made, open it without the trust question. */
+  createWorkspace(request: CreateRequest): Promise<CreateOutcome>;
+  onCreateProgress(callback: (progress: CreateProgress) => void): () => void;
 }
 
 declare global {
