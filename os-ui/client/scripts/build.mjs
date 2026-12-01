@@ -7,7 +7,15 @@
 //   out/plugins/    each bundled plugin's plugin.json, and its site/ folder if
 //                   it has one (its main.ts bundled as main.js), which the
 //                   main process loads at start;
-//   out/icon.png    the app icon, copied from docs/brand/app-icon.png.
+//   out/icon.png    the app icon, copied from docs/brand/app-icon.png;
+//   out/workspace-template/
+//                   a source root new_workspace.py runs from with no .git: the
+//                   files of os-ui/workspace-template/manifest.json at their own
+//                   paths, and the example's bundle, built by this checkout's
+//                   new_workspace.py --build-example-bundle through uv with the
+//                   pinned Python (scripts/workspace-template.ts). It needs uv,
+//                   that Python installed, and Git, in a checkout whose HEAD holds
+//                   the example; the installer carries it outside app.asar.
 //
 // Usage: node scripts/build.mjs   (installs the frontend's packages on first run)
 import { execFileSync } from "node:child_process";
@@ -16,6 +24,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { BUNDLED_IDS } from "../../frontend/plugins/bundled.ts";
+import { BuildError, assemble, buildBundle, pinnedPython, readManifest, uvPython } from "./workspace-template.ts";
 
 const CLIENT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const FRONTEND = resolve(CLIENT, "../frontend");
@@ -85,4 +94,18 @@ if (missing.length > 0) {
 }
 
 copyFileSync(join(REPO, "docs/brand/app-icon.png"), join(OUT, "icon.png"));
+
+step("assembling the workspace template (os-ui/workspace-template)");
+try {
+  const manifest = readManifest(REPO);
+  const template = join(OUT, "workspace-template");
+  const files = assemble(REPO, template, manifest);
+  const pin = pinnedPython(REPO);
+  const done = buildBundle(REPO, join(template, ...manifest.example.bundle.split("/")), uvPython(pin), pin);
+  step(`workspace template: ${files.length} files and the example's bundle (commit ${done.commit})`);
+} catch (error) {
+  if (!(error instanceof BuildError)) throw error;
+  console.error(error.message);
+  process.exit(1);
+}
 step(`done: ${OUT}`);

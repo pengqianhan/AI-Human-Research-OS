@@ -109,6 +109,21 @@ jobs:
         working-directory: os-ui/client
         run: npm run build
 
+      # The workspace template the build assembled (out/workspace-template), to be
+      # read against the other rows: this checkout's Git and line endings, the
+      # folder's digest, and a workspace without and with the example built from a
+      # copy of it outside the checkout (the bundle route) and from the checkout,
+      # compared file for file. Every workspace goes under $RUNNER_TEMP.
+      - name: Workspace template (assembled)
+        working-directory: os-ui/client
+        run: |
+          git --version
+          echo "core.autocrlf: $(git config --get core.autocrlf || echo unset)"
+          echo "line endings of its sources (git ls-files --eol): $(git -C ../.. ls-files --eol -- $(node scripts/workspace-template.ts sources) | awk '{print $1, $2}' | sort | uniq -c | tr -s ' ' | tr '\n' ';')"
+          node scripts/workspace-template.ts digest out/workspace-template --list
+          node scripts/workspace-template.ts copy out/workspace-template "$RUNNER_TEMP/workspace-template"
+          node scripts/workspace-template.ts compare "$RUNNER_TEMP/workspace-template" "$RUNNER_TEMP/template-builds"
+
       # Ubuntu 24.04 restricts unprivileged user namespaces, which Chromium's
       # sandbox needs; the test runs keep the sandbox on rather than disable it.
       - name: Allow Chromium's sandbox
@@ -129,6 +144,13 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: os-ui/client
         run: codesign --verify --deep --strict release/mac*/"SuperResearch OS.app"
+
+      # The template as packaged: the unpacked app's resources folder (what sits
+      # beside app.asar), the template's digest there, and the same two
+      # workspaces built from it and compared with the checkout's.
+      - name: Workspace template (packaged)
+        working-directory: os-ui/client
+        run: node scripts/workspace-template.ts packaged release "$RUNNER_TEMP/packaged-builds"
 
       - name: Smoke-test the packaged app
         working-directory: os-ui/client
