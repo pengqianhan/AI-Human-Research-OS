@@ -100,10 +100,10 @@ let workspaceProblem: string | null = null;
 let win: BrowserWindow | null = null;
 
 /**
- * New workspace (newWorkspace.ts): the installed template, run by uv or a
- * system Python from a start folder under userData, into the folder the
- * chooser below returned; a workspace it made opens without the trust
- * question. No page calls it yet.
+ * New workspace (newWorkspace.ts): the installed template, run by the Python
+ * uv finds (or a system Python) from a start folder under userData, into the
+ * folder the chooser below returned; a workspace it made opens without the
+ * trust question. No page calls it yet.
  */
 const template = templateFolder(app.isPackaged, process.resourcesPath, __dirname);
 const newWorkspace = new NewWorkspace({
@@ -556,13 +556,14 @@ if (!app.requestSingleInstanceLock({ workspace: requestedWorkspace === null ? nu
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });
   });
-  app.on("before-quit", closeWorkspace);
-  // A New workspace run is waited for, then stopped so that it removes its build folder (newWorkspace.ts, stop).
-  let stopping = false;
+  // A New workspace run is waited for, then stopped so that it removes its build folder, and every quit meanwhile is
+  // held; the open workspace closes only when the quit goes on, and a workspace made meanwhile is not opened
+  // (newWorkspace.ts, holdQuit).
   app.on("before-quit", (event) => {
-    if (!newWorkspace.running || stopping) return;
-    event.preventDefault();
-    stopping = true;
-    void newWorkspace.stop().finally(() => app.quit());
+    if (newWorkspace.holdQuit(() => app.quit())) {
+      event.preventDefault();
+      return;
+    }
+    closeWorkspace();
   });
 }

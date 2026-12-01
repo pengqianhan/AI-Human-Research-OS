@@ -35,7 +35,10 @@ export interface DoctorReport {
    */
   ready: boolean;
   checks: DoctorCheck[];
-  /** Ready to make a new workspace (step 3): uv or Python 3.12, Git 2.45, and the app's template. */
+  /**
+   * Ready to make a new workspace (step 3): uv or Python 3.12, a Git (below 2.45 only when its version can be read,
+   * for the Git the app's own rule finds), and the app's template.
+   */
   newWorkspace: { ready: boolean; blocker: NewWorkspaceBlocker | null; gitVersion: string | null };
 }
 
@@ -90,6 +93,12 @@ export interface FolderFacts {
    * never a refusal), or null when it sees nothing.
    */
   rule: FolderRule | null;
+  /**
+   * What Create would refuse here before starting anything, or null: the command's own code (`no-parent`,
+   * `not-a-folder`, `not-empty`), or the app's `bad-place` for a place those words would misname (the volume's
+   * root, a folder that would hold it but cannot be searched, a link at the chosen name).
+   */
+  refusal: string | null;
 }
 
 /** The rule's answer about the chosen place. */
@@ -106,7 +115,8 @@ export interface FolderRule {
   blocks: boolean;
 }
 
-export type FolderChoice = { canceled: true } | { canceled: false; folder: FolderFacts };
+/** The chooser's answer. While a run is going the chooser does not open: `busy`, and the chosen folder stays. */
+export type FolderChoice = { canceled: true; busy?: boolean } | { canceled: false; folder: FolderFacts };
 
 /** What Create carries from the renderer: whether to add the example. The folder is the one the main process's chooser returned. */
 export interface CreateRequest {
@@ -115,8 +125,11 @@ export interface CreateRequest {
 
 /** What happens while a workspace is made, in order. */
 export type CreateProgress =
-  /** The program is starting; the command has said nothing yet (uv may be fetching Python). */
-  | { kind: "started" }
+  /**
+   * The checks passed: the Python is being found (with uv, and fetched when uv has none of the pin), then the
+   * command starts; it has said nothing yet. `uv`: uv finds the Python; `pin`: then, the template's pinned version.
+   */
+  | { kind: "started"; uv: boolean; pin: string | null }
   /** The command's step, one of its README's step names. */
   | { kind: "step"; step: string }
   /** A note of the command's, such as `inside-git-repository`. */
@@ -137,8 +150,9 @@ export interface CreateFailure {
   /**
    * A reason code of new_workspace.py (its README, "Result contract"), or one
    * of the app's own: `busy`, `no-folder`, `no-template`, `no-python`,
-   * `did-not-start`, `stopped`, `output-too-long`, `unconfirmed`,
-   * `unexpected-target`, `not-opened` (os-ui/client/src/main/newWorkspace.ts).
+   * `bad-place`, `did-not-start`, `stopped`, `output-too-long`, `unconfirmed`,
+   * `unexpected-target`, `not-opened`, `made-while-quitting`
+   * (os-ui/client/src/main/newWorkspace.ts).
    */
   reason: string;
   /** The command's last step before it ended, or null when it gave none. */

@@ -54,7 +54,7 @@ export function isReady(checks: readonly DoctorCheck[], workspaceOpen: boolean):
 
 /** What the doctor knows that New workspace needs. */
 export interface NewWorkspaceFacts {
-  /** uv was found: it runs the template's pinned Python (fetching it at Create if need be). */
+  /** uv was found: it finds the template's pinned Python (fetching it at Create if need be). */
   uv: boolean;
   /** Without uv, the system Python's version, or null when there is none. */
   pythonVersion: string | null;

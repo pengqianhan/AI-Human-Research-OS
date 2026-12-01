@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 import type { CreateFailure } from "./desktop.ts";
-import { APP_CODES, BUILD_ROUTE, failureLines, NEEDS_WORDS, OTHER_ROUTES, progressLine, ruleLines, WORDS } from "./newWorkspace.ts";
+import { APP_CODES, BUILD_ROUTE, failureLines, OTHER_ROUTES, progressLine, ruleLines, SILENT, WORDS } from "./newWorkspace.ts";
 
 /** The command's README, whose tables are the source of its codes and steps. */
 const README = readFileSync(new URL("../../../workspace-template/README.md", import.meta.url), "utf8");
@@ -81,13 +81,42 @@ describe("New workspace: every reason code has its words", () => {
     assert.deepEqual(failureLines(failure("a-later-code")), [WORDS.unknown]);
   });
 
-  test("the app's own codes: words where one is true, none where none is yet", () => {
+  test("the app's own codes: words for each, but none for the three no page shows", () => {
     for (const [code] of APP_CODES) {
       const lines = failureLines(failure(code, { problem: code === "not-opened" ? "/x is not a Research OS folder: missing AGENTS.md." : null }));
-      if (NEEDS_WORDS.has(code) || code === "busy" || code === "no-folder") assert.deepEqual(lines, [], code);
-      else assert.ok(lines.length > 0, code);
+      if (SILENT.has(code)) assert.deepEqual(lines, [], code);
+      else assert.ok(lines.length > 0 && lines.every((line) => line.trim() !== "" && !line.includes("<")), code);
     }
-    for (const code of NEEDS_WORDS) assert.ok(APP_CODES.has(code), code);
+    assert.deepEqual([...SILENT].sort(), ["busy", "made-while-quitting", "no-folder"]);
+  });
+
+  test("a workspace made but not opened names the folder where it was made", () => {
+    assert.deepEqual(failureLines(failure("unconfirmed", { made: "~/Research/new" })), [
+      "A workspace was made at ~/Research/new, but the program that made it ended with an error, so SuperResearch OS did not open it. Look at the folder before you open it.",
+    ]);
+    assert.deepEqual(failureLines(failure("unexpected-target", { made: "~/Research/new" })), [
+      "A workspace was made at ~/Research/new, which is not the folder you chose, so SuperResearch OS did not open it.",
+    ]);
+  });
+
+  test("a run that ended or was stopped after it began asks for a look; one that never began did not start", () => {
+    const look = "Making the workspace stopped before it finished. Look at the folder you chose before you try again.";
+    assert.deepEqual(failureLines(failure("did-not-start", { step: "copy-files" })), [look]);
+    assert.deepEqual(failureLines(failure("stopped", { step: "git-init" })), [look]);
+    assert.deepEqual(failureLines(failure("did-not-start", { step: null, started: false })), [WORDS.noEvent]);
+  });
+
+  test("a build folder that may remain, unnamed, is said last; a named one is said by its name alone", () => {
+    const remain = "A folder whose name starts with .new-workspace- may be left beside the one you chose; you can delete it.";
+    assert.deepEqual(failureLines(failure("stopped", { step: "copy-files", buildFolderMayRemain: true })), [WORDS.endedEarly, remain]);
+    assert.deepEqual(failureLines(failure("interrupted", { buildFolderMayRemain: true, left: "/p/.new-workspace-0a1b" })), [
+      WORDS.interrupted,
+      "A folder named .new-workspace-0a1b was left beside the one you chose; you can delete it.",
+    ]);
+  });
+
+  test("a place the app's own look refuses has the app's sentence, not the command's", () => {
+    assert.deepEqual(failureLines(failure("bad-place", { started: false })), ["A new workspace cannot be made in this place. Choose another folder."]);
   });
 });
 
@@ -104,12 +133,20 @@ describe("New workspace: the warning for the folder's place (F, C)", () => {
 });
 
 describe("New workspace: the progress lines in the command's order", () => {
-  const order: string[] = [WORDS.wait, WORDS.makingExample, WORDS.copyingFiles, WORDS.readingWorkspace];
+  const withUv = { uv: true, pin: "3.12" };
+  const wait = WORDS.wait.replace("<v>", "3.12");
+  const order: string[] = [wait, WORDS.makingExample, WORDS.copyingFiles, WORDS.readingWorkspace];
   const sequence = (steps: string[], example: boolean) => [
-    progressLine(null, example),
+    progressLine(null, example, false, withUv),
     ...steps.map((step) => progressLine(step, example)),
     progressLine(null, example, true),
   ];
+
+  test("the wait: with uv, the pin it may fetch; without uv, only that Python is starting", () => {
+    assert.equal(progressLine(null, false, false, { uv: true, pin: "3.13" }), "Starting Python… The first time, this can take a minute while uv fetches Python 3.13.");
+    assert.equal(progressLine(null, false, false, { uv: false, pin: null }), "Starting Python…");
+    assert.equal(progressLine(null, true), "Starting Python…");
+  });
 
   test("with the example: the wait, the example's repository, the files, then the reading; never back", () => {
     const [, steps] = readmeSteps();
@@ -123,6 +160,6 @@ describe("New workspace: the progress lines in the command's order", () => {
 
   test("without the example: the wait, the files, then the reading", () => {
     const [steps] = readmeSteps();
-    assert.deepEqual([...new Set(sequence(steps, false))], [WORDS.wait, WORDS.copyingFiles, WORDS.readingWorkspace]);
+    assert.deepEqual([...new Set(sequence(steps, false))], [wait, WORDS.copyingFiles, WORDS.readingWorkspace]);
   });
 });

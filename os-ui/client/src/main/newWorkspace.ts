@@ -6,37 +6,53 @@
  *
  * - The template is the installer's `workspace-template/` beside app.asar, or
  *   `out/workspace-template/` in a development run (scripts/build.mjs).
- * - The Python is uv's, with the template's pin, `--no-config`, and `-I -B`;
- *   without uv, a system Python of 3.12 or later. It starts in a new empty
- *   folder under the app's own `userData`, never inside a workspace, the
- *   checkout, or the system's temporary folder, with no `VIRTUAL_ENV` or
- *   `CONDA_PREFIX` in its environment, so neither a `.venv` there nor an
- *   activated environment chooses it.
+ * - The Python, with uv: `uv python find --no-project --no-config --system
+ *   <pin>` names a file and the app starts that file itself with `-I -B`.
+ *   `--system` passes over every virtual environment, so a `.venv` in the start
+ *   folder or any folder above it does not choose it (a real-build test plants
+ *   one); the file is refused if it is the macOS shim or a virtual
+ *   environment's (a `pyvenv.cfg` beside it or one folder up). When uv has no
+ *   Python of the pin, `uv python install --no-config --no-bin --no-registry
+ *   <pin>` fetches it first. Without uv, a system Python of 3.12 or later. It
+ *   starts in a new empty folder under the app's own `userData`, never inside
+ *   a workspace, the checkout, or the system's temporary folder, with no
+ *   `VIRTUAL_ENV` or `CONDA_PREFIX` in its environment. What still steers it:
+ *   PATH, and uv's own variables in the person's environment (README.md,
+ *   "New workspace").
  * - The chosen folder's facts carry F's rule (C, a warning only): the folder that
  *   will hold it lies in a workspace or in a temporary folder, where other
  *   programs can write. It never refuses: the command decides.
  * - Before anything starts: one run at a time; a folder the chooser returned;
- *   the template whole and its pin a version; a Python; Git 2.45 or later; and
- *   the command's own refusals of the folder as it is now (`no-parent`,
- *   `not-a-folder`, `not-empty`), never stricter than the command.
+ *   the template whole and its pin a version; a Git, refused below 2.45 when its
+ *   version can be read (the Git this app's lookup finds; the command looks
+ *   again for its own); the folder as it is now, refused with the command's own
+ *   codes (`no-parent`, `not-a-folder`, `not-empty`), never stricter than the
+ *   command, or with the app's `bad-place` where those would misname it (the
+ *   volume's root, a folder that would hold it but cannot be searched, a link
+ *   at the chosen name); and a Python.
  * - The command's events are read as they come, each line capped. The outcome
  *   is its last `done` or `failed`: a `done` counts only with exit status 0 and
- *   a target that is the chosen folder; with no terminal event the program did
- *   not start (or was stopped).
+ *   a target that is the chosen folder, by real path, with no link at the
+ *   chosen name; with no terminal event the program did not start (or was
+ *   stopped).
  * - Only the `done.target` this process received is opened, and it then joins
  *   Open Recent, so its trust question is skipped (design §5.8 f).
- * - On quit during a run: wait for it, then SIGTERM, then wait more than the
- *   command's Git deadline before SIGKILL (the template's README, "Git").
+ * - On quit during a run, the quit is held (holdQuit) until stop() resolves:
+ *   wait for the run, then SIGTERM, then wait more than the command's Git
+ *   deadline before SIGKILL (the template's README, "Git"). From the first
+ *   quit on nothing is opened: a workspace made meanwhile stays where it was
+ *   made (`made-while-quitting`).
  *
  * Electron-free: index.ts gives it the dialog, the opener, and the log.
  */
 import { spawn as nodeSpawn } from "node:child_process";
 import type { ChildProcess, SpawnOptions } from "node:child_process";
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, sep } from "node:path";
 import { gitEnv, parseGitVersion } from "../../../frontend/server/codeGit.ts";
-import { processRunner } from "../../../frontend/server/process.ts";
+import { processRunner, shimFor } from "../../../frontend/server/process.ts";
+import type { IsShim } from "../../../frontend/server/process.ts";
 import type {
   CreateFailure,
   CreateOutcome,
@@ -164,18 +180,27 @@ export interface Places {
   platform: NodeJS.Platform;
 }
 
+/** The errors of a look that mean the folder on the way cannot be searched. */
+const UNSEARCHABLE = new Set(["EACCES", "EPERM"]);
+
 /**
- * The facts of a chosen folder, and the command's own code for refusing it as it is now (never stricter). With
+ * The facts of a chosen folder, and the code for refusing it as it is now: the command's own (never stricter), or
+ * the app's `bad-place` for three places the command's words would misname: the volume's root (nothing holds it), a
+ * folder that would hold it but cannot be searched, and a link at the chosen name (the command refuses each too). With
  * `places`, F's rule fills `rule`; it never makes a refusal.
  */
 export function lookAtFolder(path: string, places: Places | null = null): { facts: FolderFacts; refusal: string | null } {
   const parent = dirname(path);
-  let parentMissing = basename(path) === "";
-  if (!parentMissing) {
+  const volumeRoot = basename(path) === "";
+  let parentMissing = false;
+  let unsearchable = false;
+  if (!volumeRoot) {
     try {
       parentMissing = !statSync(parent).isDirectory();
-    } catch {
-      parentMissing = true;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== undefined && UNSEARCHABLE.has(code)) unsearchable = true;
+      else parentMissing = true;
     }
   }
   let kind: FolderFacts["kind"] = "other";
@@ -185,9 +210,12 @@ export function lookAtFolder(path: string, places: Places | null = null): { fact
     looked = true;
     kind = info.isSymbolicLink() ? "link" : info.isDirectory() ? "folder" : info.isFile() ? "file" : "other";
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") {
       kind = "missing";
       looked = true;
+    } else if (!parentMissing && code !== undefined && UNSEARCHABLE.has(code)) {
+      unsearchable = true; // the folder that would hold it is there, and cannot be searched
     }
   }
   let empty: boolean | null = null;
@@ -206,6 +234,18 @@ export function lookAtFolder(path: string, places: Places | null = null): { fact
       // the look above already saw it
     }
   }
+  // The app's code first, for the three places the command's words would misname; then the command's codes for what
+  // it would refuse at check-target. Any other look the OS refused is left to the command.
+  const refusal =
+    volumeRoot || unsearchable || kind === "link"
+      ? "bad-place"
+      : parentMissing
+        ? "no-parent"
+        : looked && kind !== "missing" && kind !== "folder"
+          ? "not-a-folder"
+          : kind === "folder" && empty === false
+            ? "not-empty"
+            : null;
   const facts: FolderFacts = {
     path,
     kind,
@@ -214,15 +254,8 @@ export function lookAtFolder(path: string, places: Places | null = null): { fact
     enclosingRepository: parentMissing ? null : enclosingRepository(real),
     // F's seam (design §6, F): C's rule, a warning only, when the caller asks for it.
     rule: parentMissing || places === null ? null : placeRule(real, places.tempRoots, places.platform),
+    refusal,
   };
-  // The command's codes for what it would refuse at check-target; a look the OS refused is left to the command.
-  const refusal = parentMissing
-    ? "no-parent"
-    : looked && kind !== "missing" && kind !== "folder"
-      ? "not-a-folder"
-      : kind === "folder" && empty === false
-        ? "not-empty"
-        : null;
   return { facts, refusal };
 }
 
@@ -350,10 +383,16 @@ export function judge(run: RunRecord, platform: string): { done: CommandEvent } 
   return failure("did-not-start", platform, { ...base, started: !run.spawnError });
 }
 
-/** Whether two existing folders are the same one, by their real paths. */
-function sameFolder(a: string, b: string): boolean {
+/**
+ * Whether the folder the command made is the chosen folder itself: its real path is the real path of the chosen
+ * folder's parent joined with the chosen name, as the command builds its target (new_workspace.py, check_target).
+ * A link put at the chosen name is refused by this: a real path never ends in a link, so the made folder's real path
+ * is then the link's target. A real folder renamed into the chosen name after the command's own move is not seen
+ * (the template's README concedes it as "replaced afterwards").
+ */
+export function madeAtChosen(made: string, target: string): boolean {
   try {
-    return realpathSync.native(a) === realpathSync.native(b);
+    return realpathSync.native(made) === join(realpathSync.native(dirname(target)), basename(target));
   } catch {
     return false;
   }
@@ -381,6 +420,7 @@ export interface NewWorkspaceDeps {
   gitVersion?: (git: string, cwd: string, env: NodeJS.ProcessEnv) => Promise<string | null>;
   probe?: (cwd: string, env: NodeJS.ProcessEnv) => Probe;
   exists?: Exists;
+  isShim?: IsShim;
   timers?: Timers;
 }
 
@@ -405,8 +445,13 @@ export class NewWorkspace {
   private chosen: string | null = null;
   private active: ActiveRun | null = null;
   private busy = false;
-  /** Set by stop(): a run still in its checks then starts nothing. */
+  /** The run in progress, from its first check to its outcome: stop() waits for it. */
+  private work: Promise<CreateOutcome> | null = null;
+  /** Set by the first quit (holdQuit, stop): a run then starts nothing more and opens nothing. */
   private quitting = false;
+  /** The held quit's stop, and whether it has resolved. */
+  private stopping: Promise<void> | null = null;
+  private stopped = false;
   private readonly timers: Timers;
   private readonly deps: NewWorkspaceDeps;
 
@@ -415,13 +460,15 @@ export class NewWorkspace {
     this.timers = deps.timers ?? { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h as NodeJS.Timeout) };
   }
 
-  get running(): boolean {
-    return this.busy;
-  }
-
-  /** The app's chooser; its answer is kept for Create and its facts returned. The renderer never sends a path. */
+  /**
+   * The app's chooser; its answer is kept for Create and its facts returned. The renderer never sends a path. While a
+   * run is going the chooser does not open, and an answer that comes back once one has begun is not kept: both say
+   * `busy`, and the folder the run uses stays the chosen one.
+   */
   async choose(): Promise<FolderChoice> {
+    if (this.busy) return { canceled: true, busy: true };
     const picked = await this.deps.chooseFolder();
+    if (this.busy) return { canceled: true, busy: true };
     if (picked === null || picked === "" || !isAbsolute(picked) || picked.includes("\0")) return { canceled: true };
     this.chosen = picked;
     const places: Places = { tempRoots: temporaryRoots(this.deps.env(), this.deps.platform), platform: this.deps.platform };
@@ -436,6 +483,18 @@ export class NewWorkspace {
     const target = this.chosen;
     if (target === null) return failure("no-folder", platform);
     this.busy = true;
+    const work = this.make(target, request.example, progress);
+    this.work = work;
+    try {
+      return await work;
+    } finally {
+      this.work = null;
+      this.busy = false;
+    }
+  }
+
+  private async make(target: string, withExample: boolean, progress: (event: CreateProgress) => void): Promise<CreateOutcome> {
+    const { platform } = this.deps;
     let start: string | null = null;
     try {
       const template = readTemplate(this.deps.template);
@@ -448,11 +507,9 @@ export class NewWorkspace {
       start = mkdtempSync(join(this.deps.userData, START_PREFIX));
       const probe = this.deps.probe ? this.deps.probe(start, env) : runnerProbe(processRunner(env), start);
 
-      const prefix = await this.python(template.pin, env, probe);
-      if (prefix === null) return failure("no-python", platform);
-
       const git = await (this.deps.findGit ?? ((e, p) => findGit({ env: e, probe: p })))(env, probe);
       if (git === null) return failure("no-git", platform);
+      // Below the floor only when the version can be read; the command checks again with the Git it finds.
       const version = await (this.deps.gitVersion ?? realGitVersion)(git, start, env);
       const parsed = version === null ? null : parseGitVersion(version);
       if (parsed !== null && (parsed[0] < GIT_FLOOR[0] || (parsed[0] === GIT_FLOOR[0] && parsed[1] < GIT_FLOOR[1]))) {
@@ -461,9 +518,17 @@ export class NewWorkspace {
 
       const { refusal } = lookAtFolder(target);
       if (refusal !== null) return failure(refusal, platform);
-      if (this.quitting) return failure("stopped", platform);
 
-      const argv = commandLine(prefix, template.script, target, request.example);
+      // The Python last, since uv may fetch it: the wait line names the pin only when uv chooses it.
+      const uv = which("uv", env.PATH ?? env.Path ?? "", platform, this.deps.exists ?? isExecutableFile);
+      if (this.quitting) return failure("stopped", platform);
+      progress({ kind: "started", uv: uv !== null, pin: uv !== null ? template.pin : null });
+      const prefix = uv !== null ? await this.uvPython(uv, template.pin, start, env) : await this.systemPython(template.pin, env, probe);
+      if (this.quitting) return failure("stopped", platform);
+      // With uv, a Python it could not find or fetch: the program did not start (uv is there, so "needs uv" is untrue).
+      if (prefix === null) return failure(uv !== null ? "did-not-start" : "no-python", platform);
+
+      const argv = commandLine(prefix, template.script, target, withExample);
       this.deps.log(`new workspace: ${argv.join(" ")} (in ${start})`);
       const record = await this.run(argv, start, env, progress);
       const judged = judge(record, platform);
@@ -476,10 +541,15 @@ export class NewWorkspace {
       const linked = Array.isArray(done.linked) ? done.linked.length : 0;
       const copied = Array.isArray(done.copied) ? done.copied : [];
       this.deps.log(`new workspace: done at ${made}; ${linked} skill links${copied.length ? `; written as copies, not links: ${copied.join(", ")}` : ""}`);
-      // Only the target this process received, and only when it is the chosen folder.
-      if (made === null || !sameFolder(made, target)) {
+      // Only the target this process received, and only when it is the chosen folder itself.
+      if (made === null || !madeAtChosen(made, target)) {
         this.deps.log(`new workspace: the command's target ${made} is not the chosen folder ${target}; not opened`);
         return failure("unexpected-target", platform, { started: true, step: record.lastStep, made });
+      }
+      // Made while the app quits: nothing is opened or remembered; the workspace stays where it was made.
+      if (this.quitting) {
+        this.deps.log(`new workspace: made at ${made} while the app quits; not opened`);
+        return failure("made-while-quitting", platform, { started: true, step: record.lastStep, made });
       }
       progress({ kind: "opening" });
       const problem = await this.deps.open(made);
@@ -493,21 +563,71 @@ export class NewWorkspace {
       };
     } finally {
       if (start !== null) rmSync(start, { recursive: true, force: true });
-      this.busy = false;
     }
   }
 
-  /** uv with the pin, or a system Python of 3.12 or later; each with -I -B. */
-  private async python(pin: string, env: NodeJS.ProcessEnv, probe: Probe): Promise<string[] | null> {
+  /** Without uv: a system Python of 3.12 or later, with -I -B. */
+  private async systemPython(pin: string, env: NodeJS.ProcessEnv, probe: Probe): Promise<string[] | null> {
     const { platform } = this.deps;
-    const uv = which("uv", env.PATH ?? env.Path ?? "", platform, this.deps.exists ?? isExecutableFile);
-    if (uv !== null) return [uv, "run", "--no-project", "--no-config", "--python", pin, "--", "python", "-I", "-B"];
     const choice = await choosePython({ repoRoot: this.deps.template, path: env.PATH ?? env.Path ?? "", probe, platform, exists: this.deps.exists, version: pin, floor: PYTHON_FLOOR });
     return choice.kind === "python" && choice.prefix !== null ? [...choice.prefix, "-I", "-B"] : null;
   }
 
-  /** Starts the command and reads it to the end. */
-  private run(argv: string[], cwd: string, env: NodeJS.ProcessEnv, progress: (event: CreateProgress) => void): Promise<RunRecord> {
+  /**
+   * With uv: the pinned Python as a file the app starts itself, with -I -B. `uv python find --system` passes over
+   * every virtual environment, the `.venv` of the start folder and of every folder above it included (seen with uv
+   * 0.12.13: `uv run`, with `--isolated` or `--managed-python` too, started such a `.venv`'s interpreter). When uv
+   * has no Python of the pin, `uv python install` fetches it, and find asks again. Each is the run's child while it
+   * runs, so a quit stops it too.
+   */
+  private async uvPython(uv: string, pin: string, cwd: string, env: NodeJS.ProcessEnv): Promise<string[] | null> {
+    const find = [uv, "python", "find", "--no-project", "--no-config", "--system", pin];
+    let found = await this.uvCommand(find, cwd, env);
+    if (found.code !== 0 && !this.quitting) {
+      this.deps.log(`new workspace: uv has no Python ${pin}; fetching it`);
+      const fetched = await this.uvCommand([uv, "python", "install", "--no-config", "--no-bin", "--no-registry", pin], cwd, env);
+      if (fetched.code !== 0 || this.quitting) {
+        this.deps.log(`new workspace: uv could not fetch Python ${pin} (exit ${fetched.code})`);
+        return null;
+      }
+      found = await this.uvCommand(find, cwd, env);
+    }
+    if (found.code !== 0) return null;
+    const python = this.acceptedPython(found.stdout);
+    if (python === null) {
+      this.deps.log(`new workspace: uv named no Python the app starts: ${JSON.stringify(found.stdout.slice(0, STDERR_LINE_CAP))}`);
+      return null;
+    }
+    this.deps.log(`new workspace: Python ${pin} from uv: ${python}`);
+    return [python, "-I", "-B"];
+  }
+
+  /** One of uv's own commands, with its stdout (capped); the exit code, or null when it could not start. */
+  private async uvCommand(argv: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<{ code: number | null; stdout: string }> {
+    const raw = { text: "" };
+    const record = await this.run(argv, cwd, env, () => {}, raw);
+    return { code: record.spawnError ? null : record.code, stdout: raw.text };
+  }
+
+  /**
+   * The file uv named: one line, an absolute path to an executable file that is not the macOS shim and is not a
+   * virtual environment's (Python takes a `pyvenv.cfg` beside the program or one folder up as one).
+   */
+  private acceptedPython(stdout: string): string | null {
+    const lines = stdout.replace(/\r?\n$/, "").split(/\r?\n/);
+    const file = lines[0] ?? "";
+    if (lines.length !== 1 || file === "" || !isAbsolute(file) || file.includes("\0")) return null;
+    if (!(this.deps.exists ?? isExecutableFile)(file)) return null;
+    if ((this.deps.isShim ?? shimFor(this.deps.platform))(file)) return null;
+    for (const dir of [dirname(file), dirname(dirname(file))]) if (existsSync(join(dir, "pyvenv.cfg"))) return null;
+    return file;
+  }
+
+  /**
+   * Starts a program and reads it to the end: the command, its events as progress; or, with `raw`, one of uv's own
+   * commands, whose stdout is kept as text (capped) and never read as events.
+   */
+  private run(argv: string[], cwd: string, env: NodeJS.ProcessEnv, progress: (event: CreateProgress) => void, raw: { text: string } | null = null): Promise<RunRecord> {
     const record: RunRecord = { lastStep: null, terminal: null, code: null, overflow: false, stopped: false, mayRemain: false, spawnError: false };
     const reader = new EventReader();
     const spawn = this.deps.spawn ?? (nodeSpawn as Spawn);
@@ -522,7 +642,6 @@ export class NewWorkspace {
     let resolveClosed!: () => void;
     const closed = new Promise<void>((resolve) => (resolveClosed = resolve));
     this.active = { child, closed, record };
-    progress({ kind: "started" });
 
     const take = (events: CommandEvent[]) => {
       for (const event of events) {
@@ -544,6 +663,10 @@ export class NewWorkspace {
       stderrLines++;
     };
     child.stdout?.on("data", (chunk: Buffer) => {
+      if (raw !== null) {
+        if (raw.text.length < LINE_CAP) raw.text = (raw.text + chunk.toString("utf8")).slice(0, LINE_CAP);
+        return;
+      }
       take(reader.push(chunk));
       if (reader.overflow && !record.overflow) {
         record.overflow = true;
@@ -615,14 +738,28 @@ export class NewWorkspace {
   }
 
   /**
-   * For quitting: wait for the run to end (QUIT_WAIT_MS); then SIGTERM, which the command turns into its own cleanup
-   * after any Git run within its 10 s deadline, and wait TERM_WAIT_MS; then SIGKILL. uv passes SIGTERM on to the
-   * Python it started (seen with uv 0.12.13), so the program itself is signalled, not its process group.
+   * For quitting: wait for the running program to end (QUIT_WAIT_MS); then SIGTERM, which the command turns into its
+   * own cleanup after any Git run within its 10 s deadline, and wait TERM_WAIT_MS; then SIGKILL. The program is the
+   * Python itself (or uv's own find or fetch), signalled directly, not its process group. Then wait, at most
+   * QUIT_WAIT_MS, for the run to reach its outcome: from here it starts nothing and opens nothing.
    */
   async stop(): Promise<void> {
     this.quitting = true;
     const run = this.active;
-    if (run === null) return;
+    if (run !== null) await this.end(run);
+    const work = this.work;
+    if (work === null) return;
+    await new Promise<void>((resolve) => {
+      const timer = this.timers.setTimeout(resolve, QUIT_WAIT_MS);
+      const settled = () => {
+        this.timers.clearTimeout(timer);
+        resolve();
+      };
+      work.then(settled, settled);
+    });
+  }
+
+  private async end(run: ActiveRun): Promise<void> {
     run.record.stopped = true;
     if (await this.within(run, QUIT_WAIT_MS)) return;
     this.deps.log("new workspace: still running at quit; sending SIGTERM");
@@ -631,5 +768,22 @@ export class NewWorkspace {
     this.deps.log("new workspace: still running; sending SIGKILL (its build folder may stay beside the chosen one)");
     this.signal("SIGKILL");
     await this.within(run, CLOSE_WAIT_MS);
+  }
+
+  /**
+   * For the app's before-quit: true while the quit must wait (the caller prevents it), and then `quit` is called once,
+   * when stop() has resolved; false when no run is going or the stop is over, so the quit goes on. A second quit, or
+   * the last window closed, during the wait is held too. From the first call on, a run opens nothing.
+   */
+  holdQuit(quit: () => void): boolean {
+    this.quitting = true;
+    if (this.stopping === null) {
+      if (!this.busy) return false;
+      this.stopping = this.stop().then(() => {
+        this.stopped = true;
+        quit();
+      });
+    }
+    return !this.stopped;
   }
 }

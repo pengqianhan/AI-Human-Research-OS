@@ -9,8 +9,8 @@
  * new_workspace.py can give on the route the app uses (a build, with or
  * without the example, from the installer's folder), and the app's own codes.
  * A code is mapped to a sentence only where that sentence is true of it; the
- * codes no sentence of the mockup fits yet are in NEEDS_WORDS and give none.
- * Pure, so `node --test` runs it.
+ * codes no page shows are in SILENT and give none. Pure, so `node --test`
+ * runs it.
  */
 import type { CreateFailure, FolderRule } from "./desktop";
 
@@ -29,7 +29,9 @@ export const WORDS = {
   oldGit: "Git <v> is too old: SuperResearch OS needs Git 2.45 or later. Install a newer Git, then Check again.",
   noTemplate: "SuperResearch OS's files for new workspaces are missing. Reinstall the app.",
   oldPy: "New workspace needs uv, or Python 3.12 or later.",
-  wait: "Starting Python… The first time, this can take a minute while uv fetches Python 3.12.",
+  // With uv, the version is the template's pin; without uv, only the first sentence holds.
+  wait: "Starting Python… The first time, this can take a minute while uv fetches Python <v>.",
+  waitNoUv: "Starting Python…",
   noParent: "The folder that should hold the new workspace no longer exists. Choose the folder again.",
   notAFolder: "There is a file with this name, not a folder. Choose an empty or new folder.",
   insideSource: "This folder is inside SuperResearch OS's own files. Choose a folder elsewhere.",
@@ -45,6 +47,12 @@ export const WORDS = {
   // F, C (chosen by the Human Owner on 2026-12-02): a warning under Folder; Create stays enabled
   warnTemporary: "This folder is in a temporary folder, where other programs can write. A folder only you use is safer.",
   warnWorkspace: "This folder is inside the workspace at <path>, where its agents can write. A folder only you use is safer.",
+  // Drafts of the directing agent's after the first attack, put to the Human Owner and not yet answered
+  unconfirmed: "A workspace was made at <path>, but the program that made it ended with an error, so SuperResearch OS did not open it. Look at the folder before you open it.",
+  unexpectedTarget: "A workspace was made at <path>, which is not the folder you chose, so SuperResearch OS did not open it.",
+  endedEarly: "Making the workspace stopped before it finished. Look at the folder you chose before you try again.",
+  mayRemain: "A folder whose name starts with .new-workspace- may be left beside the one you chose; you can delete it.",
+  badPlace: "A new workspace cannot be made in this place. Choose another folder.",
 } as const;
 
 /** The warning for the chosen folder's place (F's rule, C), or none. */
@@ -111,19 +119,25 @@ export const APP_CODES: ReadonlyMap<string, Lines> = new Map<string, Lines>([
   ["no-folder", () => []],
   ["no-template", say(WORDS.noTemplate)],
   ["no-python", say(WORDS.oldPy)],
-  // no-git, git-too-old, not-empty, not-a-folder, no-parent: the command's own codes, from the app's look before starting.
-  // After starting.
-  ["did-not-start", say(WORDS.noEvent)],
-  ["stopped", say(WORDS.interrupted)],
+  // The app's own look refuses a place the command's words would misname: the volume's root, a folder that
+  // would hold it but cannot be searched, a link at the chosen name. no-git, git-too-old, not-empty,
+  // not-a-folder, no-parent: the command's own codes, from the app's look before starting.
+  ["bad-place", say(WORDS.badPlace)],
+  // After starting. A run that ended with no last word: before its first step it did not start; after one,
+  // it may have left something, and the person looks first. The same for a run the app stopped.
+  ["did-not-start", (f) => [f.step === null ? WORDS.noEvent : WORDS.endedEarly]],
+  ["stopped", say(WORDS.endedEarly)],
   ["output-too-long", say(WORDS.unknown)],
-  // A workspace was made but not opened: no sentence of the mockup is true of these yet.
-  ["unconfirmed", () => []],
-  ["unexpected-target", () => []],
+  // A workspace was made but not opened.
+  ["unconfirmed", (f) => [WORDS.unconfirmed.replace("<path>", f.made ?? "?")]],
+  ["unexpected-target", (f) => [WORDS.unexpectedTarget.replace("<path>", f.made ?? "?")]],
   ["not-opened", (f) => (f.problem ? [f.problem] : [])],
+  // A workspace made while the app quits: it stays where it was made, and no page is left to say so.
+  ["made-while-quitting", () => []],
 ]);
 
-/** The app's codes no proposed sentence fits yet (each says "Nothing was written", and these made a workspace). */
-export const NEEDS_WORDS: ReadonlySet<string> = new Set(["unconfirmed", "unexpected-target"]);
+/** The app's codes that give no sentence, on purpose: no page shows them. */
+export const SILENT: ReadonlySet<string> = new Set(["busy", "no-folder", "made-while-quitting"]);
 
 const basename = (path: string): string => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
@@ -136,7 +150,10 @@ export function failureLines(failure: CreateFailure): string[] {
     const map = BUILD_ROUTE.get(failure.reason) ?? APP_CODES.get(failure.reason) ?? say(WORDS.unknown);
     lines = map(failure);
   }
+  // The folder left behind, by its name when the command named it; else, when the program was ended without
+  // its own cleanup (a kill, or any stop on Windows), that one may be there.
   if (failure.left) lines = [...lines, WORDS.left.replace("<name>", basename(failure.left))];
+  else if (failure.buildFolderMayRemain) lines = [...lines, WORDS.mayRemain];
   return lines;
 }
 
@@ -145,13 +162,15 @@ const FILE_STEPS = new Set(["copy-files", "write-stubs", "make-links", "render-v
 
 /**
  * The progress line, in the command's own order (new_workspace.py, STEPS and
- * EXAMPLE_STEPS): before its first event, the wait; the steps up to `git-init`
- * show the line that follows them; the example's two steps, the example's
- * line; the rest, the files'; once it is made, the app's reading.
+ * EXAMPLE_STEPS): before its first event, the wait (with uv, naming the pinned
+ * version it may fetch; without uv, only "Starting Python…"); the steps up to
+ * `git-init` show the line that follows them; the example's two steps, the
+ * example's line; the rest, the files'; once it is made, the app's reading.
+ * `python` is what the `started` progress carried.
  */
-export function progressLine(step: string | null, example: boolean, opening = false): string {
+export function progressLine(step: string | null, example: boolean, opening = false, python: { uv: boolean; pin: string | null } = { uv: false, pin: null }): string {
   if (opening) return WORDS.readingWorkspace;
-  if (step === null) return WORDS.wait;
+  if (step === null) return python.uv && python.pin ? WORDS.wait.replace("<v>", python.pin) : WORDS.waitNoUv;
   if (EXAMPLE_STEPS.has(step)) return WORDS.makingExample;
   if (FILE_STEPS.has(step)) return WORDS.copyingFiles;
   return example ? WORDS.makingExample : WORDS.copyingFiles;

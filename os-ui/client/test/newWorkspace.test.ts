@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { spawn as nodeSpawn } from "node:child_process";
 import type { ChildProcess, SpawnOptions } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, delimiter, dirname, join, parse, resolve, sep } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -93,9 +95,14 @@ function fakeTimers() {
   };
 }
 
+type Spawned = { command: string; args: string[]; options: SpawnOptions; child: FakeChild };
+
 interface Harness {
   nw: NewWorkspace;
-  spawned: { command: string; args: string[]; options: SpawnOptions; child: FakeChild }[];
+  /** The command's runs. */
+  spawned: Spawned[];
+  /** uv's own commands: `python find` and `python install`. */
+  uv: Spawned[];
   opened: string[];
   logs: string[];
   progress: CreateProgress[];
@@ -104,15 +111,25 @@ interface Harness {
   userData: string;
 }
 
-/** A NewWorkspace with a template, a folder chosen, uv and Git found, and a fake child for each spawn. */
-async function harness(overrides: Partial<NewWorkspaceDeps> = {}, options: { pin?: string; target?: string; choose?: boolean } = {}): Promise<Harness> {
+/** The Python the fake uv names. */
+const FAKE_PYTHON = "/fake/py/bin/python3.12";
+
+/** How the fake uv answers one of its commands: an exit code and stdout, or `hold` (the test ends it). */
+type UvAnswer = { code: number | null; stdout?: string } | "hold";
+const uvHasThePin = (args: string[]): UvAnswer => (args[1] === "find" ? { code: 0, stdout: `${FAKE_PYTHON}\n` } : { code: 0 });
+
+/** A NewWorkspace with a template, a folder chosen, uv (with the pin) and Git found, and a fake child for each spawn. */
+async function harness(
+  overrides: Partial<NewWorkspaceDeps> = {},
+  options: { pin?: string; target?: string; choose?: boolean; uv?: (args: string[]) => UvAnswer } = {},
+): Promise<Harness> {
   const root = tempTree({
     "template/os-ui/workspace-template/new_workspace.py": "# the command\n",
     "template/.python-version": `${options.pin ?? "3.12"}\n`,
   });
   const target = options.target ?? join(root, "made", "workspace");
   mkdirSync(join(root, "made"), { recursive: true });
-  const h: Harness = { nw: null as unknown as NewWorkspace, spawned: [], opened: [], logs: [], progress: [], target, root, userData: join(root, "userData") };
+  const h: Harness = { nw: null as unknown as NewWorkspace, spawned: [], uv: [], opened: [], logs: [], progress: [], target, root, userData: join(root, "userData") };
   h.nw = new NewWorkspace({
     platform: "linux",
     template: join(root, "template"),
@@ -124,12 +141,22 @@ async function harness(overrides: Partial<NewWorkspaceDeps> = {}, options: { pin
       return null;
     },
     log: (line) => h.logs.push(line),
-    exists: (file) => file === "/fake/bin/uv",
+    exists: (file) => file === "/fake/bin/uv" || file === FAKE_PYTHON,
     findGit: async () => "/fake/bin/git",
     gitVersion: async () => "git version 2.47.1",
     probe: () => async () => ({ code: 127, output: "not found", stdout: "" }),
     spawn: ((command: string, args: readonly string[], spawnOptions: SpawnOptions) => {
       const child = new FakeChild();
+      if (args[0] === "python" && (args[1] === "find" || args[1] === "install")) {
+        h.uv.push({ command, args: [...args], options: spawnOptions, child });
+        const answer = (options.uv ?? uvHasThePin)([...args]);
+        if (answer === "hold") child.safety = setTimeout(() => void child.end(1), 10_000);
+        else {
+          if (answer.stdout) child.stdout.write(answer.stdout);
+          void child.end(answer.code);
+        }
+        return child as unknown as ChildProcess;
+      }
       h.spawned.push({ command, args: [...args], options: spawnOptions, child });
       // A child no test ends (a guard removed, so something starts that should not) ends by itself, so that the
       // test fails on its assertion rather than being cancelled with its promise pending.
@@ -189,6 +216,17 @@ describe("New workspace: refused before anything starts", () => {
     assert.equal(h.spawned.length, 0);
   });
 
+  test("the prototype rule alone refuses an object of a class, though its one own key is a boolean example", async () => {
+    class Request {
+      example = true;
+    }
+    const request = new Request();
+    assert.deepEqual(Object.keys(request), ["example"], "the own-keys rule passes it");
+    const h = await harness();
+    await assert.rejects(h.nw.create(request, () => {}), /example: boolean/);
+    assert.equal(h.spawned.length + h.uv.length, 0);
+  });
+
   test("with no folder from the chooser Create starts nothing; a cancelled or relative answer is no choice", async () => {
     const none = await harness({}, { choose: false });
     assert.equal(failed(await none.nw.create({ example: false }, () => {})).reason, "no-folder");
@@ -210,7 +248,36 @@ describe("New workspace: refused before anything starts", () => {
     await outcome;
   });
 
-  test("no Git, or Git below 2.45, is refused before anything starts; 2.45 itself starts", async () => {
+  test("while a run is going the chooser does not open, and an answer that comes back once one has begun is not kept", async () => {
+    const answers: (() => Promise<string | null>)[] = [];
+    let opened = 0;
+    const h = await harness({ chooseFolder: () => { opened++; return (answers.shift() ?? (async () => null))(); } }, { choose: false });
+    answers.push(async () => h.target);
+    assert.equal((await h.nw.choose()).canceled, false);
+    const { outcome, child } = await started(h);
+    // During the run: the chooser does not open, and the renderer is told why.
+    assert.deepEqual(await h.nw.choose(), { canceled: true, busy: true });
+    assert.equal(opened, 1, "the chooser did not open again");
+    mkdirSync(h.target);
+    child.say({ event: "done", target: h.target, linked: [], copied: [], notes: [] });
+    await child.end(0);
+    assert.equal((await outcome).ok, true);
+    // A chooser already open when a run begins: its answer is not kept.
+    const late = await harness({ chooseFolder: () => (answers.shift() ?? (async () => null))() }, { choose: false });
+    answers.push(async () => late.target);
+    await late.nw.choose();
+    let answer!: (path: string) => void;
+    answers.push(() => new Promise<string>((done) => (answer = done)));
+    const open = late.nw.choose();
+    const run = await started(late);
+    answer(join(late.root, "other"));
+    assert.deepEqual(await open, { canceled: true, busy: true });
+    assert.equal(late.spawned[0]!.args.at(-2), late.target, "the run uses the folder chosen before it");
+    await run.child.end(1);
+    await run.outcome;
+  });
+
+  test("no Git, or Git below 2.45 when its version can be read, is refused before anything starts; 2.45, or a version not read, starts", async () => {
     const none = await harness({ findGit: async () => null });
     assert.equal(failed(await none.nw.create({ example: false }, () => {})).reason, "no-git");
     const old = await harness({ gitVersion: async () => "git version 2.44.2" });
@@ -218,11 +285,14 @@ describe("New workspace: refused before anything starts", () => {
     assert.equal(refusal.reason, "git-too-old");
     assert.equal(refusal.gitVersion, "2.44.2");
     assert.equal(refusal.started, false);
-    assert.equal(none.spawned.length + old.spawned.length, 0);
-    const floor = await harness({ gitVersion: async () => "git version 2.45.0" });
-    const { outcome, child } = await started(floor);
-    await child.end(1);
-    await outcome;
+    assert.equal(none.spawned.length + old.spawned.length + none.uv.length + old.uv.length, 0);
+    for (const version of ["git version 2.45.0", null]) {
+      // A version not read is left to the command, which checks again with the Git it finds.
+      const h = await harness({ gitVersion: async () => version });
+      const { outcome, child } = await started(h);
+      await child.end(1);
+      await outcome;
+    }
   });
 
   test("without uv: a system Python of 3.12 or later runs it with -I -B; 3.11 is refused and nothing starts", async () => {
@@ -235,6 +305,8 @@ describe("New workspace: refused before anything starts", () => {
     const { outcome, child } = await started(recent);
     assert.equal(recent.spawned[0]!.command, "/fake/bin/python3");
     assert.deepEqual(recent.spawned[0]!.args.slice(0, 2), ["-I", "-B"]);
+    assert.deepEqual(recent.progress, [{ kind: "started", uv: false, pin: null }], "without uv the wait line names no version");
+    assert.equal(recent.uv.length, 0);
     await child.end(1);
     await outcome;
   });
@@ -243,7 +315,7 @@ describe("New workspace: refused before anything starts", () => {
     const cases: [string, (dir: string) => void, string][] = [
       ["not empty (a hidden file)", (dir) => { mkdirSync(dir); writeFileSync(join(dir, ".hidden"), ""); }, "not-empty"],
       ["a file", (dir) => writeFileSync(dir, ""), "not-a-folder"],
-      ["a link to an empty folder", (dir) => { mkdirSync(`${dir}-real`); symlinkSync(`${dir}-real`, dir); }, "not-a-folder"],
+      ["a link to an empty folder", (dir) => { mkdirSync(`${dir}-real`); symlinkSync(`${dir}-real`, dir); }, "bad-place"],
     ];
     for (const [what, make, reason] of cases) {
       const h = await harness();
@@ -263,42 +335,111 @@ describe("New workspace: refused before anything starts", () => {
     }
   });
 
-  test("a run still in its checks when the app quits starts nothing", async () => {
+  test("the volume's root, a folder that would hold it but cannot be searched, and a link at the chosen name are the app's bad-place", async () => {
+    const top = parse(tmpdir()).root;
+    assert.equal(lookAtFolder(top).refusal, "bad-place", top);
+    assert.equal(lookAtFolder(top).facts.refusal, "bad-place");
+    const links = tempTree({ "real/.keep": "" });
+    symlinkSync(join(links, "nowhere"), join(links, "dangling"));
+    assert.equal(lookAtFolder(join(links, "dangling")).refusal, "bad-place", "a link to nothing");
+    const h = await harness({}, { target: top });
+    assert.equal(failed(await h.nw.create({ example: false }, () => {})).reason, "bad-place");
+    assert.equal(h.spawned.length + h.uv.length, 0);
+  });
+
+  test("a folder that cannot be searched, as the one that would hold it or above it, is bad-place", { skip: process.platform === "win32" || process.getuid?.() === 0 }, () => {
+    const root = tempTree({ "locked/inner/.keep": "" });
+    chmodSync(join(root, "locked"), 0o000);
+    try {
+      assert.equal(lookAtFolder(join(root, "locked", "new")).refusal, "bad-place", "the folder that would hold it");
+      assert.equal(lookAtFolder(join(root, "locked", "inner", "new")).refusal, "bad-place", "a folder above that one");
+      assert.equal(lookAtFolder(join(root, "locked", "inner", "new")).facts.parentMissing, false);
+    } finally {
+      chmodSync(join(root, "locked"), 0o755);
+    }
+  });
+
+  test("a run still in its checks when the app quits starts nothing, and the quit waits for its outcome", async () => {
     let release!: () => void;
     const gate = new Promise<void>((done) => (release = done));
     const h = await harness({ gitVersion: async () => { await gate; return "git version 2.47.1"; } });
     const outcome = h.nw.create({ example: false }, () => {});
     await flush();
-    const stopping = h.nw.stop();
+    let quits = 0;
+    assert.equal(h.nw.holdQuit(() => quits++), true);
+    await flush();
+    assert.equal(quits, 0, "held while the run is in its checks");
     release();
     assert.equal(failed(await outcome).reason, "stopped");
-    await stopping;
-    assert.equal(h.spawned.length, 0);
+    await flush();
+    assert.equal(quits, 1);
+    assert.equal(h.spawned.length + h.uv.length, 0);
   });
 });
 
 describe("New workspace: the command line and its environment", () => {
-  test("uv with the template's pin, --no-config, and -I -B; the script, the chosen folder, the example, --json", async () => {
+  test("with uv: `uv python find --system` with the template's pin names the Python, and the app starts that file with -I -B", async () => {
     const h = await harness();
     const { outcome, child } = await started(h, true);
+    assert.deepEqual(h.uv.map((u) => [u.command, ...u.args]), [["/fake/bin/uv", "python", "find", "--no-project", "--no-config", "--system", "3.12"]]);
+    assert.equal(dirname(String(h.uv[0]!.options.cwd)), h.userData, "found from the start folder");
     const run = h.spawned[0]!;
-    assert.equal(run.command, "/fake/bin/uv");
+    assert.equal(run.command, FAKE_PYTHON);
     assert.deepEqual(run.args, [
-      "run", "--no-project", "--no-config", "--python", "3.12", "--", "python", "-I", "-B",
-      join(h.root, "template", "os-ui", "workspace-template", "new_workspace.py"), h.target, "--example", "nanochat_cpu", "--json",
+      "-I", "-B", join(h.root, "template", "os-ui", "workspace-template", "new_workspace.py"), h.target, "--example", "nanochat_cpu", "--json",
     ]);
+    assert.deepEqual(h.progress, [{ kind: "started", uv: true, pin: "3.12" }], "the wait line names the pin uv may fetch");
     await child.end(1);
     await outcome;
   });
 
-  test("its environment has no VIRTUAL_ENV or CONDA_PREFIX, in any case, and keeps uv's own", async () => {
+  test("when uv has no Python of the pin it fetches it, then finds it again; a fetch that fails starts nothing", async () => {
+    let finds = 0;
+    const h = await harness({}, { pin: "3.13", uv: (args) => (args[1] === "install" ? { code: 0 } : ++finds === 1 ? { code: 2 } : { code: 0, stdout: `${FAKE_PYTHON}\n` }) });
+    const { outcome, child } = await started(h);
+    assert.deepEqual(h.uv.map((u) => u.args), [
+      ["python", "find", "--no-project", "--no-config", "--system", "3.13"],
+      ["python", "install", "--no-config", "--no-bin", "--no-registry", "3.13"],
+      ["python", "find", "--no-project", "--no-config", "--system", "3.13"],
+    ]);
+    assert.equal(h.spawned[0]!.command, FAKE_PYTHON);
+    await child.end(1);
+    await outcome;
+    const offline = await harness({}, { uv: (args) => (args[1] === "install" ? { code: 1 } : { code: 2 }) });
+    const refusal = failed(await offline.nw.create({ example: false }, () => {}));
+    assert.deepEqual({ reason: refusal.reason, started: refusal.started, step: refusal.step }, { reason: "did-not-start", started: false, step: null });
+    assert.equal(offline.uv.length, 2);
+    assert.equal(offline.spawned.length, 0);
+  });
+
+  test("a Python uv names is refused when it is a virtual environment's, the macOS shim, or not one absolute executable file", async () => {
+    const venv = tempTree({ "env/bin/python3.12": "", "env/pyvenv.cfg": "home = /x\n", "flat/python3.12": "", "flat/pyvenv.cfg": "home = /x\n" });
+    const cases: [string, string, Partial<NewWorkspaceDeps>][] = [
+      ["pyvenv.cfg one folder up", join(venv, "env", "bin", "python3.12"), {}],
+      ["pyvenv.cfg beside it", join(venv, "flat", "python3.12"), {}],
+      ["the macOS shim", FAKE_PYTHON, { isShim: (file) => file === FAKE_PYTHON }],
+      ["two lines", `${FAKE_PYTHON}\n${FAKE_PYTHON}`, {}],
+      ["a relative path", "bin/python3.12", {}],
+      ["not an executable file", "/fake/py/bin/python3.11", {}],
+    ];
+    for (const [what, named, deps] of cases) {
+      const accepted = new Set(["/fake/bin/uv", FAKE_PYTHON, join(venv, "env", "bin", "python3.12"), join(venv, "flat", "python3.12"), "bin/python3.12"]);
+      const h = await harness({ exists: (file) => accepted.has(file), ...deps }, { uv: (args) => (args[1] === "find" ? { code: 0, stdout: `${named}\n` } : { code: 1 }) });
+      const refusal = failed(await h.nw.create({ example: false }, () => {}));
+      assert.equal(refusal.reason, "did-not-start", what);
+      assert.equal(h.spawned.length, 0, what);
+    }
+  });
+
+  test("its environment, and uv's, have no VIRTUAL_ENV or CONDA_PREFIX, in any case, and keep uv's own", async () => {
     const h = await harness();
     const { outcome, child } = await started(h);
-    const env = h.spawned[0]!.options.env!;
-    assert.equal(env.VIRTUAL_ENV, undefined);
-    assert.equal(env.conda_prefix, undefined);
-    assert.equal(env.UV_PYTHON_INSTALL_DIR, "/uvpy");
-    assert.equal(env.PATH, "/fake/bin");
+    for (const env of [h.spawned[0]!.options.env!, h.uv[0]!.options.env!]) {
+      assert.equal(env.VIRTUAL_ENV, undefined);
+      assert.equal(env.conda_prefix, undefined);
+      assert.equal(env.UV_PYTHON_INSTALL_DIR, "/uvpy");
+      assert.equal(env.PATH, "/fake/bin");
+    }
     await child.end(1);
     await outcome;
   });
@@ -333,7 +474,7 @@ describe("New workspace: what the command says", () => {
     assert.deepEqual(result, { ok: true, workspace: h.target, example: { name: "nanochat_cpu", commit: "d38c" } });
     assert.deepEqual(h.opened, [h.target]);
     assert.deepEqual(h.progress, [
-      { kind: "started" },
+      { kind: "started", uv: true, pin: "3.12" },
       { kind: "step", step: "read-manifest" },
       { kind: "step", step: "check-target" },
       { kind: "note", code: "inside-git-repository", path: "/somewhere" },
@@ -365,6 +506,20 @@ describe("New workspace: what the command says", () => {
     const result = failed(await outcome);
     assert.equal(result.reason, "unexpected-target");
     assert.equal(result.made, elsewhere);
+    assert.deepEqual(h.opened, []);
+  });
+
+  test("a link put at the chosen name before the app opens it is refused: unexpected-target, nothing opened", async () => {
+    const h = await harness();
+    const { outcome, child } = await started(h);
+    // Another program that can write the chosen folder's parent swaps the made workspace for a link to its own.
+    const theirs = tempTree(Object.fromEntries(Object.entries(WORKSPACE_FILES).map(([path, content]) => [`theirs/${path}`, content])));
+    symlinkSync(join(theirs, "theirs"), h.target);
+    child.say({ event: "done", target: h.target, linked: [], copied: [], notes: [] });
+    await child.end(0);
+    const result = failed(await outcome);
+    assert.equal(result.reason, "unexpected-target");
+    assert.equal(result.made, h.target);
     assert.deepEqual(h.opened, []);
   });
 
@@ -468,9 +623,77 @@ describe("New workspace: quitting during a run", () => {
     assert.equal(result.buildFolderMayRemain, false);
   });
 
+  test("a second quit while the first waits is held too, and the app quits once, after the run has ended", async () => {
+    const timers = fakeTimers();
+    const h = await harness({ timers });
+    const { outcome, child } = await started(h);
+    let quits = 0;
+    assert.equal(h.nw.holdQuit(() => quits++), true, "the first quit waits");
+    await timers.advance(1000);
+    assert.equal(h.nw.holdQuit(() => quits++), true, "a second quit (or the last window closed) waits too");
+    await timers.advance(QUIT_WAIT_MS);
+    assert.deepEqual(child.signals, ["SIGTERM"], "one stop, not two");
+    await child.end(1);
+    await outcome;
+    await flush();
+    assert.equal(quits, 1);
+    assert.equal(h.nw.holdQuit(() => quits++), false, "once stopped, the quit goes on");
+    assert.equal(quits, 1);
+  });
+
+  test("a done that arrives while the quit waits opens nothing: made-while-quitting, with the folder", async () => {
+    const timers = fakeTimers();
+    const h = await harness({ timers });
+    const { outcome, child } = await started(h);
+    let quits = 0;
+    assert.equal(h.nw.holdQuit(() => quits++), true);
+    mkdirSync(h.target);
+    child.say({ event: "done", target: h.target, linked: [], copied: [], notes: [] });
+    await child.end(0);
+    const result = failed(await outcome);
+    assert.deepEqual({ reason: result.reason, made: result.made, started: result.started }, { reason: "made-while-quitting", made: h.target, started: true });
+    assert.deepEqual(h.opened, [], "neither opened nor remembered");
+    assert.equal(existsSync(h.target), true, "the workspace stays where it was made");
+    await flush();
+    assert.equal(quits, 1);
+  });
+
+  test("with no run going a quit is not held; a quit while uv finds or fetches the Python stops that, and nothing else starts", async () => {
+    const idle = await harness();
+    assert.equal(idle.nw.holdQuit(() => assert.fail("not held, so not called")), false);
+    // During the find: no fetch follows.
+    const findTimers = fakeTimers();
+    const finding = await harness({ timers: findTimers }, { uv: (args) => (args[1] === "find" ? "hold" : { code: 0 }) });
+    const found = finding.nw.create({ example: false }, () => {});
+    for (let i = 0; i < 200 && finding.uv.length < 1; i++) await flush();
+    let quits = 0;
+    assert.equal(finding.nw.holdQuit(() => quits++), true);
+    await findTimers.advance(QUIT_WAIT_MS);
+    assert.deepEqual(finding.uv[0]!.child.signals, ["SIGTERM"]);
+    await finding.uv[0]!.child.end(null);
+    assert.equal(failed(await found).reason, "stopped");
+    assert.equal(finding.uv.length, 1, "no fetch after the stopped find");
+    // During the fetch: even a fetch that ends well is followed by nothing.
+    const timers = fakeTimers();
+    const h = await harness({ timers }, { uv: (args) => (args[1] === "find" ? { code: 2 } : "hold") });
+    const outcome = h.nw.create({ example: false }, () => {});
+    for (let i = 0; i < 200 && h.uv.length < 2; i++) await flush();
+    const fetch = h.uv[1]!;
+    assert.equal(fetch.args[1], "install");
+    assert.equal(h.nw.holdQuit(() => quits++), true);
+    await timers.advance(QUIT_WAIT_MS);
+    assert.deepEqual(fetch.child.signals, ["SIGTERM"]);
+    await fetch.child.end(0);
+    assert.equal(failed(await outcome).reason, "stopped");
+    assert.equal(h.uv.length, 2, "no find after the stopped fetch");
+    assert.equal(finding.spawned.length + h.spawned.length, 0);
+    await flush();
+    assert.equal(quits, 2, "each quit went on once its run had ended");
+  });
+
   test("on Windows a stop cannot be caught, so the outcome says the build folder may remain", async () => {
     const timers = fakeTimers();
-    const h = await harness({ timers, platform: "win32", exists: (file) => file === "\\fake\\bin\\uv.exe" });
+    const h = await harness({ timers, platform: "win32", exists: (file) => file === "\\fake\\bin\\uv.exe" || file === FAKE_PYTHON });
     const { outcome, child } = await started(h);
     const stopping = h.nw.stop();
     await timers.advance(QUIT_WAIT_MS);
@@ -490,8 +713,9 @@ describe("New workspace: the folder's facts", () => {
     writeFileSync(join(root, "afile"), "");
     const look = (path: string) => lookAtFolder(path).facts;
     assert.deepEqual(look(join(root, "repo", "inner", "new")), {
-      path: join(root, "repo", "inner", "new"), kind: "missing", empty: null, parentMissing: false, enclosingRepository: join(root, "repo"), rule: null,
+      path: join(root, "repo", "inner", "new"), kind: "missing", empty: null, parentMissing: false, enclosingRepository: join(root, "repo"), rule: null, refusal: null,
     });
+    assert.equal(look(join(root, "repo", "inner", "full")).refusal, "not-empty", "the facts carry what Create would refuse");
     assert.equal(look(join(root, "repo", "inner", "empty")).empty, true);
     assert.equal(look(join(root, "repo", "inner", "full")).empty, false);
     assert.equal(look(join(root, "afile")).kind, "file");
@@ -562,8 +786,9 @@ describe("New workspace: F's rule, C, a warning about the folder's place", () =>
 });
 
 describe("New workspace: one real build into the test's own folder", () => {
-  // Needs uv (or a system Python 3.12) and Git 2.45 or later, as the desktop rows have; without them it fails, by name.
-  test("the template's command makes a workspace with Python and Git as found, and the app opens it", { timeout: 180_000 }, async () => {
+  // Needs uv with the pinned Python installed (or, without uv, a system Python 3.12) and Git 2.45 or later, as the
+  // desktop rows have; without them it fails, by name. It never fetches a Python: a `uv python install` is refused.
+  test("the template's command makes a workspace with Python and Git as found, and the app opens it", { timeout: 180_000 }, async (t) => {
     const root = tempTree();
     const template = join(root, "template");
     assemble(REPO, template, readManifest(REPO)); // what new_workspace.py opens, without the example's bundle
@@ -573,10 +798,24 @@ describe("New workspace: one real build into the test's own folder", () => {
     const env = { ...process.env, PATH: [dirname(git), process.env.PATH ?? ""].join(delimiter) };
     const target = join(root, "made", "workspace");
     mkdirSync(dirname(target));
-    const userData = join(root, "userData");
+    // A `.venv` three folders above the start folders, whose interpreter leaves a mark when anything runs it (on
+    // Windows an empty python.exe, which cannot run): uv run chose such a one (fix round 1, part 2).
+    const marker = join(root, "planted-interpreter-ran");
+    const venv = join(root, ".venv");
+    mkdirSync(join(venv, process.platform === "win32" ? "Scripts" : "bin"), { recursive: true });
+    writeFileSync(join(venv, "pyvenv.cfg"), `home = ${join(root, "nowhere")}\ninclude-system-site-packages = false\nversion = 3.12.0\n`);
+    if (process.platform === "win32") writeFileSync(join(venv, "Scripts", "python.exe"), "");
+    else {
+      for (const name of ["python", "python3", "python3.12"]) {
+        writeFileSync(join(venv, "bin", name), `#!/bin/sh\necho "$0" >> '${marker}'\nexit 1\n`);
+        chmodSync(join(venv, "bin", name), 0o755);
+      }
+    }
+    const userData = join(root, "a", "b", "userData");
     const opened: string[] = [];
     const logs: string[] = [];
     const progress: CreateProgress[] = [];
+    const ran: { command: string; args: string[] }[] = [];
     const nw = new NewWorkspace({
       platform: process.platform,
       template,
@@ -588,19 +827,35 @@ describe("New workspace: one real build into the test's own folder", () => {
         return null;
       },
       log: (line) => logs.push(line),
+      spawn: (command, args, options) => {
+        ran.push({ command, args: [...args] });
+        // Never a fetch here: a program that exits 3 stands in for it.
+        if (args[0] === "python" && args[1] === "install") return nodeSpawn(process.execPath, ["-e", "process.exit(3)"], options);
+        return nodeSpawn(command, args, options);
+      },
     });
     const choice = await nw.choose();
     // The test's own target lies in the temporary folder: C warns, and the build goes on (the point of C).
     assert.equal(choice.canceled === false && choice.folder.rule?.code, "temporary-folder");
     const outcome = await nw.create({ example: false }, (p) => progress.push(p));
-    assert.equal(outcome.ok, true, `needs uv (or Python 3.12) and Git 2.45 or later: ${JSON.stringify(outcome)}\n${logs.join("\n")}`);
+    assert.equal(existsSync(marker) ? readFileSync(marker, "utf8") : "", "", "the planted .venv's interpreter ran");
+    // The program that ran new_workspace.py is the interpreter itself, started by the app, by real path not the planted one.
+    const script = join(template, "os-ui", "workspace-template", "new_workspace.py");
+    const python = ran.find((r) => r.args.includes(script));
+    assert.ok(python, `the command was started: ${JSON.stringify(ran)}\n${logs.join("\n")}`);
+    const real = realpathSync(python.command);
+    t.diagnostic(`the program that ran new_workspace.py: ${real}`);
+    assert.doesNotMatch(basename(real), /^uv(\.exe)?$/i, "started directly, not through uv");
+    assert.ok(!real.startsWith(realpathSync(venv) + sep), `not the planted .venv's: ${real}`);
+    assert.equal(ran.filter((r) => r.args[1] === "install").length, 0, "the pinned Python was found, not fetched");
+    assert.equal(outcome.ok, true, `needs uv with the pinned Python (or Python 3.12) and Git 2.45 or later: ${JSON.stringify(outcome)}\n${logs.join("\n")}`);
     for (const marker of MARKERS) assert.ok(lstatSync(join(target, ...marker.split("/"))).isFile(), marker);
     assert.ok(lstatSync(join(target, ".git")).isDirectory());
     assert.deepEqual(opened, [target]);
     assert.deepEqual(readdirSync(userData), [], "the start folder is gone");
     const steps = progress.filter((p) => p.kind === "step").map((p) => (p as { step: string }).step);
     assert.deepEqual(steps, ["read-manifest", "check-target", "find-git", "git-init", "copy-files", "write-stubs", "make-links", "render-viz", "move-into-place"]);
-    assert.deepEqual(progress.at(0), { kind: "started" });
+    assert.equal(progress.at(0)?.kind, "started");
     assert.deepEqual(progress.at(-1), { kind: "opening" });
   });
 });

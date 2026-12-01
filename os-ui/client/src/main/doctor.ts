@@ -138,7 +138,8 @@ export async function runDoctor(deps: {
       : check("python", "Python ≥ 3.11", true, "error", version, `${python.detail}: the generator needs 3.11 or newer`, HELP.uv);
   })();
 
-  // Git is required, 2.45 or later (design §6 S4; project_git.py's floor). Its row's text holds in every state.
+  // Git is required, 2.45 or later (design §6 S4; project_git.py's floor), for the Git the app's own rule finds: below
+  // the floor, or with a version it will not say, the row is an error. Its row's text holds in every state.
   const gitCheck = (async () => {
     if (deps.gitPath === null) return check("git", "Git", true, "missing", null, WORDS.gitRow, HELP.git);
     // The Code view's Git environment (gitEnv): no GIT_* and none of the variables that choose the program.
