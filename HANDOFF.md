@@ -520,15 +520,28 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       a path; a workspace the run made opens without the trust question.
       The words are in one module,
       [`src/lib/newWorkspace.ts`](os-ui/frontend/src/lib/newWorkspace.ts).
-      **No page calls it yet.** Not started: stage 2 (Settings' rows: Git
-      required from 2.45, the name and email row; "Open Workspace…") and
-      stage 3 (the Welcome page, New workspace as page and dialog, the
-      no-projects page, with their end-to-end cases). The pull request
-      stays a draft until all three stages are in and a second agent has
-      attacked it. **Waiting on the Human Owner from PR 8:** sentences for
-      the outcomes the mockup has none for (a workspace made but not
-      confirmed, or made somewhere else than chosen; a run that died after
-      it began; a build folder that may remain after a forced stop). Next,
+      **No page calls it yet.** **Stage 2 is built:** the prerequisite
+      rows ([`src/main/doctor.ts`](os-ui/client/src/main/doctor.ts), words
+      in [`src/lib/prerequisites.ts`](os-ui/frontend/src/lib/prerequisites.ts)):
+      Git required from 2.45, a Git name and email row that reads the
+      person's global configuration and never writes it, agents neutral
+      before a workspace is open, the two "ready" rules, and "Open
+      Workspace…" in the File menu. **A second agent attacked stage 1
+      (first pass, at `0976dbc`);** pull request #84's description lists
+      what it found. To fix before the pull request leaves draft: a link
+      put at the chosen name is opened and remembered; a `.venv` above the
+      start folder chooses the Python; a second quit skips the stop; some
+      sentences can be shown when false. Conceded: the made workspace
+      swapped by rename for a real folder (the README's "replaced
+      afterwards", now after one click). A second attack pass follows the
+      fixes and covers the name and email reader. Not started: stage 3
+      (the Welcome page, New workspace as page and dialog, the no-projects
+      page, with their end-to-end cases, one of them for the top-frame
+      check on the new calls). **Waiting on the Human Owner from PR 8:**
+      five sentences the mockup has none for (a workspace made but not
+      confirmed, or made somewhere else than chosen; a run that stopped
+      after it began; a build folder that may remain; a place the app's
+      own look refuses). Next,
       in this repository: step 3's remaining pull requests, each page after
       its mockup. Every step 3 pull request that adds or removes a product file
       updates [`os-build/import/manifest.json`](os-build/import/manifest.json)
