@@ -68,11 +68,11 @@ example existed, and reads none of the example's files.
   no link. With the example, it is also the example's check, which reads its
   `.git` and its files back ([The example](#the-example), step 5). What is
   read back decides only whether the build goes on.
-  - Git is the only program the command itself starts, and `git init` is
-    the one Git command run on the build folder: once for the workspace, as
-    always, and once more for the example. (`git --version`, the floor's
-    check, has the build folder as its working folder too.) What Git itself
-    reads there, and can be made to start, is in Limits. On macOS, when
+  - Git is the only program the command itself starts, and no Git runs
+    `init`: `project_git.py` writes the workspace's empty repository, and
+    the example's, in the command's own process. The one Git command with
+    the build folder as its working folder is `git --version`, the floor's
+    check. What a `.git` planted there does is in Limits. On macOS, when
     PATH's first `git` is the `/usr/bin/git` shim, `project_git.py` also
     runs `/usr/bin/xcode-select -p` to find the developer folder's Git.
   - With the example, Git also runs two read-only commands in the source.
@@ -112,22 +112,32 @@ example existed, and reads none of the example's files.
   - each copy is the working tree's bytes, an uncommitted edit included
     (Limits).
 
-**Git.** The workspace is a Git repository with no commit: `git init` on
-branch `main`, with an empty template. Nothing is added or committed, no
+**Git.** The workspace is a Git repository with no commit, on branch
+`main`: the `.git` that a guarded `git init` with an empty template writes,
+written by Python. No Git runs `init`, nothing is added or committed, no
 `git config` runs, and no name or email is written anywhere.
 
-- Which Git is found, its environment, its deadline, the init's command line,
-  and the check of what a clean init writes all come from `project_git.py`,
-  executed as above.
+- Which Git is found, its environment, its deadline, the empty repository's
+  writer (`make_empty_repository`), and the check of what a clean init writes
+  all come from `project_git.py`, executed as above. The writer makes each
+  entry exclusively and never through a link, and decides the four keys a
+  real init probes the file system for (`filemode`, `symlinks`, `ignorecase`,
+  `precomposeunicode`) by the same probes. `tests/test_git.py`'s
+  `EmptyRepositoryTest` holds it to a real guarded init, byte for byte, on
+  every CI row that has Git, the desktop rows included.
 - The order:
   1. Git is found before anything is written, and finding it starts no Git
      process. With no Git by that rule the result is `no-git`, and nothing is
      written.
-  2. `git --version` (the 2.45 floor) and the init then run, each with the build
-     folder as its working folder. So `git-too-old`, `git-failed` and
-     `git-timed-out` make one empty folder beside the target and remove it.
+  2. `git --version` (the 2.45 floor) then runs with the build folder as its
+     working folder, and Python writes the empty repository. So
+     `git-too-old`, `git-failed` and `git-timed-out` make one empty folder
+     beside the target and remove it. A `.git`, or an entry in it, already
+     in the way of the write is `git-not-clean`; any other refusal of the OS
+     is `cannot-write`.
   3. **A stop during a Git run waits for the run.** That covers the lookup's
-     `xcode-select`, `--version` and the init. The stop is recorded, the run
+     `xcode-select` and `--version` (a stop during the repository's write
+     waits for it the same way). The stop is recorded, the run
      returns within `project_git.py`'s deadline (10 seconds), and then the
      stop takes effect. So `interrupted` can lag a Git run by up to that
      deadline, and a stop never leaves Git running. A caller that follows a
@@ -139,7 +149,7 @@ branch `main`, with an empty template. Nothing is added or committed, no
      over a stop the caller had set to be ignored (as `nohup` does for
      SIGHUP), so such a stop ends the build too.
   4. The new `.git` is checked against what a clean init writes right after
-     the init, and again just before the rename.
+     it is written, and again just before the rename.
 
 **The source root** is fixed by the script's own place: it is the folder
 whose `os-ui/workspace-template/` holds `new_workspace.py`. In a checkout,
@@ -312,12 +322,12 @@ a screen shows belong to the app.
 | `target-inside-source` | The target, or the refresh's workspace, is the source or lies inside it, compared by file identity, so a spelling in another case on a case-folding volume counts too | |
 | `not-a-folder` | The target is a file or a link, or became one during the build; the refresh's workspace is a file or a link | |
 | `not-empty` | The target holds anything, hidden files counted. It is checked first, and the final rename fails if something arrived during the build | |
-| `cannot-write` | The OS refused a write: making the build folder, a file, a link or a link's folder, or the rename. Writing `viz.html` where something already is, a link planted there included, is one too. For the refresh, also a look the OS refused, at the workspace or a copy's place | `os_reason`, the OS's message, and `errno`, its symbolic name; for a refresh's write, also `path`, the copy being written |
+| `cannot-write` | The OS refused a write: making the build folder, a file, a link or a link's folder, an empty repository's entry, or the rename. Writing `viz.html` where something already is, a link planted there included, is one too. For the refresh, also a look the OS refused, at the workspace or a copy's place | `os_reason`, the OS's message, and `errno`, its symbolic name; for a refresh's write, also `path`, the copy being written |
 | `no-git` | No Git by `project_git.py`'s rule: none in an absolute PATH entry, and on macOS none behind the `/usr/bin/git` shim (the Command Line Tools stub does not count). Nothing is written | |
 | `git-too-old` | The Git found is older than the floor | `floor` |
-| `git-failed` | `git --version`, an init, or one of the example's two reads of the source (`git rev-parse`, `git archive`) failed, a source whose `HEAD` has no folder at the example's source path included; the archive passed 64 MiB; or `rev-parse` answered with something other than one SHA-1 id, as a SHA-256 repository does. Git's stderr goes to stderr, for the log only | |
-| `git-timed-out` | `git --version`, an init, or one of the example's two reads of the source passed `project_git.py`'s deadline | |
-| `git-not-clean` | The `.git` holds what a clean init does not write, right after the init or just before the rename; with the example, also the example's `.git`, right after its init and again after its config is read. The finding goes to stderr | |
+| `git-failed` | `git --version`, or one of the example's two reads of the source (`git rev-parse`, `git archive`) failed, a source whose `HEAD` has no folder at the example's source path included; the archive passed 64 MiB; or `rev-parse` answered with something other than one SHA-1 id, as a SHA-256 repository does. Git's stderr goes to stderr, for the log only | |
+| `git-timed-out` | `git --version`, or one of the example's two reads of the source passed `project_git.py`'s deadline | |
+| `git-not-clean` | A `.git`, or an entry in it, was already in the way when Python wrote the empty repository; or the `.git` holds what a clean init does not write, right after it is written or just before the rename; with the example, also the example's `.git`, right after its init and again after its config is read. The finding goes to stderr | |
 | `render-failed` | A `generate_viz.py` function raised anything while `viz.html` was rendered. The traceback goes to stderr, for the log only | `path`, and `error`, the exception's type |
 | `interrupted` | SIGINT, SIGTERM, SIGHUP or SIGQUIT during the build. During a Git run it takes effect when the run returns, within `project_git.py`'s deadline. During a refresh's write it takes effect once that copy is whole and reported | |
 | `unknown-example` | `--example` names another example than the manifest's | |
@@ -413,8 +423,8 @@ for the same source. The manifest's `example` section names:
     the pin (`example-commit`). A pin is therefore never set to converted
     files.
 - **From a bundle**, only when the source has no `.git`: the file at the
-  manifest's place, read once. No Git command runs on this route but the
-  inits. No bundle there is `example-source` `none`. The example's files on
+  manifest's place, read once. No Git command runs on this route but
+  `git --version`. No bundle there is `example-source` `none`. The example's files on
   disk are never used instead, and a repository that fails to read is never
   replaced by a bundle.
 
@@ -459,8 +469,8 @@ for the same source. The manifest's `example` section names:
    - each tree is in Git's own form and held to the tree rule, and no entry
      name holds `/`;
    - the objects are exactly those the commit reaches.
-4. **The example's `.git`.** `projects-folder/nanochat_cpu/` is made and
-   inited by project_git, and checked clean. Its config is read and checked
+4. **The example's `.git`.** `projects-folder/nanochat_cpu/` is made, its
+   empty repository written by project_git, and checked clean. Its config is read and checked
    clean again. Then Python writes, each with the exclusive, no-link write
    every other file gets:
    - every object, loose;
@@ -745,7 +755,12 @@ of the source. Git is found by `research-project-manager`'s rule in
   what those variables would set, `sys.pycache_prefix` and `sys.executable`,
   and build in the test's own process.
 - The Git failures use a fake Git placed first on PATH. It records the folder
-  it runs in, as it sees it.
+  it runs in, as it sees it. Its failing, hanging, and slow modes act on
+  `--version`, the one Git run in the build folder.
+- `tests/test_git.py`'s `EmptyRepositoryTest` compares the empty repository
+  Python writes with a real guarded init by the Git the rule finds, and runs
+  a real Git in it. With `EMPTY_REPOSITORY_NEEDS_GIT=1`, as the desktop rows
+  set it, a missing Git fails it instead of skipping it.
 - Git also lists what the source tracks, read-only.
 - The example's tests make a small example in a Git repository in the test's
   own folder: a plain one, a linked worktree, and a shallow clone. Each sets
@@ -774,30 +789,6 @@ A build needs Git, so without one the build tests fail with `no-git`.
   For example, a temporary folder, or a folder inside another workspace's
   project. The command's own code runs nothing of that agent's and reads
   nothing from the build folder but its own state. But the agent can still:
-  - **make `git init` run its program.** It plants a `.git` that holds only
-    a `config` in the build folder before the workspace's init, or in the
-    example's folder before the example's. From Git 2.54, a hook that config
-    names for `reference-transaction` (directly or through `include.path`)
-    then runs as the user, outside the agent's sandbox. The build is refused
-    afterwards (`git-not-clean`, or `git-failed` when the hook exits
-    non-zero) and nothing lands, but the program has run.
-    - `core.hooksPath=/dev/null`, the hook guard `project_git.py` passes,
-      does not stop a hook named in the config.
-      `-c hook.reference-transaction.enabled=false` stops it from Git 2.55;
-      nothing found stops it on Git 2.54, the Git a Mac's developer tools
-      give today. Before 2.54 Git has no such hooks.
-    - Found by a second agent's review, which watched the target's parent
-      and planted as soon as the folder appeared. It won 20 of 20 tries at
-      the workspace's init and 20 of 20 at the example's on Git 2.55, 5 of 5
-      and 4 of 5 on Apple Git 2.54, and 5 of 5 on a build with no example.
-      The review saw the hook run only when the planted `.git` has no
-      `HEAD`, which the init then makes through a ref transaction.
-    - `tests/test_example.py`'s `KnownLimitInitPlantTest` pins it at both
-      inits, with and without the example. It fails once the hook no longer
-      runs, so that this text and the test change together. The hooks
-      folder, `core.hooksPath`, and `core.fsmonitor`, planted the same way,
-      start nothing.
-    - Not fixed here: the guard is `project_git.py`'s, for every caller.
   - redirect the command's writes through a folder link, since only a file's
     own name is guarded;
   - keep a changed copy in the finished workspace (`check_workspace.py`'s
@@ -808,15 +799,28 @@ A build needs Git, so without one the build tests fail with `no-git`.
 
   Mode 0700 on the build folder does not stop a process of the same user.
   Choose a target whose parent only the person writes.
-- **With `--example`, in that same case.** The one Git command run on the
-  build folder is `init` (`--version` has it as its working folder too), so
-  the repository Git reads there is its own init's `.git`. The bundle never touches the build folder: Python writes it, keeps
+
+  **What was found and closed.** A second agent's review found that such an
+  agent could make `git init` run its program. It planted a `.git` holding
+  only a `config` in the build folder before the workspace's init, or in the
+  example's folder before the example's, and from Git 2.54 a
+  `reference-transaction` hook that config named ran as the user when the
+  init made `HEAD` (20 of 20 tries at each init on Git 2.55, 5 of 5 and 4 of
+  5 on Apple Git 2.54); `core.hooksPath=/dev/null` did not stop it. It was
+  closed by running no `git init`: `project_git.py` writes the empty
+  repository itself, so the plant meets an exclusive write and the build is
+  `git-not-clean`. `tests/test_example.py`'s `InitPlantTest` plants it, a full
+  repository, a `.git` file naming one, and a `.git` in the build folder's
+  parent, at both repositories, with and without the example, and shows that
+  nothing runs. `git --version`, still run with the build folder as its
+  working folder, started nothing under those plants with Apple Git 2.54 and
+  Git 2.55 on macOS, and opened neither a planted `HEAD` nor `config`; Linux
+  is held by CI's run of that test, and Windows has not run it.
+- **With `--example`, in that same case.** No Git runs in the build folder
+  but `git --version`: Python writes the example's empty repository as it
+  writes the workspace's. The bundle never touches the build folder: Python writes it, keeps
   it in memory, and is its only reader. Python writes the example's objects,
   ref, files, and index.
-  - **What remains.** The example's init meets the same plant as the
-    workspace's, in the example's folder between its making and the init:
-    its configured `reference-transaction` hook runs, as the first bullet
-    says, and the build is then refused.
   - **What was found and removed.** Before this route, these did start a
     program or move a write: `git bundle unbundle` (a planted
     `core.alternateRefsCommand`, with a bundle given a prerequisite);

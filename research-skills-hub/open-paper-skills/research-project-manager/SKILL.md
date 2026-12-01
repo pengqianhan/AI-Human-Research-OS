@@ -70,11 +70,13 @@ python $S archive my_project --status "results in paper/main.pdf"
 
 ### The project's own repository
 
-`new` and `adopt` give a project its own Git repository: `git init` with
-branch `main` and no commit, run through the guarded runner in
-`scripts/project_git.py` (Git 2.45 or later from an absolute `PATH` entry;
-on macOS never the `/usr/bin/git` shim, which runs whatever its xcrun cache
-in the temporary folder names, but the developer folder's own Git that
+`new` and `adopt` give a project its own Git repository, on branch `main`
+with no commit: the `.git` a guarded `git init` writes, written by
+`scripts/project_git.py` itself, so no Git runs `init` and none reads a
+`.git` someone else planted where it is made. Git is still required and found
+first through the guarded runner (Git 2.45 or later from an absolute `PATH`
+entry; on macOS never the `/usr/bin/git` shim, which runs whatever its xcrun
+cache in the temporary folder names, but the developer folder's own Git that
 `xcode-select -p` names; no global config, template, or hook). When the
 workspace root has a `.git`,
 the line `/projects-folder/<Name>/` is written to its `.gitignore` first
@@ -82,19 +84,23 @@ the line `/projects-folder/<Name>/` is written to its `.gitignore` first
 project's files; a failed init takes the line back. The first commit is the
 Human Owner's, offered on Accept by `project-dispatch`.
 
-- Git runs only in a short-lived folder named `.research-os-init-…`, made
-  beside the workspace folder (in the folder that holds it) and nowhere
-  else: never in a temporary folder or one named by `TMPDIR`. The new
+- The repository is written only in a short-lived folder named
+  `.research-os-init-…`, made beside the workspace folder (in the folder
+  that holds it) and nowhere else: never in a temporary folder or one named
+  by `TMPDIR`. Each entry is created exclusively and never through a link,
+  so a `.git` or an entry already in its way refuses the init. The new
   `.git` is moved in by one rename and taken only as a clean init writes
   it. A `.research-os-init-…` folder left beside the workspace after a
   crash or a kill is safe to delete.
 - What that guards against: closed by construction against a project agent
-  that can write the workspace and the temporary folders, because Git is
-  given paths only in a folder that agent cannot write; the premise is that
-  the folder holding the workspace is not one it can write. Conceded: a
-  workspace kept directly in a folder such an agent can write (a temporary
-  folder) is not covered; there it can make Git write an empty repository
-  into another folder and change the new `.git` after the check. Such an
+  that can write the workspace and the temporary folders, because the
+  repository is written only in a folder that agent cannot write, and no
+  Git runs the init; the premise is that the folder holding the workspace is
+  not one it can write. Conceded: a workspace kept directly in a folder such
+  an agent can write (a temporary folder) is not covered; there it can change
+  the new `.git` after the check (that it could make Git write an empty
+  repository into another folder was shown against Git's init, which no
+  longer runs, and was not tried against Python's write). Such an
   agent can still read the private folder; under a macOS sandbox a
   descriptor it opened there gave it nothing its path rights did not (not
   run on Linux). It can make an init fail, not pass. A program with the
