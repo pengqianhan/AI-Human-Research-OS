@@ -151,7 +151,8 @@ row's EmptyRepositoryTest shows, by comparing with Git for Windows.
     -c core.fsmonitor=false: TrackedTest.test_hostile_workspace_config.
     GIT_CONFIG_NOSYSTEM=1: pinned by the argv test only (no test can plant a
     system config without writing outside its folder); it stays as the second
-    wall the design asks for. GIT_ATTR_NOSYSTEM=1 is held by the pin only: ls-files
+    wall the design asks for. GIT_ATTR_NOSYSTEM=1 is held by the pin only
+    (CommandTest.test_environment): ls-files
     --cached reads no attributes, but new_workspace.py's `git archive` of the
     example does, and a system attributes file could change what it gives
     (refused as example-converted) or name a filter. -c core.attributesFile=
@@ -171,9 +172,9 @@ row's EmptyRepositoryTest shows, by comparing with Git for Windows.
     HostileCliTest.test_env_git_trace. DEVELOPER_DIR, SDKROOT,
     TOOLCHAINS, xcrun_* in any case, DYLD_*, LD_*: RunnerTest.test_variables_
     that_choose_the_program_are_dropped, and on macOS, test_developer_dir_does_
-    not_choose_the_git. GIT_GRAFT_FILE and GIT_ALLOC_LIMIT: second layer
-    (ls-files --cached reads no grafts and allocates little; kept as the
-    twin has them). -c core.autocrlf=false and -c core.longpaths=true: pinned
+    not_choose_the_git. GIT_GRAFT_FILE and GIT_ALLOC_LIMIT: held by the pin
+    only (CommandTest.test_environment); ls-files --cached reads no grafts and
+    allocates little; kept as the twin has them. -c core.autocrlf=false and -c core.longpaths=true: pinned
     by the argv test only; line endings and Windows long paths do not apply to
     a read of the index.
  8. Bounds. One deadline per Git operation (FakeGitTest.test_the_deadline_
@@ -227,8 +228,12 @@ row's EmptyRepositoryTest shows, by comparing with Git for Windows.
     - Conceded: a workspace kept directly in a folder that writer can write (a
       temporary folder) is not covered. There it could make Git write an empty
       repository into another folder (299 of 300 races with the racer watching
-      that folder, round 3, against the Git init; not run again against the
-      write by descriptors, where it goes through `w`'s descriptor). By path
+      that folder, round 3, against the Git init). Against the write by
+      descriptors the second review ran it: `w` swapped for a link once it
+      appeared, 20 of 20 tries on each of two Gits; the init passed with a
+      correct .git, the victim stayed empty, and the write followed `w`'s
+      descriptor into the folder the racer had renamed `w` to, from where the
+      .git was renamed into the project. By path
       (Windows) a link it swaps in for `w` before the write takes the whole
       write into the link's target, refused afterwards and left there
       (PrivatePlaceTest.test_w_swapped_for_a_link_before_the_write_by_path).
@@ -1006,7 +1011,12 @@ PRIVATE_PREFIX = ".research-os-init-"  # the private folder's name starts so
 #  - precomposeunicode, on macOS only (git-config(1): "only used by Mac OS implementation of Git"): a file
 #    made under the NFC spelling of a name and looked up under its NFD spelling.
 # On Windows the new .git is also marked hidden, as Git for Windows 2.56.1 marked its own on those rows (its
-# core.hideDotFiles default); best effort: an attribute that cannot be set is no refusal.
+# core.hideDotFiles default); best effort: an attribute that cannot be set is no refusal. kernel32's two calls
+# are set up when this module loads (on Windows only; nothing is imported or loaded elsewhere), so between the
+# mkdir of .git and the next step there is one GetFileAttributesW and one SetFileAttributesW, by path, and
+# nothing else; the set is skipped unless what was read is a plain folder (not a reparse point: no junction or
+# link swapped in). Between the get and the set a swap is still followed, by path: conceded, as Git for
+# Windows' own init does the same.
 # tests/test_git.py's EmptyRepositoryTest, in os-ui/workspace-template/, holds this to a real guarded init on
 # every CI row that runs it (Linux, macOS, and Windows on the desktop rows), the hidden attribute included on
 # Windows. Linux and Windows were not run here.
@@ -1028,7 +1038,8 @@ EMPTY_FOLDERS = (("objects", ("info", "pack")), ("refs", ("heads", "tags")))
 NFC_NAME, NFD_NAME = "\u00e4", "a\u0308"  # one name in two Unicode forms (NFC, NFD): the precompose probe
 LINK_TARGET = "testing"  # what the symlink probe's link names; it is never followed
 WINDOWS = os.name == "nt"  # Git for Windows' answers, below, are written without the probes that would differ
-FILE_ATTRIBUTE_HIDDEN = 0x2
+FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT = 0x2, 0x10, 0x400
+INVALID_FILE_ATTRIBUTES = 0xFFFFFFFF
 
 
 class _InTheWay(Exception):
@@ -1190,20 +1201,50 @@ def _write_all(fd: int, data: bytes) -> None:
         view = view[os.write(fd, view):]
 
 
-def _hide(folder, name: str) -> None:
-    """Windows: mark the new .git hidden, as Git for Windows' own init did. Best effort: any failure, and any
-    platform without the call (no kernel32 here), leaves it as it is."""
+def _attribute_calls():
+    """Windows: kernel32's GetFileAttributesW and SetFileAttributesW, set up once; None anywhere else (nothing is
+    imported or loaded there) and when the setup fails."""
+    if not WINDOWS:
+        return None
     try:
         import ctypes
 
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel32.GetFileAttributesW.argtypes = [ctypes.c_wchar_p]
-        kernel32.GetFileAttributesW.restype = ctypes.c_uint32
-        kernel32.SetFileAttributesW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32]
+        get, put = kernel32.GetFileAttributesW, kernel32.SetFileAttributesW
+        get.argtypes, get.restype = [ctypes.c_wchar_p], ctypes.c_uint32
+        put.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32]
+        return get, put
+    except Exception:
+        return None
+
+
+ATTRIBUTE_CALLS = _attribute_calls()  # at load, so the window after the mkdir of .git holds no import and no load
+
+
+def hidden_attributes(attributes: int) -> Optional[int]:
+    """The attribute word that hides the new .git, or None to leave it as it is: only a plain folder is hidden,
+    never a word that could not be read, a reparse point (a junction or link swapped in for .git), or a file.
+    The invalid word has every bit set, the reparse-point bit among them, so the comparison with
+    INVALID_FILE_ATTRIBUTES is a second layer: no test can fail on it alone."""
+    if (attributes == INVALID_FILE_ATTRIBUTES or attributes & FILE_ATTRIBUTE_REPARSE_POINT
+            or not attributes & FILE_ATTRIBUTE_DIRECTORY):
+        return None
+    return attributes | FILE_ATTRIBUTE_HIDDEN
+
+
+def _hide(folder, name: str) -> None:
+    """Windows: mark the new .git hidden, as Git for Windows' own init did: one get and one set by path, the set
+    only for a plain folder (hidden_attributes). Best effort: no calls (any other platform), and any failure,
+    leave it as it is; nothing is raised past it."""
+    calls = ATTRIBUTE_CALLS
+    if calls is None:
+        return
+    try:
+        get, put = calls
         path = str(folder.path / name)
-        attributes = kernel32.GetFileAttributesW(path)
-        if attributes != 0xFFFFFFFF:  # INVALID_FILE_ATTRIBUTES
-            kernel32.SetFileAttributesW(path, attributes | FILE_ATTRIBUTE_HIDDEN)
+        attributes = hidden_attributes(get(path))
+        if attributes is not None:
+            put(path, attributes)
     except Exception:
         pass
 

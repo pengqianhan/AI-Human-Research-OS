@@ -268,6 +268,10 @@ class CommandTest(unittest.TestCase):
         self.assertNotIn("GIT_TEMPLATE_DIR", env)
         self.assertEqual(env["GIT_CONFIG_GLOBAL"], project_git.DEV_NULL)
         self.assertEqual(env["GIT_CONFIG_NOSYSTEM"], "1")
+        # Held by this pin only: no behaviour test plants a system attributes file, grafts, or a huge allocation.
+        self.assertEqual(env["GIT_ATTR_NOSYSTEM"], "1")
+        self.assertEqual(env["GIT_GRAFT_FILE"], project_git.DEV_NULL)
+        self.assertEqual(env["GIT_ALLOC_LIMIT"], "256m")
 
 
 class WhichGitTest(unittest.TestCase):
@@ -1550,6 +1554,20 @@ class EmptyRepositoryTest(unittest.TestCase):
         work = self.work()                                      # the hiding itself: best effort, never a refusal
         (work / ".git").mkdir()
         self.assertIsNone(project_git._hide(project_git._PathFolder(work), ".git"))
+        if not project_git.WINDOWS:                             # nothing is set up for it off Windows
+            self.assertIsNone(project_git.ATTRIBUTE_CALLS)
+
+    def test_only_a_plain_folder_is_hidden(self):
+        # The set-or-skip decision on the attribute word GetFileAttributesW read; the real calls run on Windows only
+        # (test_git.py's EmptyRepositoryTest compares .git's hidden attribute with Git for Windows' there).
+        hidden = project_git.hidden_attributes
+        self.assertEqual(hidden(0x10), 0x12)                    # a folder
+        self.assertEqual(hidden(0x30), 0x32)                    # a folder, archive bit kept
+        self.assertEqual(hidden(0x12), 0x12)                    # already hidden
+        self.assertIsNone(hidden(0x410))                        # a reparse point: a junction or link for .git
+        self.assertIsNone(hidden(0x20))                         # a file
+        self.assertIsNone(hidden(0x80))                         # FILE_ATTRIBUTE_NORMAL: a file
+        self.assertIsNone(hidden(0xFFFFFFFF))                   # INVALID_FILE_ATTRIBUTES: nothing could be read
 
     def test_the_precompose_probes_names_are_one_name_in_two_forms(self):
         # Nothing on disk holds this (on a volume that does not normalise names, both spellings simply differ).
