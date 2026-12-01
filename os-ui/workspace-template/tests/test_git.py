@@ -323,7 +323,7 @@ class WhereGitRunsTest(Base):
 
 
 class OutcomeTest(Base):
-    """A real init, by the Git the rule finds."""
+    """A build by the Git the rule finds, under a hostile HOME and environment (only `--version` meets them now)."""
 
     def test_the_workspace_is_a_clean_repository_with_no_commit(self):
         self.real_git()
@@ -362,8 +362,10 @@ class OutcomeTest(Base):
         monitor = self.tmp / "monitor.sh"
         monitor.write_text(f"#!/bin/sh\ntouch {marker}\n")
         os.chmod(monitor, 0o755)
+        trace2 = self.tmp / "trace2-event"  # --version writes it when a global config names it: GIT_CONFIG_GLOBAL=/dev/null
         hostile = (f"[init]\n\ttemplateDir = {template}\n\tdefaultBranch = master\n"
-                   f"[core]\n\thooksPath = {template / 'hooks'}\n\tfsmonitor = {monitor}\n")
+                   f"[core]\n\thooksPath = {template / 'hooks'}\n\tfsmonitor = {monitor}\n"
+                   f"[trace2]\n\teventTarget = {trace2}\n")
         (home / ".config" / "git").mkdir(parents=True)
         (home / ".gitconfig").write_text(hostile)
         (home / ".config" / "git" / "config").write_text(hostile)
@@ -384,6 +386,7 @@ class OutcomeTest(Base):
         self.assertEqual(os.listdir(elsewhere), [])
         self.assertFalse(marker.exists())
         self.assertFalse(trace.exists(), "a GIT_* variable reached Git")
+        self.assertFalse(trace2.exists(), "Git read the global config (trace2.eventTarget)")
 
 
 def git_tree(git_dir: Path) -> dict:
@@ -400,12 +403,27 @@ def git_tree(git_dir: Path) -> dict:
     return found
 
 
+HIDDEN = 0x2  # FILE_ATTRIBUTE_HIDDEN
+
+
+def windows_attributes(git_dir: Path) -> dict:
+    """Windows: each entry's file attributes, the .git folder's own at "."."""
+    found = {".": os.lstat(git_dir).st_file_attributes}
+    for dirpath, dirnames, filenames in os.walk(git_dir):
+        for name in dirnames + filenames:
+            path = Path(dirpath) / name
+            found[path.relative_to(git_dir).as_posix()] = os.lstat(path).st_file_attributes
+    return found
+
+
 class EmptyRepositoryTest(unittest.TestCase):
     """project_git's make_empty_repository against a real guarded init (init_command, run by the Git the rule finds)
     in a scratch folder: entry for entry and byte for byte, the permission bits too where they exist; then a real Git
     working in it. CI runs this class on every desktop row (Linux, macOS, Windows), where EMPTY_REPOSITORY_NEEDS_GIT=1
-    makes a missing Git a failure, not a skip. Each run prints Git's version and both configs' bytes for the log, and on
-    Windows whether Git's .git carries the hidden attribute (shown, not compared: Python does not set it)."""
+    makes a missing Git a failure, not a skip. Each run prints Git's version and both configs' bytes for the log. On
+    Windows it also compares the hidden attribute of the two .git folders (Git for Windows hides its .git, and so does
+    the writer there) and prints every entry's attributes on both sides, so a row shows any other difference. That
+    part runs on Windows only (no row here can run it); elsewhere it is not reached."""
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="template-empty-repository-")).resolve()
@@ -431,9 +449,8 @@ class EmptyRepositoryTest(unittest.TestCase):
         self.pg._run(self.pg.init_command(self.git, real), real, self.pg.git_env(), time.monotonic() + self.pg.DEADLINE,
                      self.pg._Small(), "init", log.append)
         want = git_tree(real / ".git")
-        hidden = getattr(os.lstat(real / ".git"), "st_file_attributes", 0) & 0x2  # FILE_ATTRIBUTE_HIDDEN
         sys.stderr.write(f"\n[{self.version()} on {sys.platform}: Git's guarded init wrote {sorted(want)}; config "
-                         f"{want['config'][2]!r}" + (f"; .git hidden: {bool(hidden)}" if os.name == "nt" else "") + "]\n")
+                         f"{want['config'][2]!r}]\n")
         forms = {"by path": self.tmp / "ours"}
         if self.pg.FD_SAFE:
             forms["through a descriptor"] = self.tmp / "ours-fd"
@@ -457,6 +474,10 @@ class EmptyRepositoryTest(unittest.TestCase):
                     self.assertEqual(got[rel], want[rel], rel)
                 self.assertEqual(os.listdir(ours), [".git"])
                 self.assertEqual(self.pg.clean_init_problem_at(ours / ".git"), "")
+                if os.name == "nt":
+                    theirs, mine = windows_attributes(real / ".git"), windows_attributes(ours / ".git")
+                    sys.stderr.write(f"\n[{form}: Windows attributes, Git's {theirs}; Python's {mine}]\n")
+                    self.assertEqual(mine["."] & HIDDEN, theirs["."] & HIDDEN, ".git's hidden attribute differs")
         self.assertEqual(self.pg.clean_init_problem_at(real / ".git"), "")
 
     def test_a_real_git_works_in_it(self):

@@ -504,6 +504,18 @@ class ArchiveRuleTest(Base):
                 self.assertEqual(self.steps(events)[-1], "example-commit")
                 self.assertNothingLeft(target)
 
+    def test_the_sources_attributes_file_is_not_read(self):
+        """core.attributesFile, set in the source's own config to a file that export-ignores a.md, is not read by
+        the archive: project_git's -c core.attributesFile=/dev/null overrides it. Without that flag the archive drops
+        a.md, the files make another tree, and the build is example-converted."""
+        src, tree, pin = small_source(self, self.tmp)
+        attributes = self.tmp / "attributes"
+        attributes.write_text("a.md export-ignore\n")
+        git(self, src, "config", "core.attributesFile", str(attributes))  # the test's own repository
+        code, events, stderr = s.run(src, str(self.out / "ws"), "--example", "small_ex")
+        self.assertEqual((code, events[-1]["event"]), (0, "done"), stderr)
+        self.assertEqual((self.out / "ws" / PLACE / "a.md").read_bytes(), SMALL["a.md"])
+
     def test_a_gitlink_is_refused_as_converted(self):
         """`git archive` gives a gitlink as an empty folder, which a tree does not hold: the files make another tree."""
         src, tree, pin = small_source(self, self.tmp, index=[("160000", "1" * 40, "sub/module")])
@@ -1031,10 +1043,11 @@ class InitPlantTest(Base):
     holding only a config (no HEAD), `git init` made HEAD through a ref transaction, and from Git 2.54 a
     `reference-transaction` hook that config named ran as the user. No Git runs init now: Python's write meets the
     planted .git and the build is git-not-clean, whatever the Git; that nothing runs (`git --version` included) is
-    what this test shows for the Git it runs with, and prints. Each shape is planted with every hook
-    event, the hooks folder, core.hooksPath, core.fsmonitor, include.path, and an alias; a full repository, a .git
-    file naming one, and a plant in the build folder's parent are planted too (the parent's is no refusal: the build
-    goes on, and `git --version`, run there, starts nothing)."""
+    what this test shows for the Git it runs with, and prints. Each shape is planted with every hook event, the
+    hooks folder, core.hooksPath, core.fsmonitor, include.path, and an alias. Only the config-only shape (its three
+    cases) is one a real `git init` ran a hook for; the other eight (a full repository and a .git file naming one,
+    at each site; a plant in the build folder's parent, where the build goes on) were not seen to fire against a
+    real init either, so they hold the refusal, or `--version` starting nothing, not the absence of that hook."""
 
     @staticmethod
     def plant(git_dir: Path, base: Path, full: bool) -> None:

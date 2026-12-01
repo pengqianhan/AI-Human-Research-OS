@@ -1414,14 +1414,19 @@ class EmptyRepositoryTest(unittest.TestCase):
         return sorted(os.listdir(work / ".git")) if (work / ".git").is_dir() else []
 
     def test_each_probe_refuses_what_answers_in_its_place(self):
+        # The link probe does not run on Windows (symlinks is written false there): its two cases are skipped there.
         for form in self.forms():
             cls = self.folder_class(form)
             with self.subTest(form=form, probe="the link's name taken"):
+                if project_git.WINDOWS:
+                    self.skipTest("no link probe on Windows")
                 work = self.work()
                 with mock.patch.object(project_git.secrets, "token_hex", return_value="abcdef"), \
                         self.plant_after_entering(form, work, {".git": ["tabcdef"]}):
                     self.assertEqual(self.make(form, work), "tabcdef exists")
             with self.subTest(form=form, probe="the link made is not a link"):
+                if project_git.WINDOWS:
+                    self.skipTest("no link probe on Windows")
                 work = self.work()
                 real_symlink = cls.symlink
 
@@ -1491,10 +1496,13 @@ class EmptyRepositoryTest(unittest.TestCase):
             "a chmod that does not stick": (mock.patch.object(cls, "chmod", lambda *a: None),
                                             base.replace(b"filemode = true", b"filemode = false")),
         }
-        self.assertIn(b"\tfilemode = true\n", base)
-        self.assertNotIn(b"symlinks", base)
+        if not project_git.WINDOWS:                             # Windows: filemode false and symlinks false already
+            self.assertIn(b"\tfilemode = true\n", base)
+            self.assertNotIn(b"symlinks", base)
         for name, (patch, want) in cases.items():
             with self.subTest(name):
+                if project_git.WINDOWS and name == "no link can be made":
+                    self.skipTest("no link probe on Windows: symlinks is written false there")
                 work = self.work()
                 with patch:
                     self.assertEqual(self.make(form, work), "")
@@ -1502,6 +1510,8 @@ class EmptyRepositoryTest(unittest.TestCase):
                 self.assertEqual(project_git.clean_init_problem_at(work / ".git"), "")
 
     def test_the_probes_entries_go_on_an_error_too(self):
+        if project_git.WINDOWS:
+            self.skipTest("no link probe on Windows")
         for form in self.forms():
             with self.subTest(form):
                 work = self.work()
@@ -1516,6 +1526,37 @@ class EmptyRepositoryTest(unittest.TestCase):
                 with mock.patch.object(cls, "lstat", lstat), self.assertRaises(OSError):
                     self.make(form, work)
                 self.assertEqual(self.git_listing(work), ["config"], "the link probe's entry stayed")
+
+    def test_on_windows_symlinks_is_written_false_and_the_git_is_hidden_with_no_link_made(self):
+        # Git for Windows 2.56.1 wrote "symlinks = false" on runners that can make links, and hid its .git: on
+        # Windows the writer writes the same without the link probe, and hides .git right after making it. Staged
+        # here with the module's WINDOWS switched on and the hiding recorded (no kernel32 here); whether the
+        # attribute is really set is shown only by a Windows row (test_git.py's EmptyRepositoryTest compares it).
+        for form in self.forms():
+            with self.subTest(form):
+                work = self.work()
+                cls = self.folder_class(form)
+
+                def no_link(*args, **kwargs):
+                    raise AssertionError("the link probe ran on Windows")
+
+                with mock.patch.object(project_git, "WINDOWS", True), mock.patch.object(cls, "symlink", no_link), \
+                        mock.patch.object(project_git, "_hide") as hide:
+                    self.assertEqual(self.make(form, work), "")
+                config = (work / ".git" / "config").read_bytes()
+                self.assertIn(b"\tlogallrefupdates = true\n\tsymlinks = false\n", config)
+                self.assertEqual([call.args[1] for call in hide.call_args_list], [".git"])
+                self.assertEqual(project_git.clean_init_problem_at(work / ".git"), "")
+        work = self.work()                                      # the hiding itself: best effort, never a refusal
+        (work / ".git").mkdir()
+        self.assertIsNone(project_git._hide(project_git._PathFolder(work), ".git"))
+
+    def test_the_precompose_probes_names_are_one_name_in_two_forms(self):
+        # Nothing on disk holds this (on a volume that does not normalise names, both spellings simply differ).
+        import unicodedata
+        self.assertNotEqual(project_git.NFC_NAME, project_git.NFD_NAME)
+        self.assertEqual(unicodedata.normalize("NFC", project_git.NFD_NAME), project_git.NFC_NAME)
+        self.assertEqual(unicodedata.normalize("NFD", project_git.NFC_NAME), project_git.NFD_NAME)
 
     def test_any_other_refusal_is_raised(self):
         work = self.work()
@@ -2039,6 +2080,51 @@ class PrivatePlaceTest(unittest.TestCase):
                     assert_empty_repository(self, self.project)
                     shutil.rmtree(self.project / ".git")
                 self.assertEqual(self.prefixed(self.parent), [])
+
+    def test_w_swapped_for_a_link_before_the_write_by_path(self):
+        # By path (Windows; here with FD_SAFE off) a link swapped in for `w` is refused at each look, and followed
+        # between them. Pinned, conceded: swapped before init_project's look, or before the write's own look at the
+        # folder it is given, nothing is written; swapped after that look (here: as the write makes .git), the
+        # whole .git is written into the link's target, the look after the write refuses it (private-changed),
+        # and what was written stays there. Nothing reaches the project folder in any case.
+        real_make, real_mkdir = project_git.make_private, project_git._PathFolder.mkdir
+        real_write = project_git.make_empty_repository
+
+        def swap(work: Path, victim: Path) -> None:
+            os.rename(work, work.parent / "w.orig")
+            os.symlink(victim, work, target_is_directory=True)
+
+        for when, want, written in (("before init_project's look", "private-changed", False),
+                                    ("before the write's own look", "not-clean", False),
+                                    ("after the write's own look", "private-changed", True)):
+            with self.subTest(when):
+                victim = folder()                            # an empty folder of the racer's choosing
+
+                def made_then_swapped(*args, **kwargs):
+                    private = real_make(*args, **kwargs)
+                    swap(Path(private.path) / "w", victim)
+                    return private
+
+                def swapped_then_written(where):
+                    swap(Path(where), victim)
+                    return real_write(where)
+
+                def swapped_then_mkdir(folder_, name):
+                    if name == ".git" and folder_.path.name == "w":
+                        swap(folder_.path, victim)
+                    return real_mkdir(folder_, name)
+
+                patch = {"before init_project's look": mock.patch.object(project_git, "make_private", made_then_swapped),
+                         "before the write's own look": mock.patch.object(project_git, "make_empty_repository",
+                                                                          swapped_then_written),
+                         "after the write's own look": mock.patch.object(project_git._PathFolder, "mkdir",
+                                                                         swapped_then_mkdir)}[when]
+                with mock.patch.object(project_git, "FD_SAFE", False), patch:
+                    self.assertEqual(self.init(), want)
+                self.assertFalse(os.path.lexists(self.project / ".git"))
+                self.assertEqual(self.prefixed(self.parent), [])
+                self.assertEqual(sorted(os.listdir(victim)), [".git"] if written else [],
+                                 "what was written into the link's target")
 
 
 @needs_git
