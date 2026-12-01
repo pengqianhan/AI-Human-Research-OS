@@ -1259,6 +1259,10 @@ describe("desktop client on a Research OS folder", () => {
       seen = await app.evaluate(() => (globalThis as { __downloads?: boolean[] }).__downloads ?? []);
     }
     assert.deepEqual(seen, [true], "the client cancelled the download");
+    // Once on linux-x64 (PR 7's CI, about one run in six), the folder held one entry right after the cancel,
+    // `.org.chromium.Chromium.csHVeS`, and the same test passed when run again; the cause was not reproduced. So the
+    // folder is given a few seconds to empty, and every name still in it after that fails the test.
+    for (let i = 0; i < 50 && readdirSync(downloads).length > 0; i++) await page.waitForTimeout(100);
     assert.deepEqual(readdirSync(downloads), []);
   });
 
