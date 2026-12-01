@@ -118,6 +118,14 @@ jobs:
         working-directory: os-ui/client
         run: npm run build
 
+      # The installer check on this row's out/ and packaging config, as ci.yml
+      # runs it on Ubuntu (os-ui/client/README.md, "The installer check"):
+      # before the end-to-end tests and Package, so no row packages an out/
+      # the check has not passed.
+      - name: Installer check (out/)
+        working-directory: os-ui/client
+        run: node scripts/check-installer.ts
+
       # The workspace template the build assembled (out/workspace-template), to be
       # read against the other rows: this checkout's Git and line endings, the
       # folder's two digests (with the executable bit, and bytes only, which is

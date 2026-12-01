@@ -3,9 +3,9 @@
 // (scripts/workspace-template.ts).
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { chmodSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { after, describe, test } from "node:test";
 import type { TestContext } from "node:test";
 import {
@@ -17,6 +17,7 @@ import {
   SCRIPTS,
   WALKER_DROPS,
   asarPaths,
+  blobId,
   checkBeside,
   checkConfig,
   checkDropped,
@@ -28,7 +29,9 @@ import {
   expectedTemplate,
   findProgram,
   findResources,
+  fromEmptyFolder,
   openDmg,
+  pinnedUv,
   runTool,
   sha256,
 } from "../scripts/check-installer.ts";
@@ -77,9 +80,31 @@ const TEMPLATE_FILES: Record<string, [string, number]> = {
 const BUNDLE = `${TEMPLATE}/example.bundle`;
 // A Windows host reports no executable bit, so there the map expects none, as the reader's would; then a check run
 // with another OS's rules (the tables' tests) still passes on that host.
+/** Git's blob id of `data`, as `git hash-object` gives it. */
+const blob = (data: string) => createHash("sha1").update(`blob ${Buffer.byteLength(data)}\0`).update(data).digest("hex");
+/** The files the fixtures' sources hold as Git tracks them: the template's, the brand icon, and a frontend's public/ and plugins/. */
+const TRACKED_FILES: Record<string, string> = {
+  "docs/brand/app-icon.png": "the icon",
+  "os-ui/frontend/public/favicon.svg": "<svg/>",
+  "os-ui/frontend/plugins/alpha/plugin.json": '{"id":"alpha"}',
+  "os-ui/frontend/plugins/alpha/site/index.html": "<html>alpha</html>",
+  "os-ui/frontend/plugins/alpha/site/main.ts": "export {};",
+  "os-ui/frontend/plugins/beta/plugin.json": '{"id":"beta"}',
+};
 const EXPECTED: Expected = {
   files: Object.fromEntries(Object.entries(TEMPLATE_FILES).map(([rel, [data, mode]]) => [rel, [hash(data), (mode & 0o100) !== 0 && HOST !== "win32"]])),
   bundle: BUNDLE,
+  tracked: Object.fromEntries([
+    ...Object.entries(TEMPLATE_FILES).map(([rel, [data, mode]]) => [rel, [mode & 0o100 ? "100755" : "100644", blob(data)]]),
+    ...Object.entries(TRACKED_FILES).map(([rel, data]) => [rel, ["100644", blob(data)]]),
+  ]),
+};
+/** EXPECTED with what Git tracks at `rel` set to `entry`, or removed. */
+const tracking = (rel: string, entry?: [string, string]): Expected => {
+  const tracked = { ...EXPECTED.tracked };
+  if (entry === undefined) delete tracked[rel];
+  else tracked[rel] = entry;
+  return { ...EXPECTED, tracked };
 };
 
 /** A template folder holding exactly EXPECTED. */
@@ -89,17 +114,15 @@ function template(root: string): string {
   return root;
 }
 
-/** The sources a build copies from (a frontend with public/ and the plugins' folders, and the brand icon), and an out/ as the build writes it from them, for IDS. */
+/**
+ * A checkout's frontend on disk (public/ and the plugins' folders, as TRACKED_FILES has them, and the dev server's
+ * ignored state.json), and an out/ as the build writes it from them, for IDS.
+ */
 function goodBuild(): { out: string; sources: Sources } {
   const root = folder();
   const frontend = join(root, "frontend");
-  write(frontend, "public/favicon.svg", "<svg/>");
-  write(frontend, "public/state.json", "{}"); // the dev server's cache: in public/, removed from out/ by the build
-  write(frontend, "plugins/alpha/plugin.json", '{"id":"alpha"}');
-  write(frontend, "plugins/alpha/site/index.html", "<html>alpha</html>");
-  write(frontend, "plugins/alpha/site/main.ts", "export {};");
-  write(frontend, "plugins/beta/plugin.json", '{"id":"beta"}');
-  write(root, "brand/app-icon.png", "the icon");
+  for (const [rel, data] of Object.entries(TRACKED_FILES)) if (rel.startsWith("os-ui/frontend/")) write(frontend, rel.slice("os-ui/frontend/".length), data);
+  write(frontend, "public/state.json", "{}"); // the dev server's cache: ignored by Git, removed from out/ by the build
   const out = join(root, "out");
   for (const name of ["main.cjs", "main.cjs.map", "preload.cjs", "preload.cjs.map"]) write(out, name, name);
   write(out, "icon.png", "the icon");
@@ -111,7 +134,7 @@ function goodBuild(): { out: string; sources: Sources } {
   write(out, "plugins/alpha/site/main.js", "(() => {})();");
   write(out, "plugins/beta/plugin.json", '{"id":"beta"}');
   template(join(out, "workspace-template"));
-  return { out, sources: { frontend, icon: join(root, "brand", "app-icon.png") } };
+  return { out, sources: { frontend } };
 }
 
 function has(problems: string[], words: string): void {
@@ -177,19 +200,48 @@ describe("the built out/", () => {
     has(checkOut(out, EXPECTED, IDS, HOST, sources), "out/main.cjs: a dir, not a file");
   });
 
-  test("out/icon.png is held to docs/brand/app-icon.png by bytes (the reviewer wrote another file there)", () => {
+  test("out/icon.png is held to the tracked docs/brand/app-icon.png (the reviewer wrote another file there)", () => {
     const { out, sources } = goodBuild();
     write(out, "icon.png", "another file");
-    has(checkOut(out, EXPECTED, IDS, HOST, sources), "out/icon.png: not the bytes of docs/brand/app-icon.png");
+    has(checkOut(out, EXPECTED, IDS, HOST, sources), "out/icon.png: not the bytes of the tracked docs/brand/app-icon.png");
   });
 
-  test("a file of renderer/ other than the bundle is held to public/ by bytes (the reviewer's cpSync line in build.mjs)", () => {
+  test("a file of renderer/ other than the bundle is held to the tracked public/ (the reviewer's cpSync line in build.mjs)", () => {
     const { out, sources } = goodBuild();
     write(out, "renderer/planted.txt", "a file the build script copied in");
     write(out, "renderer/favicon.svg", "<svg>changed</svg>");
     const problems = checkOut(out, EXPECTED, IDS, HOST, sources);
-    has(problems, "out/renderer/planted.txt: no regular file at the frontend's public/planted.txt to come from");
-    has(problems, "out/renderer/favicon.svg: not the bytes of the frontend's public/favicon.svg");
+    has(problems, "out/renderer/planted.txt: no file Git tracks at os-ui/frontend/public/planted.txt to come from");
+    has(problems, "out/renderer/favicon.svg: not the bytes of the tracked os-ui/frontend/public/favicon.svg");
+  });
+
+  test("an ignored file on disk is no source: the dev server's public/state.json in out/renderer/ fails (the reviewer's deleted rmSync line)", () => {
+    const { out, sources } = goodBuild();
+    write(out, "renderer/state.json", "{}"); // the same bytes as the ignored file on disk
+    has(checkOut(out, EXPECTED, IDS, HOST, sources), "out/renderer/state.json: no file Git tracks at os-ui/frontend/public/state.json to come from");
+  });
+
+  test("an untracked file on disk is no source, in public/ or in a plugin's folder", () => {
+    const { out, sources } = goodBuild();
+    for (const rel of ["public/notes.txt", "plugins/alpha/site/extra.css"]) write(sources.frontend, rel, "untracked");
+    write(out, "renderer/notes.txt", "untracked");
+    write(out, "plugins/alpha/site/extra.css", "untracked");
+    const problems = checkOut(out, EXPECTED, IDS, HOST, sources);
+    has(problems, "out/renderer/notes.txt: no file Git tracks at os-ui/frontend/public/notes.txt to come from");
+    has(problems, "out/plugins/alpha/site/extra.css: no file Git tracks at os-ui/frontend/plugins/alpha/site/extra.css to come from");
+  });
+
+  test("a tracked file changed on disk and not staged fails: out/ holds the disk's bytes, not the tracked ones", () => {
+    const { out, sources } = goodBuild();
+    write(sources.frontend, "public/favicon.svg", "<svg>edited, not staged</svg>");
+    write(out, "renderer/favicon.svg", "<svg>edited, not staged</svg>");
+    has(checkOut(out, EXPECTED, IDS, HOST, sources), "out/renderer/favicon.svg: not the bytes of the tracked os-ui/frontend/public/favicon.svg");
+  });
+
+  test("a tracked entry that is not a regular file (a link, mode 120000) is no source", () => {
+    const { out, sources } = goodBuild();
+    const linked = tracking("os-ui/frontend/public/favicon.svg", ["120000", blob("<svg/>")]);
+    has(checkOut(out, linked, IDS, HOST, sources), "out/renderer/favicon.svg: no file Git tracks at os-ui/frontend/public/favicon.svg to come from");
   });
 
   test("renderer/index.html and renderer/assets/ are bundles, held by place only", () => {
@@ -199,16 +251,27 @@ describe("the built out/", () => {
     assert.deepEqual(checkOut(out, EXPECTED, IDS, HOST, sources), []);
   });
 
-  test("a file of a plugin's folder is held to the frontend's plugin folder by bytes, but for site/main.js where its source is site/main.ts", () => {
+  test("the bundle places are exact: assets/ with its slash (U4), and index.html alone, not any .html (U6)", () => {
+    const { out, sources } = goodBuild();
+    write(out, "renderer/assets-x.js", "not under assets/");
+    write(out, "renderer/other.html", "<html>not the bundle</html>");
+    const problems = checkOut(out, EXPECTED, IDS, HOST, sources);
+    has(problems, "out/renderer/assets-x.js: no file Git tracks at os-ui/frontend/public/assets-x.js");
+    has(problems, "out/renderer/other.html: no file Git tracks at os-ui/frontend/public/other.html");
+  });
+
+  test("a file of a plugin's folder is held to the tracked plugin folder, but for site/main.js where Git tracks site/main.ts", () => {
     const { out, sources } = goodBuild();
     write(out, "plugins/alpha/site/planted.js", "x");
     write(out, "plugins/alpha/plugin.json", '{"id":"alpha","extra":1}');
     write(out, "plugins/beta/site/main.js", "a bundle with no main.ts behind it");
     const problems = checkOut(out, EXPECTED, IDS, HOST, sources);
-    has(problems, "out/plugins/alpha/site/planted.js: no regular file at the frontend's plugins/alpha/site/planted.js to come from");
-    has(problems, "out/plugins/alpha/plugin.json: not the bytes of the frontend's plugins/alpha/plugin.json");
-    has(problems, "out/plugins/beta/site/main.js: no regular file at the frontend's plugins/beta/site/main.js to come from");
+    has(problems, "out/plugins/alpha/site/planted.js: no file Git tracks at os-ui/frontend/plugins/alpha/site/planted.js to come from");
+    has(problems, "out/plugins/alpha/plugin.json: not the bytes of the tracked os-ui/frontend/plugins/alpha/plugin.json");
+    has(problems, "out/plugins/beta/site/main.js: no file Git tracks at os-ui/frontend/plugins/beta/site/main.js to come from");
     assert.ok(!problems.some((p) => p.includes("plugins/alpha/site/main.js")), JSON.stringify(problems));
+    write(sources.frontend, "plugins/beta/site/main.ts", "export {}; // on disk, not tracked");
+    has(checkOut(out, EXPECTED, IDS, HOST, sources), "out/plugins/beta/site/main.js: no file Git tracks");
   });
 
   test("a link in the checkout's public/ or a plugin's site/ fails, the folder itself too (the reviewer's public/x -> ../../../memory)", (t) => {
@@ -225,13 +288,13 @@ describe("the built out/", () => {
     has(checkOut(out, EXPECTED, IDS, HOST, sources), "the frontend's public: a link in the checkout");
   });
 
-  test("a renderer file reached through a link in public/ is not a regular file to come from", (t) => {
+  test("a renderer file reached through a link in public/ is no tracked file", (t) => {
     const { out, sources } = goodBuild();
     const elsewhere = folder();
     write(elsewhere, "MEMORY.md", "the owner's notes");
     if (!link(t, elsewhere, join(sources.frontend, "public", "x"))) return;
     write(out, "renderer/x/MEMORY.md", "the owner's notes");
-    has(checkOut(out, EXPECTED, IDS, HOST, sources), "out/renderer/x/MEMORY.md: no regular file at the frontend's public/x/MEMORY.md to come from");
+    has(checkOut(out, EXPECTED, IDS, HOST, sources), "out/renderer/x/MEMORY.md: no file Git tracks at os-ui/frontend/public/x/MEMORY.md to come from");
   });
 
   test("a file with a second name (a hard link) fails, under renderer/assets/ too (the reviewer's hard link)", () => {
@@ -240,6 +303,16 @@ describe("the built out/", () => {
     write(elsewhere, "secret.txt", "not the app's");
     linkSync(join(elsewhere, "secret.txt"), join(out, "renderer", "assets", "secret.txt"));
     has(checkOut(out, EXPECTED, IDS, HOST, sources), "out/renderer/assets/secret.txt: a file with another name too (a hard link)");
+  });
+
+  test("the hard-link rule holds outside renderer/ too: a plugin's file and a template file (U10)", () => {
+    const { out, sources } = goodBuild();
+    const elsewhere = folder();
+    linkSync(join(out, "plugins", "alpha", "plugin.json"), join(elsewhere, "plugin.json"));
+    linkSync(join(out, "workspace-template", "os-harness", "harness.py"), join(elsewhere, "harness.py"));
+    const problems = checkOut(out, EXPECTED, IDS, HOST, sources);
+    has(problems, "out/plugins/alpha/plugin.json: a file with another name too (a hard link)");
+    has(problems, "out/workspace-template/os-harness/harness.py: a file with another name too (a hard link)");
   });
 
   test("a file named as electron-builder's folder copy drops fails anywhere in out/", () => {
@@ -286,6 +359,12 @@ describe("the built out/", () => {
 describe("the template folder", () => {
   test("exactly the expected files and the bundle pass", () => {
     assert.deepEqual(checkTemplate(template(folder()), EXPECTED, HOST), []);
+  });
+
+  test("a template file must also be the file Git tracks at its path, byte for byte: a source edited and not staged, or untracked, fails", () => {
+    const root = template(folder());
+    has(checkTemplate(root, tracking("os-harness/harness.py", ["100644", blob("harness, as committed\n")]), HOST), "workspace-template/os-harness/harness.py: not the file Git tracks at os-harness/harness.py, byte for byte");
+    has(checkTemplate(root, tracking("os-harness/harness.py"), HOST), "workspace-template/os-harness/harness.py: not the file Git tracks");
   });
 
   test("a file the template does not name fails", () => {
@@ -857,6 +936,44 @@ describe("the expected map, from new_workspace.py's own reader", () => {
       if (HOST !== "win32") assert.equal(executable, (lstatSync(path).mode & 0o100) !== 0, rel);
     }
     assert.deepEqual(checkDropped(expected), []);
+    for (const rel of [...manifestFiles(), "docs/brand/app-icon.png"]) {
+      const entry = expected.tracked[rel];
+      assert.ok(entry !== undefined && (entry[0] === "100644" || entry[0] === "100755"), `${rel}: not tracked as a regular file`);
+      assert.equal(entry[1], blobId(join(REPO, ...rel.split("/"))), `${rel}: the checkout's bytes are not the tracked ones`);
+    }
+    assert.ok(Object.keys(expected.tracked).some((rel) => rel.startsWith("os-ui/frontend/public/")), "nothing tracked under public/");
+    assert.ok(Object.keys(expected.tracked).every((rel) => manifestFiles().includes(rel) || rel === "docs/brand/app-icon.png" || rel.startsWith("os-ui/frontend/public/") || rel.startsWith("os-ui/frontend/plugins/")));
+  });
+
+  test("a source with no .git stops the check: nothing in out/ could be held to a tracked file", () => {
+    const root = folder();
+    const m = manifest();
+    for (const rel of [`${TEMPLATE}/new_workspace.py`, `${TEMPLATE}/manifest.json`, ...m.copies.files, ...Object.values(m.stubs.files).map((src) => `${TEMPLATE}/${src}`), ".python-version"]) {
+      mkdirSync(dirname(join(root, ...rel.split("/"))), { recursive: true });
+      writeFileSync(join(root, ...rel.split("/")), readFileSync(join(REPO, ...rel.split("/"))));
+    }
+    assert.throws(() => expectedTemplate(root), /installer check: no file in out\/ can be held to what Git tracks: the source is not a Git checkout/);
+  });
+
+  test("uv starts from a new empty folder outside the checkout, removed after, with no download and no uv configuration read (U8)", () => {
+    const argv = pinnedUv();
+    for (const flag of ["--no-python-downloads", "--no-config", "--no-project"]) assert.ok(argv.includes(flag), flag);
+    const seen = fromEmptyFolder((cwd) => {
+      assert.deepEqual(readdirSync(cwd), []);
+      assert.ok(relative(REPO, cwd).startsWith(".."), cwd);
+      return cwd;
+    });
+    assert.equal(existsSync(seen), false);
+    const checkout = folder();
+    const before = process.env.TMPDIR;
+    mkdirSync(join(checkout, "tmp"));
+    process.env.TMPDIR = join(checkout, "tmp");
+    try {
+      if (tmpdir() === join(checkout, "tmp")) assert.throws(() => fromEmptyFolder(() => 0, checkout), /the temporary folder .* is inside the checkout/);
+    } finally {
+      if (before === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = before;
+    }
   });
 
   test("a source the reader refuses stops the check, with the reader's reason", () => {

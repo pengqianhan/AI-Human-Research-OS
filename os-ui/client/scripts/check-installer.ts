@@ -1,8 +1,10 @@
 // The installer check: what scripts/build.mjs and electron-builder.yml can put into an
-// installer. Bundles are held by place; everything else in out/ is held to a named source
-// by bytes (README.md, "The installer check", says what that leaves open). It reads the
-// checkout's files on disk and starts uv and nothing else (the openers below, on the
-// desktop rows, start the tools that open installers).
+// installer. Bundles are held by place; every other file in out/ is a file Git tracks,
+// byte for byte, or the example's bundle. A check against mistakes, not against code
+// written to defeat it (README.md, "The installer check", says what that leaves open).
+// Node starts uv and nothing else (the openers below, on the desktop rows, start the
+// tools that open installers); what Git tracks comes through the check's Python, by
+// project_git.py's guarded Git.
 //
 //   node scripts/check-installer.ts
 //       out/ (as built), electron-builder.yml, package.json, and none of the entries
@@ -17,12 +19,13 @@
 // The template's expected files come from the command's own reader: the pinned Python
 // loads new_workspace.py and lists, through read_plan and read_source, every file it
 // needs to build with and without the example, with its SHA-256 and executable bit. The
-// check shares no code with the assembler (scripts/workspace-template.ts): its hash, its
-// lookup of uv and of the pin, and its paths are its own, so it reads neither the
-// assembler's code nor its output to know what to expect.
+// check imports nothing from the assembler (scripts/workspace-template.ts): its hash, its
+// lookup of uv and of the pin, and its paths are its own. Both it and the build run
+// os-ui/frontend/plugins/bundled.ts and this checkout's new_workspace.py.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { accessSync, chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, statSync } from "node:fs";
+import { accessSync, chmodSync, closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BUNDLED_IDS } from "../../frontend/plugins/bundled.ts";
@@ -33,13 +36,11 @@ const TEMPLATE = "os-ui/workspace-template";
 
 /** Where out/'s files other than bundles come from, in the checkout. */
 export interface Sources {
-  /** os-ui/frontend: public/ (the renderer's files) and plugins/<id>/ (each plugin's). */
+  /** os-ui/frontend in the checkout, whose public/ and plugins' site/ folders must hold no link (the build copies through one). */
   frontend: string;
-  /** docs/brand/app-icon.png, which the build copies to out/icon.png. */
-  icon: string;
 }
 
-export const SOURCES: Sources = { frontend: join(REPO, "os-ui", "frontend"), icon: join(REPO, "docs", "brand", "app-icon.png") };
+export const SOURCES: Sources = { frontend: join(REPO, "os-ui", "frontend") };
 
 /** The check stops with one of these: one line, no stack. */
 export class CheckError extends Error {}
@@ -66,31 +67,77 @@ export function findProgram(name: string, path: string = process.env.PATH ?? "",
   return null;
 }
 
-/** The pinned Python through uv (`.python-version` at the root), as the check starts it: no download, isolated, no bytecode. */
+/**
+ * The pinned Python through uv (`.python-version` at the root), as the check starts it: no download, no uv
+ * configuration file (--no-config), isolated, no bytecode. Started from an empty folder (fromEmptyFolder).
+ */
 export function pinnedUv(root: string = REPO): string[] {
   const pin = readFileSync(join(root, ".python-version"), "utf8").trim();
   const uv = findProgram("uv");
   if (uv === null) throw new CheckError(`installer check: uv not found on PATH (the expected template is read with uv and Python ${pin})`);
-  return [uv, "run", "--no-project", "--no-python-downloads", "--python", pin, "--", "python", "-I", "-B"];
+  return [uv, "run", "--no-config", "--no-project", "--no-python-downloads", "--python", pin, "--", "python", "-I", "-B"];
 }
 
-/** What the template folder must hold: each source path's SHA-256 and executable bit, and the bundle's path (the one file the map does not hold). */
+/**
+ * `run` with a new empty folder outside the checkout, removed after: the folder uv is started from. uv run takes a
+ * .venv (and a uv.toml or pyproject.toml) from the folder it starts in; an uncommitted one in the checkout would
+ * answer in place of the pinned Python. So every path given to what runs there is absolute.
+ */
+export function fromEmptyFolder<T>(run: (cwd: string) => T, checkout: string = REPO): T {
+  const dir = mkdtempSync(join(tmpdir(), "uv-start-"));
+  try {
+    const inside = relative(resolve(checkout), dir);
+    if (inside === "" || (!inside.startsWith("..") && !isAbsolute(inside))) throw new CheckError(`installer check: the temporary folder ${dir} is inside the checkout; set TMPDIR elsewhere`);
+    return run(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * What the template folder must hold: each source path's SHA-256 and executable bit, and the bundle's path (the one
+ * file the map does not hold); and what Git tracks, by path, of the files out/ is held to (mode and blob id): the
+ * template's sources, docs/brand/app-icon.png, and everything under os-ui/frontend/public/ and os-ui/frontend/plugins/.
+ */
 export interface Expected {
   files: Record<string, [string, boolean]>;
   bundle: string;
+  tracked: Record<string, [string, string]>;
 }
 
-/** The expected template, from new_workspace.py's own reader through the pinned Python (no bytecode, isolated). */
+/** The tracked paths out/ is held to beside the template's: the brand icon, the renderer's public files, the plugins' folders. */
+export const TRACKED_SOURCES = { icon: "docs/brand/app-icon.png", public: "os-ui/frontend/public/", plugins: "os-ui/frontend/plugins/" };
+
+/**
+ * The expected template, from new_workspace.py's own reader through the pinned Python (no bytecode, isolated), and
+ * what Git tracks, by project_git's guarded Git (`ls-files -s`, read-only), the way check_workspace.py's own-content
+ * reads it. A source with no .git, or no Git by project_git's rule, stops the check: then nothing in out/ can be held
+ * to a tracked file.
+ */
 export function expectedTemplate(root: string = REPO): Expected {
   const probe = [
-    "import hashlib, json, sys, types",
+    "import hashlib, json, os, subprocess, sys, types",
     "from pathlib import Path",
     "root, name = Path(sys.argv[1]), sys.argv[2]",
+    "def load(path, as_name):",
+    "    module = types.ModuleType(as_name); module.__file__ = str(path); sys.modules[as_name] = module",
+    "    exec(compile(path.read_bytes(), str(path), 'exec', dont_inherit=True), module.__dict__)",
+    "    return module",
     `script = root / "${TEMPLATE}" / "new_workspace.py"`,
-    "m = types.ModuleType('new_workspace_for_installer_check'); m.__file__ = str(script); sys.modules[m.__name__] = m",
-    "exec(compile(script.read_bytes(), str(script), 'exec', dont_inherit=True), m.__dict__)",
+    "m = load(script, 'new_workspace_for_installer_check')",
     "try:",
-    "    plans = [m.read_plan(script), m.read_plan(script, name)]",
+    "    plans = [m.read_plan(script)]",
+    "    if not os.path.lexists(root / '.git'):",
+    "        print(json.dumps({'git': 'the source is not a Git checkout'})); sys.exit(0)",
+    "    pg = load(root / 'research-skills-hub/open-paper-skills/research-project-manager/scripts/project_git.py', 'project_git_for_installer_check')",
+    "    command, reason = pg.locate(root)",
+    "    if command is None:",
+    "        print(json.dumps({'git': f\"no Git by project_git's rule ({reason})\"})); sys.exit(0)",
+    "    listed = subprocess.run([*command, *pg.guard_args(root / '.git', root), 'ls-files', '-z', '--stage', '--', '.'], cwd=root,",
+    "                            env=pg.git_env(), stdin=subprocess.DEVNULL, capture_output=True, timeout=pg.DEADLINE)",
+    "    if listed.returncode != 0:",
+    "        print(json.dumps({'git': 'git ls-files failed: ' + listed.stderr.decode(errors='replace')[:300]})); sys.exit(0)",
+    "    plans.append(m.read_plan(script, name))",
     `    rels = {"${TEMPLATE}/new_workspace.py", "${TEMPLATE}/manifest.json"}`,
     "    for plan in plans:",
     "        rels |= set(plan.copies) | set(plan.stubs.values())",
@@ -98,14 +145,22 @@ export function expectedTemplate(root: string = REPO): Expected {
     "    for rel in sorted(rels):",
     "        data, executable = m.read_source(root, rel)",
     "        files[rel] = [hashlib.sha256(data).hexdigest(), executable]",
-    "    print(json.dumps({'files': files, 'bundle': plans[1].example.bundle}))",
+    "    tracked = {}",
+    "    for record in listed.stdout.split(b'\\0'):",
+    "        if record:",
+    "            meta, path = record.split(b'\\t', 1)",
+    "            mode, oid, _stage = meta.decode().split()",
+    "            rel = path.decode('utf-8')",
+    `            if rel in rels or rel == ${JSON.stringify(TRACKED_SOURCES.icon)} or rel.startswith((${JSON.stringify(TRACKED_SOURCES.public)}, ${JSON.stringify(TRACKED_SOURCES.plugins)})):`,
+    "                tracked[rel] = [mode, oid]",
+    "    print(json.dumps({'files': files, 'bundle': plans[1].example.bundle, 'tracked': tracked}))",
     "except m.Refused as refused:",
     "    print(json.dumps({'refused': refused.reason, **refused.detail}))",
   ].join("\n");
   const python = pinnedUv(root);
   const name = (JSON.parse(readFileSync(join(root, TEMPLATE, "manifest.json"), "utf8")) as { example: { name: string } }).example.name;
-  // The probe goes in on stdin ("-"), so no OS quotes it as an argument.
-  const done = spawnSync(python[0]!, [...python.slice(1), "-", root, name], { cwd: root, encoding: "utf8", input: probe });
+  // The probe goes in on stdin ("-"), so no OS quotes it as an argument; uv starts from an empty folder.
+  const done = fromEmptyFolder((cwd) => spawnSync(python[0]!, [...python.slice(1), "-", resolve(root), name], { cwd, encoding: "utf8", input: probe, maxBuffer: 64 << 20 }), root);
   let answer: Record<string, unknown>;
   try {
     answer = JSON.parse((done.stdout ?? "").trim().split("\n").at(-1) ?? "") as Record<string, unknown>;
@@ -113,7 +168,24 @@ export function expectedTemplate(root: string = REPO): Expected {
     throw new CheckError(`installer check: new_workspace.py's reader gave no answer (exit ${done.status}): ${(done.stderr ?? "").trim().slice(-300)}`);
   }
   if (answer.refused !== undefined) throw new CheckError(`installer check: new_workspace.py's reader refused the source: ${JSON.stringify(answer)}`);
+  if (answer.git !== undefined) throw new CheckError(`installer check: no file in out/ can be held to what Git tracks: ${String(answer.git)}`);
   return answer as unknown as Expected;
+}
+
+/** Git's id for a file's bytes (`git hash-object`), computed here. */
+export function blobId(file: string): string {
+  const data = readFileSync(file);
+  return createHash("sha1").update(`blob ${data.length}\0`).update(data).digest("hex");
+}
+
+/** A tracked entry that is a regular file (not a link, not a submodule). */
+const REGULAR = ["100644", "100755"];
+
+/** A file of out/ held to the file Git tracks at `rel`, byte for byte: null, or the line that says why not. */
+function heldToTracked(expected: Expected, file: string, outRel: string, rel: string): string | null {
+  const entry = expected.tracked[rel];
+  if (entry === undefined || !REGULAR.includes(entry[0])) return `out/${outRel}: no file Git tracks at ${rel} to come from`;
+  return blobId(file) === entry[1] ? null : `out/${outRel}: not the bytes of the tracked ${rel}`;
 }
 
 /**
@@ -158,8 +230,8 @@ function entries(folder: string): [string, Kind][] {
 
 /**
  * The template folder against the expected map: every file it names, with its bytes (SHA-256) and executable bit,
- * the bundle as a regular file, and nothing else; no link, nothing but files and folders. On Windows the executable
- * bit is not compared: neither Node nor Python reports one there for these files.
+ * and the bytes Git tracks at its path; the bundle as a regular file, and nothing else; no link, nothing but files
+ * and folders. On Windows the executable bit is not compared: neither Node nor Python reports one there for these files.
  */
 export function checkTemplate(folder: string, expected: Expected, platform: NodeJS.Platform = process.platform): string[] {
   const problems: string[] = [];
@@ -180,6 +252,8 @@ export function checkTemplate(folder: string, expected: Expected, platform: Node
     const path = join(folder, ...rel.split("/"));
     if (sha256(path) !== want[0]) problems.push(`workspace-template/${rel}: not the source's bytes`);
     if (platform !== "win32" && Boolean(lstatSync(path).mode & 0o100) !== want[1]) problems.push(`workspace-template/${rel}: not the source's executable bit`);
+    const tracked = expected.tracked[rel];
+    if (tracked === undefined || !REGULAR.includes(tracked[0]) || blobId(path) !== tracked[1]) problems.push(`workspace-template/${rel}: not the file Git tracks at ${rel}, byte for byte`);
   }
   for (const rel of [...Object.keys(expected.files), expected.bundle]) {
     if (!seen.has(rel)) problems.push(`workspace-template/${rel}: missing`);
@@ -199,36 +273,14 @@ export const OUT_TOP: Record<string, "file" | "dir"> = {
   "workspace-template": "dir",
 };
 
-/** `rel` below `root` as a regular file reached through no link (lstat at each name), or null. */
-function plainFile(root: string, rel: string): string | null {
-  const parts = rel.split("/");
-  let path = root;
-  for (const [i, part] of parts.entries()) {
-    path = join(path, part);
-    try {
-      if (kindOf(path) !== (i < parts.length - 1 ? "dir" : "file")) return null;
-    } catch {
-      return null;
-    }
-  }
-  return path;
-}
-
-/** A file of out/ held to the source file it is copied from, by bytes: null, or the line that says why not. */
-function heldTo(file: string, outRel: string, root: string, rel: string, label: string): string | null {
-  const source = plainFile(root, rel);
-  if (source === null) return `out/${outRel}: no regular file at ${label}${rel} to come from`;
-  return sha256(file) === sha256(source) ? null : `out/${outRel}: not the bytes of ${label}${rel}`;
-}
-
 /**
  * out/ as built. Bundles are held by place: main.cjs, preload.cjs (and their maps, which the package leaves out),
- * renderer/index.html and renderer/assets/**, and each plugin's site/main.js where its source is site/main.ts.
- * Everything else is held to a named source by bytes: icon.png to docs/brand/app-icon.png; every other file of
- * renderer/ to the frontend's public/ at the same path; every other file of plugins/<id>/ to the frontend's
- * plugins/<id>/ at the same path; the template to the expected map. Also: exactly OUT_TOP at the top; plugins/ exactly
- * the bundled ids; no link or other kind; no file named as WALKER_DROPS; no file with a second name (a hard link); and
- * no link under the frontend's public/ or a plugin's site/ in the checkout, which the build would copy through.
+ * renderer/index.html and renderer/assets/**, and each plugin's site/main.js where Git tracks its site/main.ts.
+ * Everything else is held to a file Git tracks, byte for byte (an untracked or ignored file on disk is no source):
+ * icon.png to docs/brand/app-icon.png; every other file of renderer/ to os-ui/frontend/public/ at the same path; every
+ * other file of plugins/<id>/ to os-ui/frontend/plugins/<id>/ at the same path; the template to the expected map.
+ * Also: exactly OUT_TOP at the top; plugins/ exactly the bundled ids; no link or other kind; no file named as
+ * WALKER_DROPS; no file with a second name (a hard link); and no link under the checkout's public/ or a plugin's site/.
  */
 export function checkOut(out: string, expected: Expected, ids: readonly string[] = BUNDLED_IDS, platform: NodeJS.Platform = process.platform, sources: Sources = SOURCES): string[] {
   if (!existsSync(out)) return [`${out}: missing (run the build first)`];
@@ -241,8 +293,8 @@ export function checkOut(out: string, expected: Expected, ids: readonly string[]
   }
   for (const name of Object.keys(OUT_TOP)) if (!top.has(name)) problems.push(`out/${name}: missing`);
   if (top.get("icon.png") === "file") {
-    const icon = kindOf(sources.icon) === "file" && sha256(join(out, "icon.png")) === sha256(sources.icon);
-    if (!icon) problems.push("out/icon.png: not the bytes of docs/brand/app-icon.png");
+    const problem = heldToTracked(expected, join(out, "icon.png"), "icon.png", TRACKED_SOURCES.icon);
+    if (problem !== null) problems.push(problem);
   }
   for (const [rel, kind] of entries(out)) {
     const name = rel.split("/").at(-1)!;
@@ -257,13 +309,13 @@ export function checkOut(out: string, expected: Expected, ids: readonly string[]
     if (rel.startsWith("renderer/")) {
       const inner = rel.slice("renderer/".length);
       if (inner === "index.html" || inner.startsWith("assets/")) continue; // vite's bundle, held by place
-      const problem = heldTo(path, rel, sources.frontend, `public/${inner}`, "the frontend's ");
+      const problem = heldToTracked(expected, path, rel, `${TRACKED_SOURCES.public}${inner}`);
       if (problem !== null) problems.push(problem);
     } else if (rel.startsWith("plugins/")) {
       const [, id, ...rest] = rel.split("/");
       const inner = rest.join("/");
-      if (inner === "site/main.js" && plainFile(sources.frontend, `plugins/${id}/site/main.ts`) !== null) continue; // esbuild's bundle, held by place
-      const problem = heldTo(path, rel, sources.frontend, `plugins/${id}/${inner}`, "the frontend's ");
+      if (inner === "site/main.js" && expected.tracked[`${TRACKED_SOURCES.plugins}${id}/site/main.ts`] !== undefined) continue; // esbuild's bundle, held by place
+      const problem = heldToTracked(expected, path, rel, `${TRACKED_SOURCES.plugins}${id}/${inner}`);
       if (problem !== null) problems.push(problem);
     }
   }

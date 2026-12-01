@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
-import { BuildError, TEMPLATE, assemble, pathProblem } from "../scripts/workspace-template.ts";
+import { BuildError, REPO, TEMPLATE, assemble, fromEmptyFolder, pathProblem, uvPython } from "../scripts/workspace-template.ts";
+import { relative } from "node:path";
 
 const roots: string[] = [];
 after(() => {
@@ -41,6 +42,17 @@ describe("the assembler's path rules", () => {
     assert.throws(() => assemble(box, dest, manifest(["a.txt", "../m-outside.txt"])), (error: unknown) => error instanceof BuildError && /"\.\.\/m-outside\.txt" is not a path the manifest may name \(dotdot\)/.test(error.message));
     assert.equal(existsSync(dest), false, "something was copied before the refusal");
     assert.deepEqual(readdirSync(dirname(box)).sort(), ["m-outside.txt", "source"]);
+  });
+
+  test("uv is started with no download and no uv configuration read, from a new empty folder outside the checkout, removed after (U8)", () => {
+    const argv = uvPython("3.12");
+    for (const flag of ["--no-python-downloads", "--no-config", "--no-project"]) assert.ok(argv.includes(flag), flag);
+    const seen = fromEmptyFolder((cwd) => {
+      assert.deepEqual(readdirSync(cwd), []);
+      assert.ok(relative(REPO, cwd).startsWith(".."), cwd);
+      return cwd;
+    });
+    assert.equal(existsSync(seen), false);
   });
 
   test("the rules are new_workspace.py's path_problem, in its order", () => {

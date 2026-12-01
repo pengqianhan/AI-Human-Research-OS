@@ -23,9 +23,10 @@
 // pinned one, through uv (as the client runs it), and no program is the macOS shim.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync } from "node:fs";
 import type { Stats } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { which } from "../src/main/python.ts";
 
@@ -116,11 +117,30 @@ export function assemble(root: string, dest: string, manifest: Manifest = readMa
   return files;
 }
 
-/** The pinned Python through uv, found as the client finds it (never the macOS shim): the command prefix, with -I -B. */
+/**
+ * The pinned Python through uv, found as the client finds it (never the macOS shim): the command prefix, with -I -B.
+ * No download, and no uv configuration file read (--no-config); started from an empty folder (fromEmptyFolder).
+ */
 export function uvPython(pin: string): string[] {
   const uv = which("uv", process.env.PATH ?? "");
   if (uv === null) throw new BuildError(`build: uv not found on PATH (the workspace template's bundle is built with uv and Python ${pin})`);
-  return [uv, "run", "--no-project", "--no-python-downloads", "--python", pin, "--", "python", "-I", "-B"];
+  return [uv, "run", "--no-config", "--no-project", "--no-python-downloads", "--python", pin, "--", "python", "-I", "-B"];
+}
+
+/**
+ * `run` with a new empty folder outside the checkout, removed after: the folder uv is started from. uv run takes a
+ * .venv (and a uv.toml or pyproject.toml) from the folder it starts in, and an uncommitted one in the checkout would
+ * answer in place of the pinned Python. So every path given to what runs there is absolute.
+ */
+export function fromEmptyFolder<T>(run: (cwd: string) => T): T {
+  const dir = mkdtempSync(join(tmpdir(), "uv-start-"));
+  try {
+    const inside = relative(REPO, dir);
+    if (inside === "" || (!inside.startsWith("..") && !isAbsolute(inside))) throw new BuildError(`build: the temporary folder ${dir} is inside the checkout; set TMPDIR elsewhere`);
+    return run(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 export interface CommandRun {
@@ -129,14 +149,16 @@ export interface CommandRun {
   events: Record<string, unknown>[];
 }
 
-/** new_workspace.py through `python` with --json: its exit and events. Its stderr (a log for people) passes through. */
-export function runCommand(python: string[], script: string, args: string[], cwd: string): CommandRun {
-  const done = spawnSync(python[0]!, [...python.slice(1), script, ...args, "--json"], {
-    cwd,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "inherit"],
-    maxBuffer: 64 << 20,
-  });
+/** new_workspace.py through `python` with --json, started from an empty folder: its exit and events. Its stderr (a log for people) passes through. */
+export function runCommand(python: string[], script: string, args: string[]): CommandRun {
+  const done = fromEmptyFolder((cwd) =>
+    spawnSync(python[0]!, [...python.slice(1), resolve(script), ...args, "--json"], {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "inherit"],
+      maxBuffer: 64 << 20,
+    }),
+  );
   const events: Record<string, unknown>[] = [];
   for (const line of (done.stdout ?? "").split("\n")) {
     if (line.trim() === "") continue;
@@ -159,7 +181,7 @@ function tokens(event: Record<string, unknown>): string {
 
 /** The example's bundle, built by the checkout's new_workspace.py into `out`; the done event. */
 export function buildBundle(root: string, out: string, python: string[], pin: string): Record<string, unknown> {
-  const run = runCommand(python, join(root, TEMPLATE, "new_workspace.py"), ["--build-example-bundle", out], root);
+  const run = runCommand(python, join(root, TEMPLATE, "new_workspace.py"), ["--build-example-bundle", resolve(out)]);
   const last = run.events.at(-1);
   if (last?.event === "done") return last;
   if (last?.event === "failed") throw new BuildError(`build: the example's bundle: ${String(last.reason)} ${tokens(last)}`.trimEnd());
@@ -215,7 +237,7 @@ export function tools(python: string[], root: string = REPO): string[] {
     "print('git (project_git)', git, version)",
   ].join("\n");
   const pg = join(root, "research-skills-hub/open-paper-skills/research-project-manager/scripts/project_git.py");
-  const done = spawnSync(python[0]!, [...python.slice(1), "-c", probe, pg], { cwd: root, encoding: "utf8" });
+  const done = fromEmptyFolder((cwd) => spawnSync(python[0]!, [...python.slice(1), "-c", probe, resolve(pg)], { cwd, encoding: "utf8" }));
   return [`uv ${python[0]}`, ...(done.stdout ?? "").trim().split("\n"), ...(done.status === 0 ? [] : [`probe failed: ${done.stderr}`])];
 }
 
@@ -244,7 +266,7 @@ export function compareBuilds(folder: string, scratch: string, root: string = RE
     const done: Record<string, Record<string, unknown>> = {};
     for (const [from, source] of [["template", folder], ["checkout", root]] as const) {
       const target = join(scratch, `${from}-${mode}`);
-      const run = runCommand(python, join(source, TEMPLATE, "new_workspace.py"), [target, ...extra], scratch);
+      const run = runCommand(python, join(source, TEMPLATE, "new_workspace.py"), [resolve(target), ...extra]);
       const last = run.events.at(-1) ?? {};
       console.log(`template: ${mode} from the ${from}: ${JSON.stringify(last)}`);
       if (last.event !== "done") return false;
