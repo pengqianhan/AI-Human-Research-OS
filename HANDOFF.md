@@ -460,7 +460,7 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       under `projects-folder/nanochat_cpu/` must set the new pin in the
       [manifest](os-ui/workspace-template/manifest.json), or CI fails and
       prints it (README, "When the example changes"). **A limit of both stages, closed on the Human Owner's word of
-      2026-12-02 (「Python 自己建空仓库」, branch `init-without-git`):** when
+      2026-12-02 (「Python 自己建空仓库」, pull request #83, merged):** when
       the target's parent is a folder another agent can write, a `.git`
       holding only a config, planted in the build folder, made `git init`
       run a hook that config names (from Git 2.54). Now no Git runs `init`:
@@ -481,9 +481,7 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       whether a new workspace gets a `LICENSE`; the authorship lines that
       end two shipped skills' `SKILL.md`; the example commit's author, date,
       and message; whether the example ships with this workspace's instance
-      lines (design §8 Q2, default: as it is);
-      and, at PR 8, what the app does with a target whose parent another
-      agent can write. On the Human Owner's word of 2026-12-01
+      lines (design §8 Q2, default: as it is). On the Human Owner's word of 2026-12-01
       (「开始 PR 7」) **design §7's PR 7, pull request #81:** the client's
       build assembles `out/workspace-template/` (the manifest's files and
       the example's bundle: a source root with no `.git`), the installer
@@ -501,15 +499,36 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       starting folder or a parent of it, an activated environment
       (`VIRTUAL_ENV`), or `CONDA_PREFIX`, each of the pinned version,
       answers in place of uv's managed Python. The build and the check
-      start uv from an empty folder without those two variables; the app
-      does neither, and the screen that runs `new_workspace.py` from the
-      installed folder has to decide the same question. **Waiting on the
+      start uv from an empty folder without those two variables. PR 8's
+      New workspace does the same (below); a workspace's own generator
+      still starts from inside the workspace. **Waiting on the
       Human Owner from PR 7:** whether the check gets a job of its own on a
       fresh checkout (what would hold against a hostile build script);
       whether CI keeps uploading installers as 14-day workflow artifacts,
       which any signed-in GitHub user can download from a public
       repository; a `.gitattributes` line-ending rule in place of the
-      Windows rows' `core.autocrlf false`. Next,
+      Windows rows' `core.autocrlf false`. On the Human Owner's word of
+      2026-12-02 (「我都合并了，继续后面的工作」) **design §7's PR 8, branch
+      `step3-first-run-screens`, in three stages** by the directing agent's
+      split. The mockup was revised first and its three open items chosen
+      (row "PR 8 screens" in Decisions). **Stage 1 is built:**
+      [`src/main/newWorkspace.ts`](os-ui/client/src/main/newWorkspace.ts)
+      runs the installed template's `new_workspace.py` (uv with the
+      template's pin from an empty start folder under the app's user-data
+      folder, or a system Python of 3.12 or later), into the folder the
+      app's own chooser returned; the renderer sends `{ example }` and never
+      a path; a workspace the run made opens without the trust question.
+      The words are in one module,
+      [`src/lib/newWorkspace.ts`](os-ui/frontend/src/lib/newWorkspace.ts).
+      **No page calls it yet.** Not started: stage 2 (Settings' rows: Git
+      required from 2.45, the name and email row; "Open Workspace…") and
+      stage 3 (the Welcome page, New workspace as page and dialog, the
+      no-projects page, with their end-to-end cases). The pull request
+      stays a draft until all three stages are in and a second agent has
+      attacked it. **Waiting on the Human Owner from PR 8:** sentences for
+      the outcomes the mockup has none for (a workspace made but not
+      confirmed, or made somewhere else than chosen; a run that died after
+      it began; a build folder that may remain after a forced stop). Next,
       in this repository: step 3's remaining pull requests, each page after
       its mockup. Every step 3 pull request that adds or removes a product file
       updates [`os-build/import/manifest.json`](os-build/import/manifest.json)
@@ -1070,6 +1089,7 @@ and third-party plugins may not ship host-side code although Q29 said 「允许�
 | Refresh command | Stage 3 of PR 6, on the same word; design §5.1's "one narrow command". Defaults taken by the agents, reported, not yet confirmed: it refreshes exactly the manifest's `copies.files` and never a stub, the example, the generated page, a skill link, or anything under a `.git`; the workspace is trusted as the person's own, so a process writing it during a refresh is outside what the command claims, while a link present at the start is refused and never followed; a look at every copy precedes any write, then the writes go file by file, each a new file renamed onto its name; `--dry-run` lists and writes nothing; the person's own edits to a copy are overwritten (the command runs no Git); a target without the app's three markers is refused, so a refresh does not restore a deleted `harness.py` or `generate.py`; a copy with a second name is replaced at its name; no record of past refreshes, no power-loss protection, and where links could not be made the copies written in their place are noted, not refreshed | Remove the refresh block at the end of `new_workspace.py`, `--refresh` and `--dry-run` from its arguments, the `refresh` check in `check_workspace.py`, `tests/test_refresh.py` with its count in the kit's manifest, and the README section |
 | Installer carries the workspace template | On the Human Owner's word of 2026-12-01 (「开始 PR 7」) for design §7's PR 7. Defaults taken by the agents, reported, not yet confirmed: the build makes the example's bundle with uv and the pinned Python only, with no system-Python fallback, so building the client needs uv, that Python, and Git in a checkout; the project template's three `.gitkeep` files reach a workspace as stubs, because the packager drops that name from every folder it copies, so `--refresh` no longer restores them and `check_workspace.py`'s `own-content` lets a file holding only whitespace equal a tracked one; the Windows desktop rows check out with `core.autocrlf false` rather than a `.gitattributes` rule; the installer check holds bundles by place and every other file of `out/` to the file Git tracks, runs in the build's own job, and trusts code that runs during the build or the check (a separate job on a fresh checkout would not; not built); no rule about source maps inside the renderer's assets | Remove the template block in `scripts/build.mjs`, `scripts/workspace-template.ts` and `scripts/check-installer.ts` with their tests, the `extraResources` entry and the `files` exclusion in `electron-builder.yml`, the client step in `ci.yml` and in the kit's edition, and the template and installer steps in `desktop.yml`. The three stubs can stay, or return to the manifest's `copies` with their `stubs/` files removed |
 | Empty repository written by Python | On the Human Owner's word of 2026-12-02 (「Python 自己建空仓库」), chosen over passing only Git 2.55's `hook.reference-transaction.enabled=false`, which would have left Apple Git 2.54 open. No Git runs `init` for a new workspace, its example, or a project: [`project_git.py`](research-skills-hub/open-paper-skills/research-project-manager/scripts/project_git.py)'s `make_empty_repository` writes what a guarded `git init` writes, and the clean-init check still decides. Git is still found and held to 2.45 first, so the events, steps, and reasons keep their names. Defaults taken by the agents, reported, not yet confirmed: an entry already in the way is `git-not-clean` (`not-clean` for a project) and another refusal of the OS is `cannot-write` (`failed`); the reason texts that still say "Git" are left as they are; `init_command` stays as the oracle a test runs on every desktop row; on Windows the writer writes `symlinks = false` without probing and marks `.git` hidden, as Git for Windows 2.56.1 was seen to do on two CI rows. A second agent attacked it in two passes and could not make a program run; what it found beside the claim (a folder link can still end a build `done`, as before the change) is in the template README's Limits. | Restore the three `_run(init_command…)` calls (one in `project_git.py`, two in [`new_workspace.py`](os-ui/workspace-template/new_workspace.py)) and the known-limit test, and put the first sub-bullet back in the template README's Limits. |
+| PR 8 screens | Chosen by the Human Owner on 2026-12-02 from the revised clickable mockup [`os-ui/mockups/step3/workspace.html`](os-ui/mockups/step3/workspace.html), after each item was set out in full, by accepting its three recommendations (「全按推荐」). **The folder's place (F): C, warn.** Where the folder that will hold the new workspace is in a temporary folder or inside another workspace, the page shows a warning and Create stays enabled; nothing is refused for it. Not chosen: A (one line always, no check) and B (the same rule with Create disabled). **The Folder field: Choose… only.** The path comes from the app's own chooser and stays in the main process; the renderer never sends one. **The new sentences: as the mockup draws them** (those tagged "new" there), kept in one module, [`src/lib/newWorkspace.ts`](os-ui/frontend/src/lib/newWorkspace.ts). The directing agent's own defaults, for the pull request to list: Git below 2.45 refuses before anything starts; uv runs with `--no-config` from an empty start folder under the app's user-data folder and may fetch the pinned Python at Create; without uv, a system Python of 3.12 or later; on quit the app waits up to 30 s for a running build, then stops it. The warning sees only those two kinds of place: any other folder another program can write gets none. | B is the same rule with Create disabled; the end-to-end tests' temporary targets then need a seam. Typing a path is one more argument on the bridge with its own checks in the main process. A sentence is a one-file edit in the words module. |
 
 ## Deviations from the original plan
 
