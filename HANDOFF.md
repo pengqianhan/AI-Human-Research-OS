@@ -521,7 +521,7 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       a path; a workspace the run made opens without the trust question.
       The words are in one module,
       [`src/lib/newWorkspace.ts`](os-ui/frontend/src/lib/newWorkspace.ts).
-      **No page calls it yet.** **Stage 2 is built:** the prerequisite
+      **Stage 2 is built:** the prerequisite
       rows ([`src/main/doctor.ts`](os-ui/client/src/main/doctor.ts), words
       in [`src/lib/prerequisites.ts`](os-ui/frontend/src/lib/prerequisites.ts)):
       Git required from 2.45, a Git name and email row that reads the
@@ -536,15 +536,29 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       rename for a real folder (the README's "replaced afterwards", now
       after one click). **Not yet seen to work:** uv fetching the pinned
       Python at Create (`uv python install`), which the tester's path
-      needs; no test here or in CI reaches it. A second attack pass
-      follows, on the fixes and on the name and email reader. Not started: stage 3
-      (the Welcome page, New workspace as page and dialog, the no-projects
-      page, with their end-to-end cases, one of them for the top-frame
-      check on the new calls). **Waiting on the Human Owner from PR 8:**
-      five sentences the mockup has none for (a workspace made but not
+      needs; no test here or in CI reaches it. **Stage 3 is built:** the
+      Welcome page, New workspace as the page after it and as the File
+      menu's dialog (File → New Workspace…), and Home with no projects
+      ([`src/components/FirstRun.tsx`](os-ui/frontend/src/components/FirstRun.tsx),
+      rules in [`src/lib/firstRun.ts`](os-ui/frontend/src/lib/firstRun.ts)),
+      with seven end-to-end cases, one of them the top-frame check on the
+      new calls, and a tenth bridge call, `showLog()`, for "Show log".
+      **The second attack pass (at `bba1a72`) is open:** the name and email
+      reader held, and five findings wait for fix round 2 (pull request
+      #84's description, "Attacked again"): a link at the chosen folder's
+      parent still opens another folder; with no Python of the pin under
+      uv's care, the find runs every Python on `PATH`; the quit latch
+      outlives a quit that did not happen; "ready" can disagree with
+      Create (a Git that prints no version; no network for the fetch);
+      control characters reach the name and email row, and a `.git` in
+      the user-data folder is read. **Next for PR 8:** fix round 2, with a
+      `desktop.yml` step that runs the real fetch on the six rows; then a
+      third attack pass, on the screens and those fixes; the pull request
+      stays a draft until then. **Waiting on the Human Owner from PR 8:**
+      six sentences the mockup has none for (a workspace made but not
       confirmed, or made somewhere else than chosen; a run that stopped
       after it began; a build folder that may remain; a place the app's
-      own look refuses). Next,
+      own look refuses; a fetch of Python that failed). Next,
       in this repository: step 3's remaining pull requests, each page after
       its mockup. Every step 3 pull request that adds or removes a product file
       updates [`os-build/import/manifest.json`](os-build/import/manifest.json)
