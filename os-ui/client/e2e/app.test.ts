@@ -4612,14 +4612,26 @@ async function waitForHome(page: Page): Promise<void> {
   await screen(page, "home").getByRole("heading", { name: "Home", exact: true }).waitFor();
 }
 
+/** Create, then Home in the new workspace; a failure stays on the form, and fails the case with its sentence at once. */
+async function createAndWaitForHome(page: Page, form: Locator): Promise<void> {
+  await form.getByRole("button", { name: "Create", exact: true }).click();
+  const failure = form.getByTestId("new-workspace-failure");
+  await Promise.race([
+    waitForHome(page),
+    failure.waitFor({ timeout: 180_000 }).then(
+      async () => assert.fail(`Create failed: ${await failure.textContent()}`),
+      () => undefined, // the page reloaded (or the app closed) first
+    ),
+  ]);
+}
+
 /** Makes a workspace from S1 without the example, and waits for the window to open it on Home. */
 async function createFromWelcome(run: FirstRun, target: string, example = false): Promise<void> {
   const card = await toNewWorkspacePage(run.page);
   await chooseFolder(run.app, card, target);
   const box = card.getByRole("checkbox");
   if ((await box.isChecked()) !== example) await box.click();
-  await card.getByRole("button", { name: "Create", exact: true }).click();
-  await waitForHome(run.page);
+  await createAndWaitForHome(run.page, card);
 }
 
 /** A check's report before a workspace is open, every row ok but those given, with New workspace's blocker. */
@@ -4850,8 +4862,7 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
       await card.locator('[data-tone="warn"]').filter({ hasText: "This folder is in a temporary folder, where other programs can write. A folder only you use is safer." }).waitFor();
       await card.getByRole("checkbox").click();
       assert.equal(await card.getByRole("checkbox").isChecked(), false);
-      await card.getByRole("button", { name: "Create", exact: true }).click();
-      await waitForHome(page);
+      await createAndWaitForHome(page, card);
       // S6: no project, and the sentence that says how to start one.
       await screen(page, "home").getByTestId("no-projects").filter({ hasText: "No projects yet. Ask the root agent to start one, for example: Start a project called …" }).waitFor();
       assert.deepEqual(await asked(app), [], "no trust question for the folder the app made");
@@ -4972,10 +4983,9 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
       const target = join(place, "with-example");
       await chooseFolder(app, dialog, target);
       assert.equal(await dialog.getByRole("checkbox").isChecked(), true, "the example is ticked by default");
-      await dialog.getByRole("button", { name: "Create", exact: true }).click();
       // The window reloads into the new workspace: Home shows the example's card.
-      await page.getByRole("button", { name: "Open workspace: nanochat_cpu" }).waitFor({ timeout: 180_000 });
-      await waitForHome(page);
+      await createAndWaitForHome(page, dialog);
+      await page.getByRole("button", { name: "Open workspace: nanochat_cpu" }).waitFor({ timeout: 60_000 });
       assert.deepEqual(await asked(app), [], "no trust question for either folder the app made");
       assert.deepEqual(await fetches(app), [], "no Python was fetched");
       const settings = JSON.parse(readFileSync(join(run.dirs[1]!, "settings.json"), "utf8")) as { workspace: string };
