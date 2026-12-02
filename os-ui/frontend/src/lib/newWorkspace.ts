@@ -1,9 +1,11 @@
 /**
- * The words of New workspace (os-build/step3-split-and-git.md §6 S2), in one
- * place so that a change of words is a one-file edit. They are the words of
- * the mockup os-ui/mockups/step3/workspace.html (its `W` and `N` tables),
- * which the Human Owner accepted as drawn on 2026-12-02. No screen shows
- * them yet.
+ * The words of the Welcome page, New workspace, and Home's no-projects line
+ * (os-build/step3-split-and-git.md §6 S1, S2, S6), in one place so that a
+ * change of words is a one-file edit. They are the words of the mockup
+ * os-ui/mockups/step3/workspace.html (its `W`, `T`, and `N` tables), which the
+ * Human Owner accepted as drawn on 2026-12-02. The screens are
+ * src/components/FirstRun.tsx and src/pages/HomePage.tsx; which sentence
+ * shows, and what disables a button, is firstRun.ts.
  *
  * `failureLines` maps an outcome of Create to its sentences: every reason code
  * new_workspace.py can give on the route the app uses (a build, with or
@@ -23,7 +25,33 @@ export const WORDS = {
   copyingFiles: "Copying files…",
   makingExample: "Making the example's repository…",
   readingWorkspace: "Reading the workspace…",
+  // S1, the Welcome page (W; the app's name as the rename row has it)
+  s1Title: "Start with a workspace",
+  s1Sentence: "SuperResearch OS has no model of its own: it starts your own Claude Code or Codex, on your own plan.",
+  newButton: "New workspace…",
+  openButton: "Open a workspace…",
+  // S2, New workspace (W)
+  newHeading: "New workspace",
+  folderLabel: "Folder",
+  choose: "Choose…",
+  example: "Add the example project nanochat_cpu (a three-minute training run; it downloads about 0.4 GB when you run it)",
+  listLabel: "Will be written",
+  list: "agent scripts, five skills, empty memory, ideas, inbox and paper wiki, the project template, and the example as its own Git repository",
+  listNoExample: "agent scripts, five skills, empty memory, ideas, inbox and paper wiki, and the project template",
+  gitLine: "The workspace and the example are Git repositories. Nothing is committed under your name.",
+  gitLineNoExample: "The workspace is a Git repository. Nothing is committed under your name.",
+  noIdent: "Your Git name and email are not set; you will need them to commit your own work (see Git name and email below).",
+  nested: "This folder is inside the Git repository at <path>; the new workspace will be a repository inside it.",
+  create: "Create",
+  cancel: "Cancel",
+  showLog: "Show log",
+  // S6, Home with no projects (W)
+  s6: "No projects yet. Ask the root agent to start one, for example: Start a project called …",
+  // The built app's words the mockup shows on S1 and S2 (doctor.ts and python.ts; DesktopStatus.tsx)
+  noPython: "uv not found and no Python 3.11+ on PATH",
+  howToInstall: "How to install",
   // N (new, proposed with the mockup's PR 8 revision)
+  noFolderYet: "No folder chosen yet.",
   chooserTitle: "Choose a folder for the new workspace",
   chooserButton: "Choose",
   oldGit: "Git <v> is too old: SuperResearch OS needs Git 2.45 or later. Install a newer Git, then Check again.",
