@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI-Human Research OS · Step 3 mockup · New workspace and run commits</title>
+<title>SuperResearch OS · Step 3 mockup · New workspace and run commits (PR 8 revision)</title>
 <link rel="icon" href="data:,"><!-- an empty inline icon, so nothing asks for /favicon.ico -->
 <!--
   Clickable mockup of step 3's screens, S1 to S6 of os-build/step3-split-and-git.md §6,
@@ -18,6 +18,15 @@
   Conversations are samples and hashes are made up; nothing reads or writes Git.
   Open it from disk by double-click: no server, no network, no external file.
   Choices are kept in the address after #, e.g. #screen=project&s5=B&state=nogit.
+
+  PR 8 revision, chosen by the Human Owner on 2026-12-02: F is C, the Folder is chosen by
+  Choose… only, and the new sentences stand as drawn. The choices of 2026-11-26 are
+  preselected too (S1 with S2 A, S3 B, S5 A). Added for PR 8: F, the new workspace's folder when
+  another program can write the folder that holds it (A, B, C; C preselected); the Folder
+  field shown, not typed; Git older than 2.45; every failure of Create, each with Show log; the
+  progress lines in new_workspace.py's own order (EXAMPLE_STEPS, STEPS), with a first line for
+  the wait before its first event; the name SuperResearch OS where HANDOFF's "App rename" row
+  puts it. Words not approved before are tagged "new" in the strip and listed in the notes.
 -->
 <style>
 /* ================= tokens: mockup C's, plus the app's signal/danger/bubble (index.css) ================= */
@@ -118,6 +127,18 @@ code,.mono{font-family:var(--mono);font-size:.92em}
 .mock-toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,14px);opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;background:var(--mk-bg);color:var(--mk-ink);border:1.5px dashed var(--mk-line);padding:8px 14px;border-radius:10px;font:12.5px/1.4 var(--sans);box-shadow:var(--sh2);z-index:90;max-width:min(620px,92vw)}
 .mock-toast.show{opacity:1;transform:translate(-50%,0)}
 .mock-inline{margin:8px 0 0;padding:8px 10px;border:1.5px dashed var(--mk-line);border-radius:9px;background:var(--mk-bg);color:var(--mk-ink);font:12px/1.4 var(--sans)}
+/* PR 8 revision: the words on show, each tagged by where it comes from (mockup chrome) */
+.mock-say{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;font-size:11.5px;padding-top:4px;border-top:1px dashed rgba(91,68,22,.35)}
+.mock-say .w{display:inline-flex;align-items:baseline;gap:5px;max-width:100%}
+.mock-say .w q{font-style:italic}
+.tagc{display:inline-block;font:800 9px/1 var(--sans);letter-spacing:.05em;text-transform:uppercase;padding:2px 5px;border-radius:99px;border:1px solid var(--mk-ink);white-space:nowrap;vertical-align:1px}
+.tagc.new{background:var(--mk-ink);color:#fbf3df}
+.tagc.design{background:#fffaf0;color:var(--mk-ink)}
+.tagc.renamed{background:#fffaf0;color:var(--mk-ink);border-style:dashed}
+.tagc.today{background:#efe2c2;color:var(--mk-ink);border-color:transparent}
+.mock-panel table{border-collapse:collapse;width:100%;margin:0 0 8px;font:12.5px/1.45 var(--sans)}
+.mock-panel th,.mock-panel td{border-top:1px dashed rgba(91,68,22,.3);padding:4px 6px;text-align:left;vertical-align:top}
+.mock-panel th{font:800 10.5px var(--sans);letter-spacing:.06em;text-transform:uppercase}
 
 /* ================= the app ================= */
 .app{position:relative;flex:1;min-height:0;display:grid;grid-template-columns:var(--sbw) minmax(0,1fr);transition:grid-template-columns .18s ease}
@@ -209,6 +230,8 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
 .inp{flex:1 1 260px;min-width:0;font:13px var(--mono);background:var(--paper);padding:9px 12px;border-radius:9px;border:0;box-shadow:inset 0 0 0 1px var(--line2);color:var(--ink)}
 .inp:focus{outline:none;box-shadow:inset 0 0 0 1.5px var(--accent)}
 .inp:disabled{color:var(--muted)}
+.inp.ro{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}/* the chosen folder, shown and not typed */
+.inp.ro.empty{font-family:var(--sans);color:var(--muted)}
 .fmsg{margin:6px 0 0;font-size:13px}
 .check{display:flex;gap:9px;align-items:flex-start;margin-top:16px;font:14px/1.45 var(--sans);color:var(--ink);cursor:pointer}
 .check input{margin:3px 0 0;width:15px;height:15px;accent-color:var(--accent);flex:none}
@@ -458,6 +481,8 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
   <div class="mock-alt" id="mockAlt"></div>
   <!-- the picked failure state and the screens it changes -->
   <div class="mock-state" id="mockState" hidden></div>
+  <!-- PR 8 revision: the sentences of what is on show, each tagged new or from the design -->
+  <div class="mock-say" id="mockSay" hidden></div>
   <!-- the failure states: one at a time -->
   <div class="mock-pop" id="statesPop" role="dialog" aria-label="Failure states, mockup only" hidden></div>
 </div>
@@ -474,10 +499,35 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
   <div class="mock-panel">
     <header><h2 id="notesTitle">Mockup only · Notes on this mockup</h2><button type="button" class="mock-btn" id="notesClose">Close</button></header>
     <div class="body" tabindex="0">
+      <h3>This revision, for PR 8</h3>
+      <ul>
+        <li>A copy of the mockup the Human Owner chose from on 2026-11-26, revised for PR 8. Their three choices of that day are preselected: S1 with S2 A, S3 B, S5 A. On 2026-12-02 they chose this revision's three open items as recommended: F is C, the Folder is chosen by Choose… only, and the new sentences stand as drawn. The other alternatives are still one click away.</li>
+        <li>New switches. On S2, the strip's second row adds <b>F</b> (A, B, or C; C is chosen and preselected), and its first row adds <b>Create fails with</b>, which steps through every failure of Create. Under <b>States</b> there are five new states: Git older than 2.45, No uv and Python 3.11, The app's template missing, Folder in a temporary folder, Folder inside another workspace.</li>
+        <li><b>Words on show</b>, the strip's last row, lists the sentences of the state, F choice, and failure you picked, each tagged: <i>from the design</i> (§6, including the words §6 keeps from today's app), <i>renamed</i> (§6's words with the app's new name), <i>today's app</i> (shown by the app today, not in §6), or <i>new</i> (not approved before). The end of these notes lists every sentence this revision adds or changes.</li>
+        <li>The Folder field is not typed any more. Choose… opens the system's folder chooser, and the field shows the path chosen. Before a folder is chosen it reads "No folder chosen yet." (new). The chooser itself cannot be drawn, so a caption under the field gives its title and button (new).</li>
+        <li>The progress lines follow the command's own order (new_workspace.py, <code>EXAMPLE_STEPS</code> and <code>STEPS</code>): the example's repository is made before the files are copied. A first line (new) covers the time before the command's first event, when uv may fetch Python 3.12 on a machine's first Create. S1's check fetches nothing: with uv found, the Python row reads ok, and "ready" counts uv or Python, and Git, as §6 says.</li>
+        <li>The app's name is SuperResearch OS in the window, the menu bar, the left menu, the first sentences, and the cannot-write sentence (HANDOFF Decisions, "App rename"). Every "Research OS folder" string is kept, as that row says.</li>
+      </ul>
+
+      <h3>F · the folder that will hold the new workspace (chosen on 2026-12-02: C)</h3>
+      <p>new_workspace.py does not protect a new workspace whose parent folder another agent can write (its README, Limits). Such an agent can send writes elsewhere through a link, keep a changed copy, or replace the workspace once it is made. (That it could make <code>git init</code> run its own program was closed on 2026-12-02: Python now writes the empty repository.) C is preselected; A and B are one click away in the strip's second row on S2. Pick "Folder in a temporary folder" or "Folder inside another workspace" under <b>States</b> to see it act.</p>
+      <ul>
+        <li><b>A, say it.</b> One line under Folder, on every S2. Cost: only the words. It protects nothing: the person has to know which folders an agent can write, and nothing checks the folder.</li>
+        <li><b>B, refuse it.</b> A folder in a temporary folder, or inside another workspace, gets a sentence and Create is disabled. Cost: one rule in the app for each kind of place, each held by a test that fails without it. It can refuse a folder the person meant, and it cannot see every folder an agent can write. It also refuses the tests' own temporary targets, so the tests need a seam to get past it.</li>
+        <li><b>C, warn.</b> The same folders get a warning, and Create stays enabled. Cost: B's rule and its tests, as a warning only. The tests keep their temporary targets and check the warning; it protects only when the warning is read.</li>
+        <li><b>Chosen by the Human Owner on 2026-12-02: C</b>, as the directing agent recommended: a warning only where the app can see the risk, never a refusal of a folder the person chose.</li>
+      </ul>
+
+      <h3>Git older than 2.45</h3>
+      <p>new_workspace.py refuses Git older than 2.45 (<code>MIN_GIT = (2, 45)</code>). §6's row text, "needed for projects and runs; the Code tab's Changes needs 2.45 or later", reads as if only Changes needed that version. The row now reads "needed for projects, runs, and new workspaces: version 2.45 or later" (new), which is true whether Git is found, too old, or missing. When Git is too old, the row is "error" with its version, and New workspace… and Create are disabled with a sentence of their own (new).</p>
+
+      <h3>S2 from the File menu</h3>
+      <p>§6 S2 says the dialog's rows appear "as on S1". That sentence was written at 651546f (2026-11-26 20:27) and has not changed since. The mockup's last revision, 9cd5912 (21:12 the same day), kept the open workspace's full rows in the dialog and said so in these notes. So the dialog still draws the open workspace's full rows: §6's sentence is the older of the two.</p>
+
       <h3>How to read it</h3>
       <ul>
         <li>The striped strip is not part of the app. <b>Path</b> walks §2's tester path in order; on each app screen the obvious button also takes you to the next one. <b>Other places</b> opens S3 (the File menu), S4 (the Settings rows), and S6 (Home with no projects; also reached by unticking the example on S2).</li>
-        <li>The strip's second row shows the alternatives for the screen you are on, labelled A and B, with the recommended one marked. <b>States</b> switches one failure state at a time; a line under the strip then names it and the screens it changes. On a conversation, the first row also picks which S5 line values the project run shows (every value §6 gives) and whether the run is done or still running.</li>
+        <li>The strip's second row shows the alternatives for the screen you are on, labelled A and B, with the recommended one marked. <b>States</b> switches one failure state at a time; a line under the strip then names it and the screens it changes. On a conversation, the first row also picks which S5 line values the project run shows (every value §6 gives) and whether the run is done or still running. On S2 it picks how Create fails; pick one, then click Create.</li>
         <li>Choices are kept in the address after <code>#</code>, so a link reopens the same view.</li>
         <li>Conversations are samples, not from a real session. Hashes are made up: <code>e81c4f7</code> stands for the example's one commit, <code>5a2d9e3</code> for a commit an agent makes. The counts in the end lines ("3 changed", "7 changed, 1 new") are samples of §6's "&lt;n&gt; changed" and ", &lt;m&gt; new". The tiles' versions and paths, the model id, the login text, the session ids, and the turn durations are illustrative too. Nothing reads or writes Git, and no message is sent.</li>
         <li>Opening nanochat_cpu before the root agent has dispatched shows its empty conversation, as the app would; the strip then offers to dispatch for you.</li>
@@ -487,7 +537,7 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
       <h3>What each screen is drawn from</h3>
       <ul>
         <li><b>S1 Welcome</b>: §6 S1, in the place and shape of today's welcome card (<code>StateMissing.tsx:40-92</code>): one centred card, no left menu. Its prerequisite rows are those before any workspace is open: no Folder row, Claude Code and Codex in the neutral state, and "ready" counting only uv or Python, and Git.</li>
-        <li><b>S2 New workspace</b>: §6 S2. In A it replaces the Welcome card; in B it is part of it. From the File menu it is a dialog over the open workspace, in both, with a workspace's full rows.</li>
+        <li><b>S2 New workspace</b>: §6 S2. In A it replaces the Welcome card; in B it is part of it. From the File menu it is a dialog over the open workspace, in both, with a workspace's full rows (see "S2 from the File menu" above). The failures of Create are new_workspace.py's reason codes (its README, "Result contract"), grouped where one sentence serves several.</li>
         <li><b>S3 File menu</b>: §6 S3 over today's File menu (<code>menu.ts:54-59</code>), drawn as the macOS menu bar, so the shortcut reads ⌘N.</li>
         <li><b>S4 Settings rows</b>: §6 S4 inside today's Settings page (<code>SystemPage.tsx</code>) and prerequisite tiles (<code>DesktopStatus.tsx:62-114</code>; labels and details from <code>doctor.ts</code>).</li>
         <li><b>S5 turn lines</b>: §6 S5 inside today's turn rows (<code>AgentChat.tsx:714-725</code>): under "model · login" and after "done · … s". Root-agent turns read "no commit yet" (§8 Q5, decided). With No uv or Python, the project conversation is drawn as in a workspace that already has a snapshot.</li>
@@ -496,7 +546,7 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
         <li><b>The root agent's turns</b>: §2 rows 8 and 9, with the harness command in its uv form (§2 row 9).</li>
       </ul>
 
-      <h3>Recommended</h3>
+      <h3>Chosen on 2026-11-26 (preselected)</h3>
       <ul>
         <li><b>S1 with S2: A, a separate step.</b> File → New Workspace… needs S2 on its own anyway, so one S2 serves both ways in.</li>
         <li><b>S5: A, a text line.</b> It is §6's proposal, and the commit reads as one more fact of the turn, in the type of the lines around it.</li>
@@ -507,6 +557,7 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
       <ol>
         <li>The Git and Git name and email tiles open by default, and every changed tile carries a striped "changed in step 3" tag; both are mockup chrome. In the app a tile opens on a click like the others.</li>
         <li>Home's draft "Run the nanochat_cpu example and report" (§2 row 8's example), and then "Yes, dispatch it.", are typed in for you; the app starts with an empty box.</li>
+        <li>On purpose, in this revision: the app's name in S1's sentence and the cannot-write sentence; the Git row's text; the order of the progress lines and their new first line; the Folder field shown, not typed. Each is explained above.</li>
       </ol>
 
       <h3>Where it departs from mockup C</h3>
@@ -528,7 +579,8 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
 
       <h3>What it does not show</h3>
       <ul>
-        <li>The folder picker, the log file, the trust question (skipped for a folder the app made, §5.8 f), the snapshot running, and native notifications.</li>
+        <li>The system's folder chooser (a caption under Folder gives its title and button), the log file, the trust question (skipped for a folder the app made, §5.8 f), the snapshot running, and native notifications.</li>
+        <li>A screen reader's announcements: after "Copy the two lines" the app says "Copied." to a screen reader only, and the mockup says so in a toast.</li>
         <li>The "Preparing the snapshot" card (<code>StateMissing.tsx:49</code>), where the app stays when no uv or Python means no snapshot can be made (§6 S5).</li>
         <li>What the split changes outside step 3's screens: the Help link, the About panel's website, and a renamed app (§8 Q14, open). Names are drawn as today.</li>
         <li>The root agent's report after the run (§2 row 11) and the Code tab's Changes (§2 row 12).</li>
@@ -536,6 +588,9 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
         <li>The other project views, which step 3 does not change; Home's "Workspace status" section; the Papers control in a conversation's header.</li>
         <li>A dark appearance (mockup C has none).</li>
       </ul>
+
+      <h3>Every sentence this revision adds or changes</h3>
+      <div id="sayTable"></div>
     </div>
   </div>
 </div>
@@ -557,7 +612,7 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
      ================================================================= */
   const W = {
     s1Title: "Start with a workspace",
-    s1Sentence: "Research OS has no model of its own: it starts your own Claude Code or Codex, on your own plan.",
+    s1Sentence: "SuperResearch OS has no model of its own: it starts your own Claude Code or Codex, on your own plan.",   // PR 8: the app's name (HANDOFF "App rename")
     newBtn: "New workspace…",
     openBtn: "Open a workspace…",
     checkAgain: "Check again",
@@ -578,12 +633,13 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
     showLog: "Show log",
     notEmpty: "This folder is not empty. Choose an empty or new folder.",
     noIdent: "Your Git name and email are not set; you will need them to commit your own work (see Git name and email below).",
-    noWrite: "Research OS cannot write to this folder: <reason>.",
+    noWrite: "SuperResearch OS cannot write to this folder: <reason>.",   // PR 8: the app's name
     nested: "This folder is inside the Git repository at <path>; the new workspace will be a repository inside it.",
     menuNew: "New Workspace…",
     menuNewKey: "⌘N",
     menuOpen: { A: "Open Research OS Folder…", B: "Open Workspace…" },
-    gitRow: "needed for projects and runs; the Code tab's Changes needs 2.45 or later",
+    gitRowDesign: "needed for projects and runs; the Code tab's Changes needs 2.45 or later",   // §6 S4 as written; replaced below
+    gitRow: "needed for projects, runs, and new workspaces: version 2.45 or later",            // PR 8: new, true in every state of the row
     identRow: "Git name and email",
     identOk: "ok", identNotSet: "not set", identNeedsGit: "needs Git",
     identCmds: ['git config --global user.name "Your Name"', 'git config --global user.email "you@example.com"'],
@@ -613,8 +669,46 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
     working: "The agent is working; wait for it to finish or stop it.",
     placeholder: "Message Claude Code (Enter to send, Shift+Enter for a new line)"
   };
+  /* =================================================================
+     PR 8 revision: words §6 does not give (all new); the Human Owner took them as drawn on 2026-12-02.
+     <v>, <path>, <name> are filled in below.
+     ================================================================= */
+  const N = {
+    noFolderYet: "No folder chosen yet.",
+    chooserTitle: "Choose a folder for the new workspace",
+    chooserButton: "Choose",
+    copied: "Copied.",
+    oldGit: "Git <v> is too old: SuperResearch OS needs Git 2.45 or later. Install a newer Git, then Check again.",
+    noTemplate: "SuperResearch OS's files for new workspaces are missing. Reinstall the app.",
+    oldPy: "New workspace needs uv, or Python 3.12 or later.",
+    wait: "Starting Python… The first time, this can take a minute while uv fetches Python 3.12.",
+    // F, the folder that holds the new workspace: one line per alternative
+    fA: "Choose a folder only you use: not a temporary folder or a folder inside another workspace.",
+    fBTmp: "This folder is in a temporary folder, where other programs can write. Choose a folder elsewhere.",
+    fBWs: "This folder is inside the workspace at <path>, where its agents can write. Choose a folder elsewhere.",
+    fCTmp: "This folder is in a temporary folder, where other programs can write. A folder only you use is safer.",
+    fCWs: "This folder is inside the workspace at <path>, where its agents can write. A folder only you use is safer.",
+    // the failures of Create that §6 has no words for (new_workspace.py's reason codes)
+    noParent: "The folder that should hold the new workspace no longer exists. Choose the folder again.",
+    notAFolder: "There is a file with this name, not a folder. Choose an empty or new folder.",
+    insideSource: "This folder is inside SuperResearch OS's own files. Choose a folder elsewhere.",
+    gitFailed: "Git did not answer, so the workspace was not made. Nothing was written to the folder.",
+    changed: "The new workspace's repository did not come out as expected, so nothing was written to the folder. Choose a folder that only you use.",
+    changedMac: "On a Mac, a drive formatted as FAT or exFAT cannot hold a new workspace.",   // shown on macOS only: such a drive always ends here
+    render: "SuperResearch OS could not make the new workspace's paper wiki page. Nothing was written to the folder.",
+    damaged: "SuperResearch OS's files for new workspaces are damaged. Nothing was written to the folder. Reinstall the app.",
+    interrupted: "Making the workspace was stopped. Nothing was written to the folder.",
+    noEvent: "The program that makes the workspace did not start. Nothing was written to the folder.",
+    unknown: "The workspace could not be made. Nothing was written to the folder.",
+    left: "A folder named <name> was left beside the one you chose; you can delete it."
+  };
+  /* Where each sentence comes from, as the strip and the notes tag it. */
+  const TAG = { design: 'from the design', renamed: 'from the design, renamed', today: "today's app", new: 'new' };
+
   /* The mockup's own filled-in values (no real person, host, or home folder). */
-  const FOLDER = '~/Research/my-workspace', OUTER = '~/Research', REASON = 'permission denied';
+  const FOLDER = '~/Research/my-workspace', OUTER = '~/Research', REASON = 'Permission denied';   // REASON: the OS's own text, as cannot-write carries it
+  const TMPFOLDER = '/tmp/my-workspace', WSROOT = '~/Research/old-workspace', WSFOLDER = '~/Research/old-workspace/projects-folder/my-workspace';
+  const OLDGIT = '2.39.5', GITPATH = '/opt/homebrew/bin/git', LEFTNAME = '.new-workspace-3f9c2a1b7d04e6f5';
   const BADSAVED = '~/Research/old-workspace does not exist or is not a folder.';
   const HASH = { h: ['e81c4f7', 'e81c4f7b2a90d5e3c61f84a7d09b3e2c5f716a48'], n: ['5a2d9e3', '5a2d9e31c7b04f8e92d6a5c3b1e07f49d82c6a15'] };
   const MODEL = 'claude-sonnet-4-5';
@@ -626,30 +720,73 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
      The mockup's choices: the alternatives, the states, the S5 line cases
      ================================================================= */
   const Q = {
-    s12: { q: 'S1 with S2 · how New workspace is offered', recommended: 'A',
-      rec: 'Recommended: A, because File → New Workspace… needs S2 on its own anyway, so one S2 serves both ways in.',
+    s12: { q: 'S1 with S2 · how New workspace is offered', recommended: 'A', mark: 'chosen 2026-11-26',
+      rec: 'Chosen by the Human Owner on 2026-11-26: A, because File → New Workspace… needs S2 on its own anyway, so one S2 serves both ways in.',
       A: { t: 'Separate step.', d: 'Welcome offers New workspace… and Open a workspace…, and S2 replaces the card; it costs one more click before Create.' },
       B: { t: 'One page.', d: "Welcome holds S2's form, which saves a click but makes the first page longer and lays S2 out twice, since the File menu needs it alone." } },
-    s5: { q: 'S5 · how a turn shows its commit', recommended: 'A',
-      rec: "Recommended: A, §6's proposal: one more fact of the turn, in the type of the lines around it.",
+    s5: { q: 'S5 · how a turn shows its commit', recommended: 'A', mark: 'chosen 2026-11-26',
+      rec: "Chosen by the Human Owner on 2026-11-26: A, §6's proposal: one more fact of the turn, in the type of the lines around it.",
       A: { t: 'Text line.', d: 'A line under "model · login" and one after "done · … s", in their small type; nothing new to build, but quiet and easy to pass over.' },
       B: { t: 'Chip.', d: 'The same words in a small tinted chip with a Git mark; seen at a glance, but a new element whose long values wrap in a narrow conversation.' } },
-    s3: { q: "S3 · the Open item's label (§6 leaves it to the mockup)", recommended: 'B',
-      rec: 'Recommended: B, so the menu and the Welcome page name the same thing the same way.',
+    s3: { q: "S3 · the Open item's label (§6 leaves it to the mockup)", recommended: 'B', mark: 'chosen 2026-11-26',
+      rec: 'Chosen by the Human Owner on 2026-11-26: B, so the menu and the Welcome page name the same thing the same way.',
       A: { t: 'Open Research OS Folder…', d: "Today's label, kept; nothing else changes, but the menu then says \"Folder\" under \"New Workspace…\"." },
-      B: { t: 'Open Workspace…', d: 'Matches New Workspace… and the Welcome page; it costs a change to menu.ts, its test, and the client README and DESIGN that quote the old label.' } }
+      B: { t: 'Open Workspace…', d: 'Matches New Workspace… and the Welcome page; it costs a change to menu.ts, its test, and the client README and DESIGN that quote the old label.' } },
+    /* PR 8: F, the folder that holds the new workspace. The Human Owner chose C on 2026-12-02. */
+    f: { q: 'F · S2, when another program can write the folder that will hold the new workspace', options: ['A', 'B', 'C'], recommended: 'C', mark: 'chosen 2026-12-02',
+      rec: "Chosen by the Human Owner on 2026-12-02: C, a warning only where the app can see the risk, never a refusal of a folder you chose. Pick a risky folder under States to see it.",
+      A: { t: 'Say it.', d: 'One line under Folder, always. Costs only the words; it protects nothing, since nothing checks the folder.' },
+      B: { t: 'Refuse it.', d: "In a temporary folder or inside another workspace, Create is disabled. One rule per kind of place, each with a test; it can refuse a folder you meant, cannot see every folder an agent can write, and also refuses the tests' own temporary targets, so the tests need a seam." },
+      C: { t: 'Warn.', d: "B's rule, as a warning; Create stays enabled. The tests keep their temporary targets and check the warning; it protects only when the warning is read." } }
   };
   /* One failure state at a time. `on`: the screens it changes (§6). */
+  /* `say`: the state's sentences, each with where it comes from (TAG), for the strip and the notes. */
   const STATES = {
-    none: { t: 'None', d: "The tester's path: every prerequisite present.", on: [] },
-    nogit: { t: 'No Git', on: ['S1', 'S2', 'S3', 'S4', 'S5'], also: 'S6 and Home: as on any Home today.' },
-    nopy: { t: 'No uv or Python', on: ['S1', 'S2', 'S4', 'S5'], also: 'S5: no turn starts; the existing error shows when you send.' },
-    notempty: { t: 'Folder not empty', on: ['S2'], also: 'S1 and S5: not applicable.' },
-    noident: { t: 'No Git name and email', on: ['S2', 'S4'], also: 'S1 and S5: nothing changes.' },
-    nowrite: { t: 'Cannot write there', on: ['S2'], also: 'Found when Create runs.' },
-    nested: { t: 'Folder inside another Git repository', on: ['S2'], also: 'A warning; Create stays enabled.' },
-    oldtrace: { t: 'A trace from before step 3', on: ['S5'], also: 'The turn shows no commit line.' },
-    badsaved: { t: 'Saved folder unusable', on: ['S1'], also: "§6 S1's \"problem with the saved folder\"; not one of the brief's seven." }
+    none: { t: 'None', d: "The tester's path: every prerequisite present.", on: [], say: [] },
+    nogit: { t: 'No Git', on: ['S1', 'S2', 'S3', 'S4', 'S5'], also: 'S6 and Home: as on any Home today.',
+      say: [[W.noGit, 'design'], ['How to install', 'today'], [W.gitRow, 'new'], [W.identNeedsGit, 'design'], [W.s5.nogit, 'design']] },
+    nopy: { t: 'No uv or Python', on: ['S1', 'S2', 'S4', 'S5'], also: 'S5: no turn starts; the existing error shows when you send.',
+      say: [[T.pyMissing, 'design'], [T.uvMissing, 'today'], ['How to install', 'today'], [T.pyError, 'today']] },
+    notempty: { t: 'Folder not empty', on: ['S2'], also: 'S1 and S5: not applicable.', say: [[W.notEmpty, 'design']] },
+    noident: { t: 'No Git name and email', on: ['S2', 'S4'], also: 'S1 and S5: nothing changes.',
+      say: [[W.noIdent, 'design'], [W.identNotSet, 'design'], [W.identCmds.join(' / '), 'design'], [W.identCopy, 'design'], [N.copied + ' (to a screen reader only, after Copy the two lines)', 'new']] },
+    nowrite: { t: 'Cannot write there', on: ['S2'], also: 'Found when Create runs. "Create fails with" on S2 has every other failure.',
+      say: [[W.noWrite.replace('<reason>', REASON), 'renamed'], [W.showLog, 'design']] },
+    nested: { t: 'Folder inside another Git repository', on: ['S2'], also: 'A warning; Create stays enabled.', say: [[W.nested.replace('<path>', OUTER), 'design']] },
+    oldtrace: { t: 'A trace from before step 3', on: ['S5'], also: 'The turn shows no commit line.', say: [] },
+    badsaved: { t: 'Saved folder unusable', on: ['S1'], also: "§6 S1's \"problem with the saved folder\"; not one of the brief's seven.", say: [[BADSAVED, 'today']] },
+    // PR 8 revision
+    oldgit: { t: 'Git older than 2.45', on: ['S1', 'S2', 'S4'], also: 'Open still works; New workspace and Create are disabled. The Code tab says so as today.',
+      say: [[N.oldGit.replace('<v>', OLDGIT), 'new'], ['How to install', 'today'], [W.gitRow, 'new'], ['error', 'today']] },
+    oldpy: { t: 'No uv, and Python 3.11', on: ['S1', 'S2'], also: 'Open still works on 3.11, so the header says ready; only New workspace needs 3.12. S4 with a workspace open: as today.',
+      say: [[N.oldPy, 'new'], ['How to install', 'today'], [T.uvMissing, 'today'], ['/usr/local/bin/python3 (uv not found)', 'today']] },
+    notemplate: { t: "The app's template missing", on: ['S1', 'S2'], also: "The app's own folder for new workspaces is missing or incomplete (a damaged install). Open still works.",
+      say: [[N.noTemplate, 'new']] },
+    risktmp: { t: 'Folder in a temporary folder', on: ['S2'], also: 'What S2 says depends on F (strip, second row). F is C: a warning, and Create stays enabled.', say: [] },
+    riskws: { t: 'Folder inside another workspace', on: ['S2'], also: 'The other workspace is a Git repository, so its warning shows too. What else S2 says depends on F.',
+      say: [[W.nested.replace('<path>', WSROOT), 'design']] }
+  };
+  /* PR 8 revision: every failure of Create, by new_workspace.py's reason codes (its README, "Result contract").
+     `at`: the progress line where the run stops: 'wait' (before the command's first event), 'first' (its first
+     line), or 'files' (Copying files…). Every failure shows Show log (§6 S2). */
+  const LEFT_LINE = N.left.replace('<name>', LEFTNAME);
+  const FAILS = {
+    none: { t: 'nothing (Create succeeds)', codes: '', at: '', lines: [] },
+    cannotwrite: { t: 'cannot-write', codes: 'cannot-write, at any step (also git-init: Python writes the empty repository)', at: 'first', lines: [[W.noWrite.replace('<reason>', REASON), 'renamed']] },
+    notemptylate: { t: 'not-empty (something arrived)', codes: 'not-empty, at the final rename', at: 'files', lines: [[W.notEmpty, 'design']] },
+    noparent: { t: 'no-parent', codes: 'no-parent', at: 'first', lines: [[N.noParent, 'new']] },
+    notafolder: { t: 'not-a-folder', codes: 'not-a-folder', at: 'first', lines: [[N.notAFolder, 'new']] },
+    insidesource: { t: 'target-inside-source', codes: 'target-inside-source', at: 'first', lines: [[N.insideSource, 'new']] },
+    nogitlate: { t: 'no-git (Git gone since the check)', codes: 'no-git', at: 'first', lines: [[W.noGit, 'design']] },
+    oldgitlate: { t: 'git-too-old (since the check)', codes: 'git-too-old', at: 'first', lines: [[N.oldGit.replace('<v>', OLDGIT), 'new']] },
+    gitfailed: { t: 'git-failed or git-timed-out', codes: 'git-failed, git-timed-out', at: 'first', lines: [[N.gitFailed, 'new']] },
+    changed: { t: 'git-not-clean or example-not-clean', codes: 'git-not-clean, example-not-clean; the second sentence on a Mac only', at: 'files', lines: [[N.changed, 'new'], [N.changedMac, 'new']] },
+    render: { t: 'render-failed', codes: 'render-failed', at: 'files', lines: [[N.render, 'new']] },
+    damaged: { t: "the app's template damaged", codes: 'bad-source, bad-manifest, unknown-example, example-source, example-tree, example-bundle, example-commit, internal', at: 'first', lines: [[N.damaged, 'new']] },
+    interrupted: { t: 'interrupted', codes: 'interrupted', at: 'files', lines: [[N.interrupted, 'new']] },
+    noevent: { t: 'no event (did not start)', codes: 'uv or Python exits before any event', at: 'wait', lines: [[N.noEvent, 'new']] },
+    unknown: { t: 'a reason or step the app does not know', codes: 'any code not above, a later version of the command', at: 'files', lines: [[N.unknown, 'new']] },
+    left: { t: 'a failure that left its build folder', codes: '`left` on a failed event (here with cannot-write)', at: 'first', lines: [[W.noWrite.replace('<reason>', REASON), 'renamed'], [LEFT_LINE, 'new']] }
   };
   /* Every value §6 S5 gives a turn line; `clean` is the tester's path. */
   const CASES = {
@@ -667,6 +804,7 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
   const S = {
     screen: 'welcome',        // welcome | new | home | project | settings
     s12: 'A', s5: 'A', s3: 'B',
+    f: 'C', fail: 'none',     // PR 8: F (C, chosen 2026-12-02), and how Create fails
     state: 'none', s5case: 'clean',
     ws: false, wsExample: true, // a workspace is open, and it was made with the example
     example: true, folder: '',
@@ -684,6 +822,8 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
     S.s12 = pick('s12', ['A', 'B'], 'A');
     S.s5 = pick('s5', ['A', 'B'], 'A');
     S.s3 = pick('s3', ['A', 'B'], 'B');
+    S.f = pick('f', ['A', 'B', 'C'], 'C');
+    S.fail = pick('fail', Object.keys(FAILS), 'none');
     S.state = pick('state', Object.keys(STATES), 'none');
     S.s5case = pick('case', Object.keys(CASES), 'clean');
     S.wsExample = p.get('ex') !== '0';
@@ -694,10 +834,12 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
     if (!S.wsExample) S.root = 0;
     S.rootOpen = S.root > 0;
     S.draftRoot = S.wsExample ? [HOME_DRAFT, 'Yes, dispatch it.', ''][S.root] : '';
-    if (S.screen === 'new') S.folder = p.get('folder') === '1' ? FOLDER : '';
+    if (S.screen === 'new') S.folder = p.get('folder') === '1' ? sampleFolder() : '';
   }
   function writeHash() {
     const p = ['screen=' + S.screen, 's12=' + S.s12, 's5=' + S.s5, 's3=' + S.s3, 'state=' + S.state, 'case=' + S.s5case];
+    if (S.f) p.push('f=' + S.f);
+    if (S.fail !== 'none') p.push('fail=' + S.fail);
     if (S.ws) p.push('ex=' + (S.wsExample ? 1 : 0), 'root=' + S.root, 'run=' + S.run);
     if (S.screen === 'new' && S.folder) p.push('folder=1');
     const h = '#' + p.join('&');
@@ -738,15 +880,24 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
     const rows = [];
     // §6 S1: before any workspace is open there is no Folder row
     if (open) rows.push({ id: 'workspace', label: 'Research OS folder', req: true, state: 'ok', det: FOLDER });
-    rows.push(st === 'nopy'
+    rows.push(st === 'nopy' || st === 'oldpy'
       ? { id: 'uv', label: 'uv', req: false, state: 'warn', det: T.uvMissing, help: 'uv' }
       : { id: 'uv', label: 'uv', req: false, state: 'ok', ver: '0.9.7', det: '/usr/local/bin/uv' });
+    // PR 8: before a workspace the Python row is the template's pin through uv, and the check runs no Python
+    // (nothing is fetched before Create), so it shows no version. With a workspace open it is as today.
     rows.push(st === 'nopy'    // §6: the link goes to uv's installation page, not python.org
       ? { id: 'python', label: 'Python ≥ 3.11', req: true, state: 'missing', det: T.pyMissing, help: 'uv', changed: true }
-      : { id: 'python', label: 'Python ≥ 3.11', req: true, state: 'ok', ver: '3.12.11', det: 'uv with Python 3.12 (.python-version)' });
+      : st === 'oldpy'
+        ? { id: 'python', label: 'Python ≥ 3.11', req: true, state: 'ok', ver: '3.11.9', det: '/usr/local/bin/python3 (uv not found)', changed: true }
+        : open
+          ? { id: 'python', label: 'Python ≥ 3.11', req: true, state: 'ok', ver: '3.12.11', det: 'uv with Python 3.12 (.python-version)' }
+          : { id: 'python', label: 'Python ≥ 3.11', req: true, state: 'ok', det: 'uv with Python 3.12 (.python-version)', changed: true });
+    // PR 8: the row's text is new (true found, too old, or missing); the sample path is Homebrew's, never /usr/bin/git
     rows.push(st === 'nogit'
       ? { id: 'git', label: 'Git', req: true, state: 'missing', det: W.gitRow, sans: true, help: 'git', changed: true }
-      : { id: 'git', label: 'Git', req: true, state: 'ok', ver: '2.47.1', det: W.gitRow, sans: true, path: '/usr/bin/git', changed: true });
+      : st === 'oldgit'
+        ? { id: 'git', label: 'Git', req: true, state: 'error', ver: OLDGIT, det: W.gitRow, sans: true, path: GITPATH, help: 'git', changed: true }
+        : { id: 'git', label: 'Git', req: true, state: 'ok', ver: '2.47.1', det: W.gitRow, sans: true, path: GITPATH, changed: true });
     rows.push(st === 'nogit'
       ? { id: 'ident', label: W.identRow, req: false, state: 'needsgit', det: W.identNeedsGit, sans: true, changed: true }
       : st === 'noident'
@@ -802,28 +953,43 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
   /* =================================================================
      S1 and S2
      ================================================================= */
-  const isBlockedCreate = () => S.state === 'nopy' || S.state === 'nogit' || (S.state === 'notempty' && S.folder.trim() !== '');
+  /* PR 8: the folder Choose… picks in this mockup, by the state on show (the app takes what the chooser returns) */
+  function sampleFolder() { return S.state === 'risktmp' ? TMPFOLDER : S.state === 'riskws' ? WSFOLDER : FOLDER; }
+  /* F's risk: the chosen folder lies in a temporary folder ('tmp') or inside another workspace ('ws') */
+  const riskOf = () => (S.folder.trim() === '' ? null : S.state === 'risktmp' ? 'tmp' : S.state === 'riskws' ? 'ws' : null);
+  /* What blocks New workspace… on S1, and Create on S2, before any folder is looked at */
+  const blocksNew = () => ['nopy', 'nogit', 'oldgit', 'oldpy', 'notemplate'].indexOf(S.state) >= 0;
+  const isBlockedCreate = () => blocksNew() || (S.state === 'notempty' && S.folder.trim() !== '') || (S.f === 'B' && riskOf() !== null);
   function blockHtml(where) {
     if (S.state === 'nopy') return '<span class="why">' + esc(T.pyMissing) + linkBtn('uv', where) + '</span>';
     if (S.state === 'nogit') return '<span class="why">' + esc(W.noGit) + linkBtn('git', where) + '</span>';
+    if (S.state === 'oldgit') return '<span class="why">' + esc(N.oldGit.replace('<v>', OLDGIT)) + linkBtn('git', where) + '</span>';
+    if (S.state === 'oldpy') return '<span class="why">' + esc(N.oldPy) + linkBtn('uv', where) + '</span>';
+    if (S.state === 'notemplate') return '<span class="why">' + esc(N.noTemplate) + '</span>';
     return '';
   }
   function folderMsgHtml() {
-    if (S.folder.trim() === '') return '';
-    if (S.state === 'notempty') return '<p class="fmsg danger-t" role="alert">' + esc(W.notEmpty) + '</p>';
-    if (S.state === 'nested') return '<p class="fmsg warn-t" role="status">' + esc(W.nested.replace('<path>', OUTER)) + '</p>';
-    return '';
+    let h = '';
+    if (S.f === 'A') h += '<p class="fmsg">' + esc(N.fA) + '</p>';   // F, A: always, even before a folder is chosen
+    if (S.folder.trim() === '') return h;
+    if (S.state === 'notempty') h += '<p class="fmsg danger-t" role="alert">' + esc(W.notEmpty) + '</p>';
+    if (S.state === 'nested') h += '<p class="fmsg warn-t" role="status">' + esc(W.nested.replace('<path>', OUTER)) + '</p>';
+    const risk = riskOf();
+    if (risk === 'ws') h += '<p class="fmsg warn-t" role="status">' + esc(W.nested.replace('<path>', WSROOT)) + '</p>';
+    if (risk !== null && S.f === 'B') h += '<p class="fmsg danger-t" role="alert">' + esc((risk === 'tmp' ? N.fBTmp : N.fBWs).replace('<path>', WSROOT)) + '</p>';
+    if (risk !== null && S.f === 'C') h += '<p class="fmsg warn-t" role="status">' + esc((risk === 'tmp' ? N.fCTmp : N.fCWs).replace('<path>', WSROOT)) + '</p>';
+    return h;
   }
   function problemHtml() {
     return S.state === 'badsaved' ? '<p class="problem">' + esc(BADSAVED) + '</p>' : '';
   }
 
   function s1Html() {
-    const nopy = S.state === 'nopy', nogit = S.state === 'nogit';
+    const nopy = S.state === 'nopy';
     return '<h1 class="wtitle" tabindex="-1" data-focus>' + esc(W.s1Title) + '</h1>' +
       '<p class="prose">' + esc(W.s1Sentence) + '</p>' + problemHtml() +
       '<div class="w-actions">' +
-        '<button type="button" class="btn primary" data-act="toNew"' + k('s1new') + dis(nopy || nogit) + '>' + esc(W.newBtn) + '</button>' +
+        '<button type="button" class="btn primary" data-act="toNew"' + k('s1new') + dis(blocksNew()) + '>' + esc(W.newBtn) + '</button>' +
         '<button type="button" class="btn" data-act="openWs"' + k('s1open') + dis(nopy) + '>' + esc(W.openBtn) + '</button>' +
         blockHtml('s1') +
       '</div>' +
@@ -837,17 +1003,23 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
     let h = ctx === 'inline'
       ? '<h2 class="wsub">' + esc(W.newHeading) + '</h2>'
       : '<h1 class="wtitle" tabindex="-1" data-focus' + (ctx === 'dialog' ? ' id="dlgTitle"' : '') + '>' + esc(W.newHeading) + '</h1>';
-    h += '<div class="s2-field"><label class="label" for="folder-' + ctx + '">' + esc(W.folderLabel) + '</label>' +
-      '<div class="fld"><input id="folder-' + ctx + '" class="inp" data-folder type="text" spellcheck="false" autocomplete="off" value="' + esc(S.folder) + '"' + k('folder-' + ctx) + dis(creating) + '>' +
+    // PR 8: the folder is chosen, never typed; the field shows the path the chooser returned
+    const chosen = S.folder.trim() !== '';
+    h += '<div class="s2-field"><span class="label" id="folder-label-' + ctx + '">' + esc(W.folderLabel) + '</span>' +
+      '<div class="fld"><div class="inp ro' + (chosen ? '' : ' empty') + '" role="textbox" aria-readonly="true" aria-labelledby="folder-label-' + ctx + '" title="' + esc(chosen ? S.folder : N.noFolderYet) + '">' +
+        esc(chosen ? S.folder : N.noFolderYet) + '</div>' +
       '<button type="button" class="btn" data-act="choose"' + k('choose-' + ctx) + dis(creating) + '>' + esc(W.choose) + '</button></div>' +
-      '<div data-folder-msg>' + folderMsgHtml() + '</div></div>';
+      '<div data-folder-msg>' + folderMsgHtml() + '</div>' +
+      '<p class="mock-inline">Mockup: Choose… opens the system\'s folder chooser, titled “' + esc(N.chooserTitle) + '”, with the button “' + esc(N.chooserButton) + '”; it can make a new folder there. This mockup picks a sample folder instead.</p></div>';
     h += '<label class="check"><input type="checkbox" data-chk="example"' + k('example-' + ctx) + (S.example ? ' checked' : '') + dis(creating) + '><span>' + esc(W.example) + '</span></label>';
     h += '<div class="s2-list"><div class="label">' + esc(W.listLabel) + '</div><p>' + esc(S.example ? W.list : W.listNoExample) + '</p></div>';
     h += S.state === 'noident'
       ? '<p class="s2-line warn-t">' + esc(W.noIdent) + '</p>'
       : '<p class="s2-line">' + esc(S.example ? W.gitLine : W.gitLineNoExample) + '</p>';
     if (creating) h += '<p class="progress" role="status" tabindex="-1" id="prog-' + ctx + '"><span class="spin" aria-hidden="true"></span>' + esc(S.progLines[S.creating]) + '</p>';
-    if (S.createError) h += '<div class="failbox" role="alert" tabindex="-1" id="fail-' + ctx + '"><span>' + esc(W.noWrite.replace('<reason>', REASON)) + '</span>' +
+    // PR 8: every failure of Create, each with Show log (§6 S2)
+    if (S.createError) h += '<div class="failbox" role="alert" tabindex="-1" id="fail-' + ctx + '">' +
+      '<span>' + FAILS[effFail()].lines.map(([text]) => esc(text)).join('<br>') + '</span>' +
       '<button type="button" class="btn sm" data-act="showLog"' + k('showLog-' + ctx) + '>' + esc(W.showLog) + '</button></div>';
     h += '<div class="w-actions"><button type="button" class="btn primary" data-act="create" data-create' + k('create-' + ctx) + dis(!canCreate) + '>' + esc(W.create) + '</button>' +
       (ctx === 'inline' ? '' : '<button type="button" class="btn" data-act="cancel"' + k('cancel-' + ctx) + dis(creating) + '>' + esc(W.cancel) + '</button>') +
@@ -1009,7 +1181,7 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
   const STANDIN = {
     overview: 'The project overview as built: round scores, Evaluations, OS Feedback, and Local skills.',
     idea: 'The Idea view as built in step 2, drawn from idea_graph.md.',
-    code: 'The Code view as built. Its Changes reads this project\'s own repository (codeGit.ts:529-536; Git 2.45 or later), so in a new workspace it lists the example\'s one commit, e81c4f7, by "Research OS example" (§5.3).',
+    code: 'The Code view as built. Its Changes reads this project\'s own repository (codeGit.ts:529-536; Git 2.45 or later), so in a new workspace it lists the example\'s one commit, e81c4f7, by "SuperResearch OS example" (the manifest\'s author).',
     skeleton: 'The Skeleton view as built in step 2: the claims table with its evidence.',
     assets: 'The Assets view as built in step 2.',
     paper: 'The Paper view as built: paper/main.pdf, read-only.'
@@ -1061,7 +1233,7 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
   function settingsHtml() {
     return '<section class="screen" aria-label="Settings"><div class="page">' +
       '<div class="eyebrow">Preferences</div><h1 class="title" tabindex="-1" data-focus>Settings</h1>' +
-      '<p class="lede">AI-Human Research OS has no model of its own. It launches your own coding agent, on your own plan.</p>' +
+      '<p class="lede">SuperResearch OS has no model of its own. It launches your own coding agent, on your own plan.</p>' +   // as built (SettingsPage.tsx)
       '<section class="card set-card"><h2>Workspace folder</h2><p class="t">The folder this app opens. Projects live under <code>projects-folder/</code> inside it.</p>' +
         '<div class="field"><span class="val">' + esc(FOLDER) + '</span><button type="button" class="btn primary" data-hint="Opens today\'s folder picker. Not drawn in this mockup."' + k('change') + '>Change…</button></div></section>' +
       '<section class="card set-card"><h2>Snapshot</h2><p class="t">The data this app shows is read from the folder\'s files into one snapshot, refreshed when they change.</p>' +
@@ -1078,7 +1250,7 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
     const nav = (target, label, ic, hint) => '<button type="button" class="nav-btn' + (target && S.screen === target ? ' active' : '') + '" title="' + label + '"' +
       (target ? ' data-nav="' + target + '"' : ' data-hint="' + esc(hint) + '"') + k('nav-' + label) + (target && S.screen === target ? ' aria-current="page"' : '') + '>' + ic + '<span class="lbl">' + label + '</span></button>';
     const notDrawn = 'Not drawn in this mockup: step 3 does not change this page.';
-    return '<div class="brand"><div class="brand-mark">' + icon('book') + '</div><div class="brand-text">AI-Human<br>Research OS</div></div>' +
+    return '<div class="brand"><div class="brand-mark">' + icon('book') + '</div><div class="brand-text">SuperResearch<br>OS</div></div>' +   // as built (Sidebar.tsx)
       nav('home', 'Home', icon('home')) +
       nav(null, 'Projects', icon('projects'), notDrawn) +
       nav(null, 'Paper wiki', icon('book'), notDrawn) +
@@ -1093,7 +1265,7 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
   }
   function menuHtml() {
     return '<div class="ovl-catch" data-act="menuClose"></div>' +
-      '<div class="menubar" aria-hidden="true"><span class="app-n">Research OS</span><span class="on">File</span><span>Edit</span><span>View</span><span>Window</span><span>Help</span></div>' +
+      '<div class="menubar" aria-hidden="true"><span class="app-n">SuperResearch OS</span><span class="on">File</span><span>Edit</span><span>View</span><span>Window</span><span>Help</span></div>' +
       '<div class="menu-dd" role="menu" aria-label="File">' +
         '<button type="button" class="mi" role="menuitem" data-act="menuNew"' + k('miNew') + '><span>' + esc(W.menuNew) + '</span><span class="acc">' + esc(W.menuNewKey) + '</span></button>' +
         '<button type="button" class="mi" role="menuitem" data-act="menuOpen"' + k('miOpen') + '><span>' + esc(W.menuOpen[S.s3]) + '</span><span class="acc">⌘O</span></button>' +
@@ -1144,14 +1316,80 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
     const q = Q[key];
     const dialogNote = key === 's12' && S.dialog ? ' From the File menu, S2 is this dialog in both.' : '';
     return '<div class="mock-q">' + esc(q.q) + ' <span class="why">· ' + esc(q.rec + dialogNote) + '</span></div><div class="mock-opts">' +
-      ['A', 'B'].map(v => {
+      (q.options || ['A', 'B']).map(v => {
         const on = S[key] === v;
         return '<button type="button" class="mock-opt' + (on ? ' on' : '') + '" data-alt="' + key + ':' + v + '" aria-pressed="' + on + '"' + k('alt-' + key + v) + '>' +
-          '<span class="L">' + v + '</span><span><span class="t">' + esc(q[v].t) + '</span>' + (q.recommended === v ? '<span class="rec">recommended</span>' : '') + ' <span class="d">' + esc(q[v].d) + '</span></span></button>';
+          '<span class="L">' + v + '</span><span><span class="t">' + esc(q[v].t) + '</span>' + (q.recommended === v ? '<span class="rec">' + esc(q.mark || 'recommended') + '</span>' : '') + ' <span class="d">' + esc(q[v].d) + '</span></span></button>';
       }).join('') + '</div>';
+  }
+  /* PR 8: whether S2's form is on show (the page, the dialog, or B's Welcome card) */
+  const s2Visible = () => S.dialog || (!S.ws && (S.s12 === 'B' || S.screen === 'new'));
+  /* PR 8: the failure of Create on show: the Cannot write there state, else the strip's pick */
+  const effFail = () => (S.state === 'nowrite' ? 'cannotwrite' : S.fail);
+  /* PR 8: the progress lines, in new_workspace.py's order (EXAMPLE_STEPS, STEPS), after the wait for its first event.
+     read-manifest, check-target, find-git, git-init show the next line; example-commit, example-checkout the example's;
+     copy-files to move-into-place "Copying files…"; then the app's first snapshot, "Reading the workspace…". */
+  const progressLines = example => (example ? [N.wait, W.prog[1], W.prog[0], W.prog[2]] : [N.wait, W.prog[0], W.prog[2]]);
+  /* PR 8: the sentences on show, each with its tag: the state's, F's (on S2), the failure's (on S2), and the progress line */
+  function sayList() {
+    const list = [];
+    STATES[S.state].say.forEach(x => list.push(x));
+    if (s2Visible()) {
+      if (S.folder.trim() === '' && S.creating < 0) list.push([N.noFolderYet, 'new']);
+      list.push(['Chooser: ' + N.chooserTitle + ' · ' + N.chooserButton, 'new']);
+      const risk = riskOf();
+      if (S.f === 'A') list.push([N.fA, 'new']);
+      if (risk !== null && (S.f === 'B' || S.f === 'C')) {
+        const text = S.f === 'B' ? (risk === 'tmp' ? N.fBTmp : N.fBWs) : (risk === 'tmp' ? N.fCTmp : N.fCWs);
+        list.push([text.replace('<path>', WSROOT), 'new']);
+      }
+      if (S.creating >= 0) list.push([S.progLines[S.creating], S.progLines[S.creating] === N.wait ? 'new' : 'design']);
+      if (S.createError) FAILS[effFail()].lines.concat([[W.showLog, 'design']]).forEach(x => list.push(x));
+    }
+    return list;
+  }
+  function sayHtml() {
+    const seen = new Set();
+    const list = sayList().filter(([text]) => !seen.has(text) && seen.add(text));
+    if (!list.length) return '';
+    return '<span class="mock-lab">Words on show</span>' + list.map(([text, tag]) =>
+      '<span class="w"><q>' + esc(text) + '</q><span class="tagc ' + tag + '">' + esc(TAG[tag]) + '</span></span>').join('');
+  }
+  /* PR 8: every sentence this revision adds or changes, for the notes */
+  function sayTableHtml() {
+    const rows = [
+      ['S1 · the first sentence', W.s1Sentence, 'renamed'],
+      ['S1, S2, S4 · the Git row, every state (§6 had: "' + W.gitRowDesign + '")', W.gitRow, 'new'],
+      ['S1, S2 · Git older than 2.45 (New workspace and Create disabled)', N.oldGit.replace('<v>', OLDGIT), 'new'],
+      ['S1, S2 · No uv, and Python 3.11 (New workspace and Create disabled)', N.oldPy, 'new'],
+      ["S1, S2 · The app's template missing (New workspace and Create disabled)", N.noTemplate, 'new'],
+      ['S1, S2 · the Python row before a workspace: no version, since the check runs no Python', 'uv with Python 3.12 (.python-version)', 'today'],
+      ['S2 · Folder, before a folder is chosen', N.noFolderYet, 'new'],
+      ["S2 · the system's folder chooser (a caption: the mockup cannot draw it)", 'title “' + N.chooserTitle + '”, button “' + N.chooserButton + '”', 'new'],
+      ['S2 · F, A: under Folder, always', N.fA, 'new'],
+      ['S2 · F, B: folder in a temporary folder; Create disabled', N.fBTmp, 'new'],
+      ['S2 · F, B: folder inside another workspace; Create disabled', N.fBWs.replace('<path>', WSROOT), 'new'],
+      ['S2 · F, C: folder in a temporary folder; a warning', N.fCTmp, 'new'],
+      ['S2 · F, C: folder inside another workspace; a warning', N.fCWs.replace('<path>', WSROOT), 'new'],
+      ["S2 · progress, before the command's first event", N.wait, 'new'],
+      ["S2 · progress, then in the command's order (the order is new)", progressLines(true).slice(1).join(' → '), 'design']
+    ];
+    Object.keys(FAILS).filter(f => f !== 'none').forEach(f =>
+      FAILS[f].lines.forEach(([text, tag]) => rows.push(['S2 · Create fails: ' + FAILS[f].codes, text, tag])));
+    rows.push(['S2 · every failure of Create', W.showLog, 'design']);
+    rows.push(['S4 (and S1, S2) · after Copy the two lines, to a screen reader only', N.copied, 'new']);
+    rows.push(['The menu bar, the left menu, the window', 'SuperResearch OS', 'today']);
+    return '<table><thead><tr><th>Where</th><th>Words</th><th>Source</th></tr></thead><tbody>' +
+      rows.map(([where, text, tag]) => '<tr><td>' + esc(where) + '</td><td>' + esc(text) + '</td><td><span class="tagc ' + tag + '">' + esc(TAG[tag]) + '</span></td></tr>').join('') +
+      '</tbody></table>';
   }
   /* In the first row, on a conversation: S5's line values (every value §6 gives) and the run's phase */
   function extrasHtml() {
+    if (!S.menu && s2Visible()) {   // PR 8: on S2, how Create fails (pick, then click Create)
+      if (S.state === 'nowrite') return '<span class="lab">Create fails with</span><span class="mock-forced">cannot-write (state)</span>';
+      return '<label class="lab" for="failSel">Create fails with</label><select id="failSel" class="mock-sel" title="Pick a failure, then click Create. Each is a reason code of new_workspace.py; every one shows Show log."' + k('failSel') + '>' +
+        Object.keys(FAILS).map(f => '<option value="' + f + '"' + (S.fail === f ? ' selected' : '') + '>' + esc(FAILS[f].t) + '</option>').join('') + '</select>';
+    }
     if (altContext() !== 's5' || (S.screen === 'project' && S.root < 2)) return '';
     const forced = S.state === 'nogit' ? 'Git not found (state)' : S.state === 'oldtrace' ? 'none (state)' : S.state === 'nopy' ? 'no turn (state)' : null;
     let h = forced
@@ -1167,7 +1405,8 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
   }
   function altHtml() {
     const ctx = altContext();
-    if (ctx === 's12' || ctx === 's3') return questionHtml(ctx);
+    if (ctx === 's12') return questionHtml('s12') + (s2Visible() ? questionHtml('f') : '');   // PR 8: F on S2
+    if (ctx === 's3') return questionHtml(ctx);
     if (ctx === 's5') {
       if (S.screen === 'project' && S.root < 2) {
         return '<p class="mock-one">This project has no conversation yet: the run appears once the root agent dispatches it from Home (path step 5). <button type="button" class="mock-btn" data-jump="p6"' + k('dispatchForMe') + '>Dispatch it for me</button></p>';
@@ -1177,7 +1416,7 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
     if (S.screen === 'project') {
       return '<p class="mock-one">This project has no conversation yet: the run appears once the root agent dispatches it from Home (path step 5). <button type="button" class="mock-btn" data-jump="p6"' + k('dispatchForMe') + '>Dispatch it for me</button></p>';
     }
-    if (S.screen === 'settings') return '<p class="mock-one">Nothing to choose here: S4\'s two rows are drawn as §6 proposes. Pick No Git or No Git name and email under States.</p>';
+    if (S.screen === 'settings') return '<p class="mock-one">Nothing to choose here: S4\'s two rows are drawn as §6 proposes, except the Git row\'s text, which is new (see Notes). Pick No Git, Git older than 2.45, or No Git name and email under States.</p>';
     if (S.screen === 'home' && !S.wsExample) return '<p class="mock-one">S6: the workspace was made without the example. Nothing to choose here; the root-agent bar works as today.</p>';
     return '<p class="mock-one">Nothing to choose on Home before a conversation. Send the typed-in message to the root agent (path step 5) to see S5\'s lines in its turns.</p>';
   }
@@ -1217,6 +1456,9 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
     $('#mockExtra').hidden = extra === '';
     $('#mockState').innerHTML = stateLineHtml();
     $('#mockState').hidden = S.state === 'none';
+    const say = sayHtml();   // PR 8: the words on show, each tagged
+    $('#mockSay').innerHTML = say;
+    $('#mockSay').hidden = say === '';
     $('#statesPop').hidden = !S.statesOpen;
     if (S.statesOpen) $('#statesPop').innerHTML = statesHtml();
   }
@@ -1250,12 +1492,15 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
   let createTimer = 0;
   function startCreate() {
     clearTimeout(createTimer);
-    S.progLines = S.example ? W.prog : [W.prog[0], W.prog[2]];
+    S.progLines = progressLines(S.example);   // PR 8: the command's own order, after the wait for its first event
     S.createError = false; S.creating = 0;
     const ctx = S.dialog ? 'dialog' : S.s12 === 'B' ? 'inline' : 'page';
     render('#prog-' + ctx);
+    // PR 8: where the picked failure stops the run: before the first event, at the command's first line, or at Copying files…
+    const fail = FAILS[effFail()];
+    const stopAt = !fail.at ? -1 : fail.at === 'wait' ? 0 : fail.at === 'first' ? 1 : S.progLines.indexOf(W.prog[0]);
     const step = () => {
-      if (S.state === 'nowrite') {          // the write fails; nothing is left at the chosen path
+      if (S.creating === stopAt) {          // the run fails; nothing is left at the chosen path
         S.creating = -1; S.createError = true; render('#fail-' + ctx); return;
       }
       if (S.creating < S.progLines.length - 1) { S.creating++; render('#prog-' + ctx); createTimer = setTimeout(step, 1100); }
@@ -1283,8 +1528,8 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
     switch (t) {
       case 'p1': case 'S1': closeWs(); S.screen = 'welcome'; S.folder = ''; S.example = true; break;
       case 'p2': closeWs(); S.screen = 'new'; S.folder = ''; S.example = true; break;
-      case 'S2': closeWs(); S.screen = 'new'; S.folder = FOLDER; break;
-      case 'p3': closeWs(); S.screen = 'new'; S.folder = FOLDER; S.example = true; render(); startCreate(); return;
+      case 'S2': closeWs(); S.screen = 'new'; S.folder = sampleFolder(); break;
+      case 'p3': closeWs(); S.screen = 'new'; S.folder = sampleFolder(); S.example = true; render(); startCreate(); return;
       case 'p4': openWs(true); S.screen = 'home'; break;
       case 'p5': openWs(true); S.root = 2; S.rootOpen = true; S.draftRoot = ''; S.screen = 'home'; break;
       case 'p6': case 'S5': openWs(true); S.root = 2; S.draftRoot = ''; S.screen = 'project'; break;
@@ -1324,9 +1569,9 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
     switch (a) {
       case 'toNew': S.screen = 'new'; S.folder = ''; render('[data-focus]'); break;
       case 'openWs': toast("Opens today's folder picker. Not drawn in this mockup."); break;
-      case 'choose':
-        S.folder = FOLDER; render();
-        toast('Mockup: the system folder picker would open here; this mockup picks ' + FOLDER + '.');
+      case 'choose':   // PR 8: the folder is chosen, never typed
+        S.folder = sampleFolder(); S.createError = false; render();
+        toast('Mockup: the system\'s folder chooser opens here, titled “' + N.chooserTitle + '”, with the button “' + N.chooserButton + '” (both new). This mockup picks ' + S.folder + '.');
         break;
       case 'create': if (S.folder.trim() !== '' && !isBlockedCreate()) startCreate(); break;
       case 'cancel':
@@ -1341,7 +1586,7 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
         setTimeout(() => { S.checking = false; render('[data-k="' + key + '"]'); toast('Checked again. Mockup: a state stays until you change it under States.'); }, 700);
         break;
       }
-      case 'copyIdent': copyText(W.identCmds.join('\n'), 'Copied the two git config lines.'); break;
+      case 'copyIdent': copyText(W.identCmds.join('\n'), 'Mockup: the two lines are on the clipboard. The app shows nothing more; a screen reader hears “' + N.copied + '” (new).'); break;
       case 'rootToggle': S.rootOpen = !S.rootOpen; render(); break;
       case 'send-root': send('root'); break;
       case 'send-proj': send('proj'); break;
@@ -1385,13 +1630,7 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
   }, true);
   document.addEventListener('input', e => {
     const t = e.target;
-    if (t.matches('[data-folder]')) {          // typed folder: update only the message and Create, so the caret stays
-      S.folder = t.value; S.createError = false;
-      const box = t.closest('.wcard, .dlg');
-      $('[data-folder-msg]', box).innerHTML = folderMsgHtml();
-      $('[data-create]', box).disabled = S.folder.trim() === '' || isBlockedCreate();
-      renderMock();
-    }
+    // PR 8: the Folder field is no longer typed, so only the composers take input
     if (t.matches('[data-composer]')) {
       if (t.dataset.composer === 'root') S.draftRoot = t.value; else S.draftProj = t.value;
       const b = t.parentNode.querySelector('.send'); if (b) b.disabled = t.value.trim() === '';
@@ -1401,6 +1640,7 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
     const t = e.target;
     if (t.matches('[data-chk="example"]')) { S.example = t.checked; render(); }
     if (t.id === 'caseSel') { S.s5case = t.value; render(); }
+    if (t.id === 'failSel') { S.fail = t.value; S.createError = false; stopCreate(); render('#failSel'); }   // PR 8
   });
   document.addEventListener('toggle', e => {      // keep the tiles open or closed across redraws
     const d = e.target;
@@ -1437,6 +1677,7 @@ h1:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radiu
   window.addEventListener('hashchange', () => { readHash(); render(); });
 
   /* ---------- start ---------- */
+  $('#sayTable').innerHTML = sayTableHtml();   // PR 8: the notes' list of every sentence added or changed
   readHash();
   render();
 })();

@@ -33,6 +33,11 @@ decision record is [ADR-0005](../../docs/adr/0005-desktop-client.md).
   the generator's cache and the app's own settings: choosing a folder,
   regenerating `state.json` (on start, on change, on request), the
   prerequisites check, the in-app snapshot push, and desktop notifications.
+- **Step 3 adds one write:** New workspace
+  ([step 3's design](../../os-build/step3-split-and-git.md) §5.2 and §6 S2,
+  PR 8) runs the installed template's `new_workspace.py` into a new or empty
+  folder the person chose, then opens the workspace it made (§4). It writes
+  into no folder that holds anything. Its first stage has no page yet.
 - **Not authorized here:** publishing installers (GitHub Releases or any other
   channel) — the app drives users' Claude Code and Codex subscriptions, so
   provider terms come first (human-cognition entry cog-20260926-001); auto-update;
@@ -82,9 +87,10 @@ uses (TypeScript, plus the Python scripts it calls); Tauri would add Rust.
 │ ../frontend/server  the os-ui endpoints and plugin registry, shared with Vite     │
 │ notifier.ts   os-harness/sessions → native notification when a turn ends          │
 │ doctor.ts     uv, Python, Git, `harness.py check` (Claude Code, Codex)            │
+│ newWorkspace.ts  New workspace: the template's new_workspace.py, run once (§4)    │
 │ menu.ts, windowState.ts, log.ts                                                   │
 └────────────────────────────────────────────────────────────────────────────────────┘
-        │ contextBridge (preload): window.osDesktop — six calls and this launch's token
+        │ contextBridge (preload): window.osDesktop — ten calls and this launch's token
 ┌────────── app://superresearch-os — os-ui/frontend production build ──────────┐
 │ LIVE = dev server OR window.osDesktop present                                │
 │ Settings page (desktop only); Paper wiki iframe → app://paper-wiki/viz.html   │
@@ -560,15 +566,86 @@ Known limits of the channel, not yet handled:
 - First choice, first match wins: `--workspace <dir>`, `OS_CLIENT_WORKSPACE`,
   the saved setting, the checkout of a development run (two levels above
   `os-ui/client`, never a further ancestor; a packaged app adopts no folder it
-  happens to sit in), else none — the welcome state with **Choose folder…**. An
-  explicit choice that is not a workspace is reported, never silently replaced.
+  happens to sit in), else none — the Welcome page, with **New workspace…** and
+  **Open a workspace…** (step 3's design §6 S1). An explicit choice that is not
+  a workspace is reported, never silently replaced.
 - Every choice is canonicalized with `realpath`, matching how os-harness
   records session folders (macOS `/var` → `/private/var`, symlinks, junctions,
   subst drives).
-- **File → Open Research OS Folder…** validates, confirms trust, saves, adds to
+- **File → Open Workspace…** validates, confirms trust, saves, adds to
   **Open Recent** (5 entries), restarts the generator, poller, and notifier,
   and reloads the window. When opens overlap, the latest wins: an earlier one
   still probing for Python is dropped.
+- **New workspace** (`src/main/newWorkspace.ts`; its page is the one after
+  the Welcome page, and **File → New Workspace…** (CmdOrCtrl+N) opens it as a
+  dialog over an open workspace, `src/components/FirstRun.tsx`) runs
+  the template the installer carries, `workspace-template/` beside `app.asar`
+  (in a development run `out/workspace-template/`, which `npm run build`
+  assembles), and its `os-ui/workspace-template/new_workspace.py`
+  ([its README](../workspace-template/README.md)):
+  - **The folder** is the one the app's own chooser returned; the renderer
+    sends no path, only whether to add the example. While a run is going the
+    chooser does not open, and an answer that comes back once a run has begun
+    is not kept: both answer `busy`. Its facts (what is there, whether it is
+    empty, a missing parent, the nearest `.git` above, what Create would
+    refuse) are advice; the command decides. Before starting, the app refuses
+    only what the command would: by the command's codes (`no-parent`,
+    `not-a-folder`, `not-empty`); by its own `bad-place` where those codes'
+    sentences would be untrue (the volume's root, a folder that would hold it
+    but cannot be looked at, a link at the chosen name); a Git missing; and a
+    Git below 2.45, which holds only when its version can be read and only for
+    the Git this app's lookup finds (the command checks again with its own).
+  - **A warning about the folder's place** (step 3's F; the Human Owner chose
+    C on 2026-12-02): when the folder that will hold the new workspace lies
+    inside a workspace (a folder above holds the three markers) or in a
+    temporary folder (this process's, the children's `TMPDIR`, `/tmp`,
+    `/var/tmp`, by real path), the facts carry it, with the workspace's path.
+    It never refuses or disables anything. It sees only those two kinds of
+    place: another folder a program can write, such as a sandboxed agent's
+    own writable folder elsewhere, or a shared or synced folder, gets no
+    warning.
+  - **The Python**, with uv: `uv python find --no-project --no-config
+    --system <the template's .python-version>` names a file, and the app
+    starts that file itself with `-I -B`; a pin that is not a version is
+    refused. `--system` passes over every virtual environment: a `.venv` in
+    the start folder or any folder above it, which `uv run` (with
+    `--isolated` or `--managed-python` too) started in its place (seen with uv
+    0.12.13; the real-build test plants one). The file is refused if it is the
+    macOS shim, a virtual environment's (a `pyvenv.cfg` beside it or one
+    folder up), or not one absolute executable file. When uv has no Python of
+    the pin, `uv python install --no-config --no-bin --no-registry <pin>`
+    fetches it first (the wait line names the pin), then find asks again; a
+    fetch that fails starts nothing (`did-not-start`). Without uv, a system
+    Python of 3.12 or later with `-I -B`. Each starts in a new empty folder
+    under `userData`, removed after, with no `VIRTUAL_ENV` or `CONDA_PREFIX`.
+    **What still steers the Python**, from the person's own environment (the
+    login shell's): PATH (find searches it when uv has no managed Python of
+    the pin, and may then run `/usr/bin/python3`, the macOS shim, to ask its
+    version), `UV_PYTHON_INSTALL_DIR` (whose installs uv takes as its own),
+    `UV_PYTHON_PREFERENCE` and `UV_NO_MANAGED_PYTHON` (which pass over uv's
+    installs for one on PATH), and `UV_CONFIG_FILE` (read despite
+    `--no-config`). The fetch runs `install_name_tool` by its bare name on a
+    Mac (the shim, seen with uv 0.12.13). `UV_ENV_FILE` is moot: only `uv run`
+    read it. `UV_PYTHON` does not steer find when a version is given.
+  - **The outcome** is the command's last `done` or `failed` event, read line
+    by line (each line and all of stdout capped); its stderr goes to the log.
+    A `done` counts only with exit status 0 and a target that is the chosen
+    folder itself: the made folder's real path must be the real path of the
+    chosen folder's parent joined with the chosen name, so a link put at that
+    name is refused (`unexpected-target`). A real folder renamed into the name
+    after the command's own move is not seen (the template's README,
+    "replaced afterwards"). That folder then opens without the trust question
+    and joins **Open Recent**. No terminal event is `did-not-start`.
+  - **One run at a time.** Quitting during a run is held, every quit and the
+    last window's close alike, until the stop has ended: it waits 30 s for
+    the run, then sends SIGTERM to the program (the Python itself, or uv's
+    own find or fetch), which the command turns into its own cleanup after any
+    Git run (its 10 s deadline), and sends SIGKILL only 12 s later. The open
+    workspace closes only when the quit goes on. From the first quit on,
+    nothing is opened: a workspace made meanwhile stays where it was made
+    (`made-while-quitting`, with its path; no page is left to show it). On
+    Windows any stop ends the program at once and its build folder stays
+    beside the chosen one; the outcome says so.
 
 ## 5. Process environment
 
@@ -702,16 +779,52 @@ turns it off (saved). Windows needs the app's AppUserModelID, set at start.
 
 | Check | Probe | Required |
 |---|---|---|
-| Research OS folder | markers in §4 | yes |
+| Research OS folder | markers in §4 (only with a workspace open) | yes |
 | uv | `uv --version` | recommended (else a system Python) |
-| Python ≥ 3.11 | `<python prefix> --version` | yes |
-| Git | `git --version` | no (history and activity only) |
-| Claude Code, Codex | `harness.py check` lines `name: version \| login` | at least one, logged in |
+| Python ≥ 3.11 | `<python prefix> --version`; before a workspace is open and with uv, none (below) | yes |
+| Git | `git --version`, 2.45 or later | yes |
+| Git name and email | `git --no-pager config --get user.name`, then `user.email` (below) | no |
+| Claude Code, Codex | `harness.py check` lines `name: version \| login` (only with a workspace open) | at least one, logged in |
 
 Each row is `ok`, `warn`, `missing`, or `error` with a version, one detail
-line, and an install link. Probes run in parallel with timeouts (Python 120 s,
-because uv may download the pinned interpreter on first use) and never fail
-the report as a whole. **Settings** (left navigation, or **Help → System and
+line, and an install link; step 3 ([its design](../../os-build/step3-split-and-git.md)
+§6 S1, S4) adds three states. The words and the two rules below are in
+[`src/lib/prerequisites.ts`](../frontend/src/lib/prerequisites.ts).
+
+- **Before a workspace is open** there is no Folder row, and Claude Code and
+  Codex read "Checked once a workspace is open." (`later`). The Python row
+  answers for what New workspace runs, the template's pin: with uv it is ok
+  without running anything, so the check downloads nothing (uv fetches the
+  pin when Create runs); without uv a system Python is probed.
+- **Git** is required, 2.45 or later, for the Git the app's own rule finds:
+  below that the row is `error` with its version, and a Git that will not
+  say its version is `error` too. Its text, "needed for projects, runs, and
+  new workspaces: version 2.45 or later", holds in every state.
+- **Git name and email** is read, never written: the Git the app's own rule
+  finds runs `git --no-pager config --get user.name` (then `user.email`) in
+  the app's `userData` folder with `GIT_CEILING_DIRECTORIES` set to the folder
+  above it, so no repository is found; with the children's environment less
+  every `GIT_*` variable and those that choose the program, plus
+  `GIT_CONFIG_NOSYSTEM=1` and `GIT_TRACE2`, `GIT_TRACE2_EVENT`,
+  `GIT_TRACE2_PERF` set to `0`. So it reads the person's global configuration
+  (`~/.gitconfig`, `$XDG_CONFIG_HOME/git/config`, and the files they include;
+  `--global` would skip the second when the first exists, and every include),
+  10 s and 4 KiB at most each. It does not read the system configuration, a
+  repository's own, `GIT_AUTHOR_*` or `GIT_COMMITTER_*`, or a
+  `GIT_CONFIG_GLOBAL` of the person's, so what a commit carries can differ.
+  `ok` shows both; one or both missing is `notset`, with the two
+  `git config --global` lines and **Copy the two lines**; without Git,
+  `needsgit`.
+- **Ready** (the header): with a workspace open, the folder, Python, Git, and
+  one logged-in agent; before one is open, uv or Python, and Git. **Ready to
+  make a new workspace** (the report's `newWorkspace`, for step 3's pages):
+  uv or a system Python 3.12, a Git, and the template; else the first of
+  `no-python`, `no-git`, `git-too-old` (only when the version could be
+  read), `old-python`, `no-template`.
+
+Probes run in parallel with timeouts (Python 120 s,
+because uv may download the pinned interpreter on first use once a workspace
+is open) and never fail the report as a whole. **Settings** (left navigation, or **Help → System and
 Prerequisites**) shows them glance-first
 (cog-20260927-001): chips and versions, details on click; it also shows the
 folder, the last snapshot run, and, under **About**, versions, the Python in
@@ -730,15 +843,25 @@ use, and where the environment came from.
   ([step 3 design](../../os-build/step3-split-and-git.md) §6 S5); a trace
   without the field shows nothing.
 - `useOsState.ts`: reload on a snapshot event.
-- `StateMissing.tsx`: in the client, a welcome state (folder, problem, last
-  run, prerequisites, **Choose folder…**, **Regenerate**).
+- `StateMissing.tsx`: in the client with no folder open, the Welcome page and
+  New workspace's page (`components/FirstRun.tsx`; step 3's design §6 S1, S2);
+  with a folder whose snapshot is not ready, "Preparing the snapshot" (folder,
+  problem, last run, prerequisites, **Change folder…**, **Regenerate**). The
+  rules (what disables a button, which sentence shows) are
+  `src/lib/firstRun.ts`, the words `src/lib/newWorkspace.ts`. The screens send
+  no path and open nothing: Create sends `{ example }`, and success is the
+  window reloading into the workspace the main process opened (its answer may
+  never arrive).
+- `pages/HomePage.tsx`: with no project, "No projects yet. Ask the root agent
+  to start one, …" (§6 S6), where a workspace made without the example opens.
 - `shell/SnapshotStatus.tsx`: in the client the sidebar footer says "Desktop
   client" and its button regenerates the snapshot.
 - `src/plugins/pages.ts`: a plugin page's frame loads `app://<id>/<entry>`
   in the client (Paper wiki: `app://paper-wiki/viz.html`).
 - Desktop-only folder and prerequisite controls (`SystemPage.tsx`,
   `DesktopStatus.tsx`), shown on the **Settings** page (`SettingsPage.tsx`);
-  the Help menu's `open-system` command opens it (`shell/Shell.tsx`).
+  the Help menu's `open-system` command opens it (`shell/Shell.tsx`), and the
+  File menu's `new-workspace` command opens New workspace's dialog there.
 - **Hub skill:** paper-wiki-manager's `scripts/static/viz.js` status probe
   (§3.2), with `paper-wiki/viz.html` regenerated.
 
@@ -752,9 +875,20 @@ interface DesktopBridge {
   regenerate(): Promise<SnapshotEvent>;               // one generator run
   doctor(): Promise<DoctorReport>;                    // §8
   onSnapshot(cb: (e: SnapshotEvent) => void): () => void;
-  onCommand(cb: (command: "open-system") => void): () => void;  // Help menu → Settings
+  onCommand(cb: (command: "open-system" | "new-workspace") => void): () => void;  // Help menu → Settings; File → New Workspace…
+  chooseNewWorkspaceFolder(): Promise<FolderChoice>;  // New workspace (§4): the native chooser; the path stays in the main process
+  createWorkspace(request: { example: boolean }): Promise<CreateOutcome>;  // run new_workspace.py there; open what it made
+  onCreateProgress(cb: (p: CreateProgress) => void): () => void;  // started, each step and note, opening
+  showLog(): Promise<void>;                           // New workspace's Show log: as Help → Show Log File
 }
 ```
+
+The New workspace types, and the words for each outcome, are in
+[`src/lib/desktop.ts`](../frontend/src/lib/desktop.ts) and
+[`src/lib/newWorkspace.ts`](../frontend/src/lib/newWorkspace.ts). A
+`FolderFacts` has a `rule` field: the answer of the rule about a folder
+another program can write (step 3's design, F, alternative C), a warning
+that never blocks, or null (§4).
 
 ## 11. Settings
 

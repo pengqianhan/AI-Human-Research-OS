@@ -6,4 +6,8 @@ export const CHANNELS = {
   doctor: "os-desktop:doctor",
   snapshot: "os-desktop:snapshot",
   command: "os-desktop:command",
+  chooseNewWorkspaceFolder: "os-desktop:choose-new-workspace-folder",
+  createWorkspace: "os-desktop:create-workspace",
+  createProgress: "os-desktop:create-progress",
+  showLog: "os-desktop:show-log",
 } as const;

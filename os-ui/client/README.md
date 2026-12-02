@@ -20,11 +20,13 @@ settings, and removing it leaves the OS unaffected.
 | A Research OS folder | everything | a clone of this repository (Git optional) |
 | [uv](https://docs.astral.sh/uv/getting-started/installation/) | the snapshot and every script (it fetches the pinned Python) | recommended; without it a system Python ≥ 3.11 is used |
 | [Claude Code](https://docs.claude.com/en/docs/claude-code/setup) or [Codex](https://developers.openai.com/codex/cli), logged in | agent conversations | at least one |
-| Git | Recent Activity and HEAD | optional |
+| Git 2.45 or later | projects, runs, new workspaces, and the Code tab's Changes | required |
 
 **Settings** (bottom of the left navigation, or **Help → System and
 Prerequisites**) checks each of these and links to the installer of anything
-missing.
+missing. It also shows the Git name and email your commits would carry, read
+from your global Git configuration (the app never sets them), with the two
+`git config --global` lines to set them when they are not.
 
 ## Install
 
@@ -49,14 +51,19 @@ Desktop client → a run → Artifacts), or build one yourself (below).
 
 ## First start
 
-1. Open **SuperResearch OS**. On first start it asks for your Research OS folder
-   (the one containing `AGENTS.md`); a development run (`npm start`) opens its own clone.
-2. Confirm the folder once: the app runs that folder's scripts (the snapshot
-   generator now; os-harness and skill scripts when you use them).
+1. Open **SuperResearch OS**. On first start it shows **Start with a
+   workspace**: **New workspace…** makes one in a folder you choose (with the
+   example project `nanochat_cpu` while its box is ticked), and **Open a
+   workspace…** opens one you have (the folder containing `AGENTS.md`). A
+   development run (`npm start`) opens its own clone instead.
+2. A folder you open is confirmed once: the app runs that folder's scripts
+   (the snapshot generator now; os-harness and skill scripts when you use
+   them). A workspace the app made itself opens without that question.
 3. **Home** appears once the snapshot is generated (the first run may take a
    minute while uv downloads the pinned Python).
 
-Switch folders with **File → Open Research OS Folder…** or **Open Recent**.
+Make another workspace with **File → New Workspace…** (Ctrl/Cmd+N); switch
+folders with **File → Open Workspace…** or **Open Recent**.
 **View → Regenerate Snapshot** (Ctrl/Cmd+Shift+R) refreshes on demand; the app
 also refreshes when the files the app reads change, when you come back
 to the window, and every five minutes. **View → Notify When Agent Turns End**
@@ -293,8 +300,25 @@ Useful variables:
 | `OS_CLIENT_E2E_TRACE=<file.zip>` | tests only: write a Playwright trace of the main E2E suite; the trace holds the whole launch environment, so keep it private and never upload one |
 
 The log is `<userData>/logs/main.log` (**Help → Show Log File**): where the
-environment came from, which Python is used, generator failures, and turn
-endings — never prompts, keys, or file contents.
+environment came from, which Python is used, generator failures, turn
+endings, and each New workspace run (its command line, its outcome, and the
+command's stderr, such as Git's messages) — never prompts, keys, or file
+contents.
+
+New workspace ([DESIGN.md](DESIGN.md) §4: the page after the Welcome page,
+and **File → New Workspace…**'s dialog) runs the
+template this build assembles, `out/workspace-template/`, as the installer's
+copy is run. With uv, `uv python find --system` names the pinned Python and
+the app starts that file itself, so no `.venv` in its start folder or above
+chooses it; when uv has none, `uv python install` fetches it at Create. What
+still steers which Python runs, from your own environment: `PATH`,
+`UV_PYTHON_INSTALL_DIR`, `UV_PYTHON_PREFERENCE`, `UV_NO_MANAGED_PYTHON`, and
+`UV_CONFIG_FILE` (read despite `--no-config`). `UV_ENV_FILE` no longer does
+(only `uv run` read it). Its unit tests (`test/newWorkspace.test.ts`) make one
+real workspace in their own temporary folder, below a planted `.venv` that
+must not run, so `npm test` needs uv with the pinned Python installed (`uv
+python install "$(cat ../../.python-version)"`; the test never fetches one),
+or a system Python 3.12, and Git 2.45 or later, as building does.
 
 ## Check it on your machine
 
@@ -305,9 +329,47 @@ agent logins or a first open on a real desktop, so on each of your machines:
 - [ ] The app opens, asks for (or finds) your folder, and shows **Home**: the
       root-agent bar, a card for each project, and the snapshot time at the
       bottom of the left navigation.
+- [ ] **The Welcome page.** Start once with no folder (for a packaged app, a
+      new user account or the app's settings file moved aside): **Start with
+      a workspace**, **New workspace…** and **Open a workspace…**, and the
+      prerequisite rows with no Folder row and Claude Code and Codex reading
+      "Checked once a workspace is open.". **Open a workspace…** on a folder
+      you have not opened before asks whether to open it.
+- [ ] **New workspace.** **New workspace…**, then **Choose…**: the system's
+      folder chooser, titled "Choose a folder for the new workspace", where
+      you can make a new folder. The field shows the path and cannot be
+      typed into. Leave the example ticked and **Create**: "Starting
+      Python…", then "Making the example's repository…" and "Copying
+      files…"; the window then opens the new workspace on **Home** with
+      `nanochat_cpu`'s card, and no question about opening it. Send a short
+      message in `nanochat_cpu`'s conversation: "on <hash> · clean".
+- [ ] **New workspace without the example**, from **File → New
+      Workspace…** (Ctrl/Cmd+N) over the open workspace: a dialog with the
+      workspace's own rows; untick the example, choose an empty folder, and
+      **Create**: **Home** says "No projects yet. Ask the root agent to start
+      one, for example: …".
+- [ ] **What New workspace refuses or warns about.** **Choose…** a folder
+      that holds a file: "This folder is not empty…", and **Create** stays
+      disabled. Choose a new folder inside a Git repository: "This folder is
+      inside the Git repository at …", and **Create** stays enabled; a new
+      folder in a temporary folder (`/tmp` on macOS and Linux): "This folder
+      is in a temporary folder, where other programs can write. A folder only
+      you use is safer.", and **Create** stays enabled. On macOS or Linux,
+      choose a new folder inside a folder you cannot write
+      (`chmod a-w <folder>`), then **Create**: "SuperResearch OS cannot write
+      to this folder: Permission denied." and **Show log**, which shows
+      `main.log` in the file manager.
+- [ ] **Without Git** (or with Git older than 2.45): on the Welcome page
+      **New workspace…** is disabled with "Git is needed for projects and
+      runs. Install it, then Check again." (or "Git <v> is too old: …") and
+      **How to install**, while **Open a workspace…** still works.
 - [ ] **Settings** (left navigation, or **Help → System and Prerequisites**):
       Python and at least one agent are `ok`; Claude Code and Codex show your
-      logins.
+      logins. **Git** reads "needed for projects, runs, and new workspaces:
+      version 2.45 or later" with its version and path. **Git name and
+      email** shows yours, as your commits carry them; without them it reads
+      `not set` with the two `git config --global` lines and **Copy the two
+      lines** (paste: the two lines). **Check again** reads them again.
 - [ ] **Home → Open conversation**: a short question to the root agent gets an
       answer from your own login; **Close conversation** folds it back into
       the bar.
