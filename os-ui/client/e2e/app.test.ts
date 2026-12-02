@@ -4515,17 +4515,25 @@ async function closeFirstRun(run: FirstRun | undefined, more: string[] = []): Pr
  */
 async function refuseFetch(app: ElectronApplication): Promise<void> {
   await app.evaluate(() => {
-    const g = globalThis as { __fetches?: string[][] };
+    const g = globalThis as { __fetches?: string[][]; __finds?: string[][]; __hold?: { script: string; flag: string } | null };
     if (g.__fetches !== undefined) return;
     g.__fetches = [];
+    g.__finds = [];
+    g.__hold = null;
     const cp = (process as unknown as { getBuiltinModule(id: string): typeof import("node:child_process") }).getBuiltinModule("node:child_process");
     const real = cp.spawn as unknown as (...a: unknown[]) => unknown;
     (cp as { spawn: unknown }).spawn = (...a: unknown[]) => {
       const args = a[1];
+      const options = (a[2] ?? {}) as { env?: NodeJS.ProcessEnv };
+      const asNode = { ...options, env: { ...(options.env ?? process.env), ELECTRON_RUN_AS_NODE: "1" } };
       if (Array.isArray(args) && args[0] === "python" && args[1] === "install") {
         g.__fetches!.push([String(a[0]), ...args.map(String)]);
-        const options = (a[2] ?? {}) as { env?: NodeJS.ProcessEnv };
-        return real(process.execPath, ["-e", "process.exit(3)"], { ...options, env: { ...(options.env ?? process.env), ELECTRON_RUN_AS_NODE: "1" } });
+        return real(process.execPath, ["-e", "process.exit(3)"], asNode);
+      }
+      if (Array.isArray(args) && args[0] === "python" && args[1] === "find") {
+        g.__finds!.push([String(a[0]), ...args.map(String)]);
+        // A held run: the find waits for the case's flag file, so the run stays going until the case releases it.
+        if (g.__hold) return real(process.execPath, [g.__hold.script, g.__hold.flag, String(a[0]), ...args.map(String)], asNode);
       }
       return real(...a);
     };
@@ -4533,6 +4541,31 @@ async function refuseFetch(app: ElectronApplication): Promise<void> {
 }
 
 const fetches = (app: ElectronApplication) => app.evaluate(() => (globalThis as { __fetches?: string[][] }).__fetches ?? []);
+const finds = (app: ElectronApplication) => app.evaluate(() => (globalThis as { __finds?: string[][] }).__finds ?? []);
+
+/** The next runs are held at their `uv python find` until release() (a flag file in `dir`). */
+async function holdRuns(app: ElectronApplication, dir: string): Promise<{ release: () => void }> {
+  const script = join(dir, "hold.mjs");
+  const flag = join(dir, "release");
+  writeFileSync(
+    script,
+    [
+      'import { spawn } from "node:child_process";',
+      'import { existsSync } from "node:fs";',
+      "const [flag, command, ...args] = process.argv.slice(2);",
+      "const go = () => {",
+      "  if (!existsSync(flag)) return void setTimeout(go, 50);",
+      '  spawn(command, args, { stdio: "inherit" }).on("exit", (code) => process.exit(code ?? 1));',
+      "};",
+      "go();",
+      "",
+    ].join("\n"),
+  );
+  await app.evaluate((_electron, hold) => {
+    (globalThis as { __hold?: unknown }).__hold = hold;
+  }, { script, flag });
+  return { release: () => writeFileSync(flag, "") };
+}
 
 /** The app's folder choosers (Choose… and Open a workspace…) answer `path` from now on, or are cancelled with null. */
 async function chooserAnswers(app: ElectronApplication, path: string | null): Promise<void> {
@@ -4615,6 +4648,11 @@ async function waitForHome(page: Page): Promise<void> {
 /** Create, then Home in the new workspace; a failure stays on the form, and fails the case with its sentence at once. */
 async function createAndWaitForHome(page: Page, form: Locator): Promise<void> {
   await form.getByRole("button", { name: "Create", exact: true }).click();
+  await homeOrFailure(page, form);
+}
+
+/** After Create: Home in the new workspace, or the case fails at once with the form's failure sentence. */
+async function homeOrFailure(page: Page, form: Locator): Promise<void> {
   const failure = form.getByTestId("new-workspace-failure");
   await Promise.race([
     waitForHome(page),
@@ -4703,6 +4741,18 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
         if (help !== null) assert.equal(await link.getAttribute("href"), help);
         await firstRunShot(page, `s1-blocked-${blocker}`);
       }
+      // No Git on S2 too (File → New Workspace… from Welcome): the same sentence, and Create stays disabled with a folder chosen.
+      await doctorAnswers(app, stubReport("no-git", { git: { state: "missing" }, ident: { state: "needsgit", detail: "needs Git" } }));
+      await card.getByRole("button", { name: "Check again" }).click();
+      await card.getByTestId("blocker").filter({ hasText: "Git is needed for projects and runs. Install it, then Check again." }).waitFor();
+      await clickMenu(app, "New Workspace…");
+      await card.getByRole("heading", { name: "New workspace", level: 1 }).waitFor();
+      await chooseFolder(app, card, join(run.dirs[0]!, "chosen"));
+      await card.getByTestId("blocker").filter({ hasText: "Git is needed for projects and runs. Install it, then Check again." }).waitFor();
+      assert.equal(await card.getByRole("button", { name: "Create", exact: true }).isDisabled(), true, "no Git: Create is disabled on S2");
+      await firstRunShot(page, "s2-blocked-no-git");
+      await card.getByRole("button", { name: "Cancel", exact: true }).click();
+      await card.getByRole("heading", { name: "Start with a workspace", level: 1 }).waitFor();
       // Nothing blocks again: New workspace… is offered, and no sentence stands beside it.
       await doctorAnswers(app, stubReport(null, {}));
       await card.getByRole("button", { name: "Check again" }).click();
@@ -4769,6 +4819,11 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
       await chooseFolder(app, card, full);
       await card.getByRole("alert").filter({ hasText: "This folder is not empty. Choose an empty or new folder." }).waitFor();
       assert.equal(await create.isDisabled(), true, "not empty: Create is disabled");
+      // A direct call is refused the same way by the main process, and nothing is written there or beside it.
+      const direct = (await page.evaluate(() => window.osDesktop!.createWorkspace({ example: false }))) as { ok: boolean; reason?: string };
+      assert.deepEqual({ ok: direct.ok, reason: direct.reason }, { ok: false, reason: "not-empty" });
+      assert.deepEqual(readdirSync(full), [".hidden"]);
+      assert.deepEqual(readdirSync(place), ["full"]);
       // A link at the chosen name: the app's own place sentence.
       mkdirSync(join(place, "real"));
       symlinkSync(join(place, "real"), join(place, "link"));
@@ -4867,6 +4922,7 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
       await screen(page, "home").getByTestId("no-projects").filter({ hasText: "No projects yet. Ask the root agent to start one, for example: Start a project called …" }).waitFor();
       assert.deepEqual(await asked(app), [], "no trust question for the folder the app made");
       assert.deepEqual(await fetches(app), [], "no Python was fetched");
+      assert.ok((await finds(app)).length >= 1, "uv's find ran through the guard that refuses a fetch");
       for (const marker of MARKERS) assert.ok(existsSync(join(target, ...marker.split("/"))), marker);
       assert.equal(existsSync(join(target, "projects-folder", "nanochat_cpu")), false, "no example");
       const settings = JSON.parse(readFileSync(join(run.dirs[1]!, "settings.json"), "utf8")) as { workspace: string; recentWorkspaces: string[] };
@@ -4896,7 +4952,7 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
     }
   });
 
-  test("the new calls answer only the app's top frame, and Create carries { example } alone", SLOW, async () => {
+  test("the new calls answer only the app's top frame; Create carries { example } alone, and a call that fails never says nothing was written", SLOW, async () => {
     let run: FirstRun | undefined;
     const place = tempDir("os-client-frame-");
     try {
@@ -4920,6 +4976,26 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
         window.osDesktop!.createWorkspace({ example: false, folder: "/elsewhere", program: "/bin/sh" } as unknown as { example: boolean }),
       );
       assert.deepEqual(await app.evaluate(() => (globalThis as { __received?: unknown[][] }).__received), [[{ example: false }]]);
+      // A Create whose call itself fails gives no answer to read: the page says to look first, never that nothing was written.
+      await app.evaluate(({ ipcMain }) => {
+        ipcMain.removeHandler("os-desktop:create-workspace");
+        ipcMain.handle("os-desktop:create-workspace", () => {
+          throw new Error("refused on purpose by the case");
+        });
+      });
+      await clickMenu(app, "New Workspace…");
+      const dialog = page.getByRole("dialog", { name: "New workspace" });
+      await dialog.waitFor();
+      await chooseFolder(app, dialog, join(place, "second"));
+      await dialog.getByRole("button", { name: "Create", exact: true }).click();
+      const failure = dialog.getByTestId("new-workspace-failure");
+      await failure.waitFor();
+      assert.equal(
+        await failure.locator("span").first().textContent(),
+        "Making the workspace stopped before it finished. Look at the folder you chose before you try again.",
+      );
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      await dialog.waitFor({ state: "detached" });
       await app.evaluate(({ ipcMain }) => {
         const g = globalThis as { __createHandler?: (...a: unknown[]) => unknown };
         ipcMain.removeHandler("os-desktop:create-workspace");
@@ -4983,8 +5059,24 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
       const target = join(place, "with-example");
       await chooseFolder(app, dialog, target);
       assert.equal(await dialog.getByRole("checkbox").isChecked(), true, "the example is ticked by default");
+      // The run held at its start: Choose…, the box, Cancel, and Create are not offered, Escape leaves the dialog open,
+      // and the chooser answers busy to a direct call.
+      const { release } = await holdRuns(app, place);
+      await dialog.getByRole("button", { name: "Create", exact: true }).click();
+      await dialog.getByTestId("new-workspace-progress").waitFor();
+      for (const name of ["Choose…", "Cancel", "Create"]) {
+        assert.equal(await dialog.getByRole("button", { name, exact: true }).isDisabled(), true, `${name} during a run`);
+      }
+      assert.equal(await dialog.getByRole("checkbox").isDisabled(), true, "the box during a run");
+      await dialog.getByRole("heading", { name: "New workspace", level: 1 }).focus();
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(300);
+      assert.equal(await dialog.count(), 1, "Escape does not close the dialog during a run");
+      assert.deepEqual(await page.evaluate(() => window.osDesktop!.chooseNewWorkspaceFolder()), { canceled: true, busy: true });
+      await firstRunShot(page, "s2-dialog-during-a-run");
+      release();
       // The window reloads into the new workspace: Home shows the example's card.
-      await createAndWaitForHome(page, dialog);
+      await homeOrFailure(page, dialog);
       await page.getByRole("button", { name: "Open workspace: nanochat_cpu" }).waitFor({ timeout: 60_000 });
       assert.deepEqual(await asked(app), [], "no trust question for either folder the app made");
       assert.deepEqual(await fetches(app), [], "no Python was fetched");

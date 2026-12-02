@@ -176,9 +176,11 @@ export function NewWorkspaceForm({
       setCreating(false);
       setFailure(outcomeLines(outcome));
     } catch {
+      // No answer to read (the call itself failed): the run may have begun, or made the workspace, so the page says
+      // to look first, never that nothing was written.
       running.current = false;
       setCreating(false);
-      setFailure([WORDS.unknown]);
+      setFailure([WORDS.endedEarly]);
     }
   }
 
