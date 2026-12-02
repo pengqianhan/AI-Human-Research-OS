@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { OsState } from "../types";
 import { desktop } from "../lib/desktop";
+import { NewWorkspaceDialog } from "../components/FirstRun";
 import { HomePage } from "../pages/HomePage";
 import { ProjectsPage } from "../pages/ProjectsPage";
 import { WorkspacePage } from "../pages/WorkspacePage";
@@ -57,11 +58,14 @@ export function Shell({ state }: { state: OsState }) {
     [setLayout, layout.project],
   );
 
-  // The desktop client's Help menu ("System and Prerequisites") opens Settings.
+  // The desktop client's menus: Help → System and Prerequisites opens Settings; File → New Workspace… opens New
+  // workspace as a dialog over this workspace (design §6 S3).
+  const [newWorkspaceOpen, setNewWorkspaceOpen] = useState(false);
   useEffect(
     () =>
       desktop?.onCommand((command) => {
         if (command === "open-system") navigate("settings");
+        if (command === "new-workspace") setNewWorkspaceOpen(true);
       }),
     [navigate],
   );
@@ -147,6 +151,7 @@ export function Shell({ state }: { state: OsState }) {
           )}
         </main>
       </div>
+      {newWorkspaceOpen && <NewWorkspaceDialog onClose={() => setNewWorkspaceOpen(false)} />}
     </ToastProvider>
   );
 }
