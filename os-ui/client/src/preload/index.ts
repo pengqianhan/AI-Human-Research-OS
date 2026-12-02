@@ -1,5 +1,5 @@
 /**
- * The bridge between the sandboxed renderer and the main process: nine calls
+ * The bridge between the sandboxed renderer and the main process: ten calls
  * and this launch's endpoint token on `window.osDesktop`, no Node objects.
  * The renderer detects the client by this object's presence
  * (os-ui/frontend/src/lib/mode.ts). New workspace's calls send no path: Create
@@ -34,6 +34,7 @@ const bridge: DesktopBridge = {
   // Only the box's value crosses, whatever the caller passed.
   createWorkspace: (request: CreateRequest) => ipcRenderer.invoke(CHANNELS.createWorkspace, { example: request?.example }),
   onCreateProgress: (callback) => subscribe<CreateProgress>(CHANNELS.createProgress, callback),
+  showLog: () => ipcRenderer.invoke(CHANNELS.showLog),
 };
 
 contextBridge.exposeInMainWorld("osDesktop", bridge);

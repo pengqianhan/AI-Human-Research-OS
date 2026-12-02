@@ -1,6 +1,7 @@
 import type { MenuItemConstructorOptions } from "electron";
 
 export interface MenuActions {
+  newWorkspace(): void;
   openWorkspace(): void;
   openRecent(dir: string): void;
   revealWorkspace(): void;
@@ -53,6 +54,8 @@ export function menuTemplate(options: {
     {
       label: "File",
       submenu: [
+        // Design §6 S3: New workspace (S2) as a dialog over the open workspace, or as the page after Welcome.
+        { label: "New Workspace…", accelerator: "CmdOrCtrl+N", click: () => actions.newWorkspace() },
         // Design §6 S3, alternative B (chosen 2026-11-26): the menu and the Welcome page name it the same way.
         { label: "Open Workspace…", accelerator: "CmdOrCtrl+O", click: () => actions.openWorkspace() },
         { label: "Open Recent", submenu: recent },

@@ -69,7 +69,8 @@ export type WorkspaceChoice =
   | { ok: false; canceled: true }
   | { ok: false; canceled: false; error: string };
 
-export type DesktopCommand = "open-system";
+/** A menu item's command to the renderer: Help → System and Prerequisites, and File → New Workspace…. */
+export type DesktopCommand = "open-system" | "new-workspace";
 
 /**
  * New workspace (os-build/step3-split-and-git.md §6 S2): what the main process
@@ -191,6 +192,8 @@ export interface DesktopBridge {
   /** New workspace: make one in the chosen folder and, when it is made, open it without the trust question. */
   createWorkspace(request: CreateRequest): Promise<CreateOutcome>;
   onCreateProgress(callback: (progress: CreateProgress) => void): () => void;
+  /** New workspace's Show log: shows the app's log file as Help → Show Log File does. */
+  showLog(): Promise<void>;
 }
 
 declare global {

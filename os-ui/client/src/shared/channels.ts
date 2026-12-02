@@ -9,4 +9,5 @@ export const CHANNELS = {
   chooseNewWorkspaceFolder: "os-desktop:choose-new-workspace-folder",
   createWorkspace: "os-desktop:create-workspace",
   createProgress: "os-desktop:create-progress",
+  showLog: "os-desktop:show-log",
 } as const;

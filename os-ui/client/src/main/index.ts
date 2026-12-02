@@ -103,7 +103,7 @@ let win: BrowserWindow | null = null;
  * New workspace (newWorkspace.ts): the installed template, run by the Python
  * uv finds (or a system Python) from a start folder under userData, into the
  * folder the chooser below returned; a workspace it made opens without the
- * trust question. No page calls it yet.
+ * trust question. Its screens are the frontend's components/FirstRun.tsx.
  */
 const template = templateFolder(app.isPackaged, process.resourcesPath, __dirname);
 const newWorkspace = new NewWorkspace({
@@ -293,6 +293,11 @@ function info(): DesktopInfo {
   };
 }
 
+/** Help → Show Log File, and New workspace's Show log: the log file shown in the file manager. */
+function showLog(): void {
+  shell.showItemInFolder(logFile);
+}
+
 function buildMenu(): void {
   const template = menuTemplate({
     platform: process.platform,
@@ -301,6 +306,11 @@ function buildMenu(): void {
     hasWorkspace: current !== null,
     notifications: settings.notifications,
     actions: {
+      // The page decides how S2 shows: as a dialog over an open workspace, or as the page after Welcome.
+      newWorkspace: () => {
+        showWindow();
+        sendToRenderer(CHANNELS.command, "new-workspace");
+      },
       openWorkspace: () => void chooseWorkspace().then((r) => !r.ok && !r.canceled && dialog.showErrorBox("Not a Research OS folder", r.error)),
       openRecent: (dir) =>
         void switchWorkspace(dir).then((error) => error !== null && dialog.showErrorBox("Not a Research OS folder", error)),
@@ -314,7 +324,7 @@ function buildMenu(): void {
         settings = { ...settings, notifications: on };
         persist();
       },
-      showLog: () => shell.showItemInFolder(logFile),
+      showLog,
       openDocs: () => void shell.openExternal(DOCS_URL),
     },
   });
@@ -466,6 +476,8 @@ function registerIpc(): void {
     if (!trusted(event)) throw new Error("untrusted sender");
     return newWorkspace.create(request, (progress) => sendToRenderer(CHANNELS.createProgress, progress));
   });
+  // New workspace's Show log: the same action as Help → Show Log File, and nothing from the renderer reaches it.
+  handle(CHANNELS.showLog, showLog);
 }
 
 async function start(): Promise<void> {
