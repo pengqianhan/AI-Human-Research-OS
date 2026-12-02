@@ -90,7 +90,7 @@ uses (TypeScript, plus the Python scripts it calls); Tauri would add Rust.
 │ newWorkspace.ts  New workspace: the template's new_workspace.py, run once (§4)    │
 │ menu.ts, windowState.ts, log.ts                                                   │
 └────────────────────────────────────────────────────────────────────────────────────┘
-        │ contextBridge (preload): window.osDesktop — nine calls and this launch's token
+        │ contextBridge (preload): window.osDesktop — ten calls and this launch's token
 ┌────────── app://superresearch-os — os-ui/frontend production build ──────────┐
 │ LIVE = dev server OR window.osDesktop present                                │
 │ Settings page (desktop only); Paper wiki iframe → app://paper-wiki/viz.html   │
@@ -566,8 +566,9 @@ Known limits of the channel, not yet handled:
 - First choice, first match wins: `--workspace <dir>`, `OS_CLIENT_WORKSPACE`,
   the saved setting, the checkout of a development run (two levels above
   `os-ui/client`, never a further ancestor; a packaged app adopts no folder it
-  happens to sit in), else none — the welcome state with **Choose folder…**. An
-  explicit choice that is not a workspace is reported, never silently replaced.
+  happens to sit in), else none — the Welcome page, with **New workspace…** and
+  **Open a workspace…** (step 3's design §6 S1). An explicit choice that is not
+  a workspace is reported, never silently replaced.
 - Every choice is canonicalized with `realpath`, matching how os-harness
   records session folders (macOS `/var` → `/private/var`, symlinks, junctions,
   subst drives).
@@ -575,7 +576,9 @@ Known limits of the channel, not yet handled:
   **Open Recent** (5 entries), restarts the generator, poller, and notifier,
   and reloads the window. When opens overlap, the latest wins: an earlier one
   still probing for Python is dropped.
-- **New workspace** (`src/main/newWorkspace.ts`; no page calls it yet) runs
+- **New workspace** (`src/main/newWorkspace.ts`; its page is the one after
+  the Welcome page, and **File → New Workspace…** (CmdOrCtrl+N) opens it as a
+  dialog over an open workspace, `src/components/FirstRun.tsx`) runs
   the template the installer carries, `workspace-template/` beside `app.asar`
   (in a development run `out/workspace-template/`, which `npm run build`
   assembles), and its `os-ui/workspace-template/new_workspace.py`
@@ -840,15 +843,25 @@ use, and where the environment came from.
   ([step 3 design](../../os-build/step3-split-and-git.md) §6 S5); a trace
   without the field shows nothing.
 - `useOsState.ts`: reload on a snapshot event.
-- `StateMissing.tsx`: in the client, a welcome state (folder, problem, last
-  run, prerequisites, **Choose folder…**, **Regenerate**).
+- `StateMissing.tsx`: in the client with no folder open, the Welcome page and
+  New workspace's page (`components/FirstRun.tsx`; step 3's design §6 S1, S2);
+  with a folder whose snapshot is not ready, "Preparing the snapshot" (folder,
+  problem, last run, prerequisites, **Change folder…**, **Regenerate**). The
+  rules (what disables a button, which sentence shows) are
+  `src/lib/firstRun.ts`, the words `src/lib/newWorkspace.ts`. The screens send
+  no path and open nothing: Create sends `{ example }`, and success is the
+  window reloading into the workspace the main process opened (its answer may
+  never arrive).
+- `pages/HomePage.tsx`: with no project, "No projects yet. Ask the root agent
+  to start one, …" (§6 S6), where a workspace made without the example opens.
 - `shell/SnapshotStatus.tsx`: in the client the sidebar footer says "Desktop
   client" and its button regenerates the snapshot.
 - `src/plugins/pages.ts`: a plugin page's frame loads `app://<id>/<entry>`
   in the client (Paper wiki: `app://paper-wiki/viz.html`).
 - Desktop-only folder and prerequisite controls (`SystemPage.tsx`,
   `DesktopStatus.tsx`), shown on the **Settings** page (`SettingsPage.tsx`);
-  the Help menu's `open-system` command opens it (`shell/Shell.tsx`).
+  the Help menu's `open-system` command opens it (`shell/Shell.tsx`), and the
+  File menu's `new-workspace` command opens New workspace's dialog there.
 - **Hub skill:** paper-wiki-manager's `scripts/static/viz.js` status probe
   (§3.2), with `paper-wiki/viz.html` regenerated.
 
@@ -862,10 +875,11 @@ interface DesktopBridge {
   regenerate(): Promise<SnapshotEvent>;               // one generator run
   doctor(): Promise<DoctorReport>;                    // §8
   onSnapshot(cb: (e: SnapshotEvent) => void): () => void;
-  onCommand(cb: (command: "open-system") => void): () => void;  // Help menu → Settings
+  onCommand(cb: (command: "open-system" | "new-workspace") => void): () => void;  // Help menu → Settings; File → New Workspace…
   chooseNewWorkspaceFolder(): Promise<FolderChoice>;  // New workspace (§4): the native chooser; the path stays in the main process
   createWorkspace(request: { example: boolean }): Promise<CreateOutcome>;  // run new_workspace.py there; open what it made
   onCreateProgress(cb: (p: CreateProgress) => void): () => void;  // started, each step and note, opening
+  showLog(): Promise<void>;                           // New workspace's Show log: as Help → Show Log File
 }
 ```
 
