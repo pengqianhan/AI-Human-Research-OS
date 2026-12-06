@@ -4657,6 +4657,46 @@ async function holdRuns(app: ElectronApplication, dir: string): Promise<{ releas
   return { release: () => writeFileSync(flag, ""), flag };
 }
 
+/**
+ * The page's asks for the run's record (os-desktop:new-workspace-run), from now on: the first is answered at once, and
+ * every later one waits until release(), then reads the record as it is then. The fourth attack pass's arrangement:
+ * after a reload, the ask of the page that opens New workspace by itself answers, and the form's own does not yet.
+ * `asks()`: how many have come since. A case that holds them releases them in its `finally` too.
+ */
+async function holdRecordAfterFirst(app: ElectronApplication): Promise<{ asks: () => Promise<number>; release: () => Promise<void> }> {
+  await app.evaluate(({ ipcMain }) => {
+    type Handler = (...args: unknown[]) => unknown;
+    const g = globalThis as { __recordHandler?: Handler; __recordAsks?: number; __recordHeld?: (() => void)[] | null };
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers;
+    g.__recordHandler ??= handlers.get("os-desktop:new-workspace-run");
+    g.__recordAsks = 0;
+    g.__recordHeld = [];
+    ipcMain.removeHandler("os-desktop:new-workspace-run");
+    ipcMain.handle("os-desktop:new-workspace-run", async (...args: unknown[]) => {
+      g.__recordAsks = (g.__recordAsks ?? 0) + 1;
+      const held = g.__recordHeld;
+      if (g.__recordAsks > 1 && held) await new Promise<void>((resolve) => held.push(resolve));
+      return g.__recordHandler!(...args);
+    });
+  });
+  return {
+    asks: () => app.evaluate(() => (globalThis as { __recordAsks?: number }).__recordAsks ?? 0),
+    release: () =>
+      app.evaluate(() => {
+        const g = globalThis as { __recordHeld?: (() => void)[] | null };
+        const held = g.__recordHeld ?? [];
+        g.__recordHeld = null;
+        for (const resolve of held) resolve();
+      }),
+  };
+}
+
+/** Waits until the page has asked for the run's record `count` times since holdRecordAfterFirst; fails if it does not. */
+async function untilAsked(page: Page, record: { asks: () => Promise<number> }, count: number, what: string): Promise<void> {
+  for (let i = 0; i < 100 && (await record.asks()) < count; i++) await page.waitForTimeout(100);
+  assert.equal(await record.asks(), count, what);
+}
+
 /** The app's folder choosers (Choose… and Open a workspace…) answer `path` from now on, or are cancelled with null. */
 async function chooserAnswers(app: ElectronApplication, path: string | null): Promise<void> {
   await app.evaluate(({ dialog }, answer) => {
@@ -5381,6 +5421,7 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
   test("a reload during a held run: S2 is on screen by itself and follows the run; its failure shows with Show log, and after a second reload when New workspace… is opened", SLOW, async () => {
     let run: FirstRun | undefined;
     let held: { release: () => void; flag: string } | undefined;
+    let record: Awaited<ReturnType<typeof holdRecordAfterFirst>> | undefined;
     const place = tempDir("os-client-reload-");
     try {
       run = await launchFirstRun({ creates: true });
@@ -5394,10 +5435,16 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
       await first.getByTestId("new-workspace-progress").waitFor();
 
       // Reloaded: no click. The form is on screen by itself, worded from the run's own facts (uv with the pin, the
-      // example), with the run's folder, and every control off.
+      // example), with the run's folder, and every control off. Before the form's own ask for the record answers (held
+      // here; the page's ask that showed it did answer), it already shows the run with Cancel off: no moment to leave.
+      record = await holdRecordAfterFirst(app);
       await page.reload();
       const card = welcomeCard(page);
       await waitOrExplain(run, card.getByRole("heading", { name: "New workspace", level: 1 }), 60_000);
+      await untilAsked(page, record, 2, "the page's ask answered; the form's own is held");
+      assert.equal(await card.getByRole("button", { name: "Cancel", exact: true }).isDisabled(), true, "Cancel, before the form's own answer");
+      assert.equal(await card.getByTestId("new-workspace-progress").count(), 1, "the run, before the form's own answer");
+      await record.release();
       const progress = card.getByTestId("new-workspace-progress");
       await progress.filter({ hasText: `Starting Python… The first time, this can take a minute while uv fetches Python ${PIN}.` }).waitFor();
       assert.equal(await card.getByTestId("new-workspace-folder").textContent(), target, "the run's folder");
@@ -5436,6 +5483,7 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
       assert.deepEqual(readdirSync(target), ["filled"], "nothing written into the filled folder");
       ranUvPython(run);
     } finally {
+      await record?.release().catch(() => undefined);
       held?.release();
       await closeFirstRun(run, [place]);
     }
@@ -5545,6 +5593,76 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
       assert.equal(settings.workspace, open, "still the open workspace");
       assert.deepEqual(await fetches(app), [], "no Python was fetched");
     } finally {
+      held?.release();
+      await closeFirstRun(run, [place]);
+    }
+  });
+
+  test("over an open workspace, a reload during a held run with the form's own ask for the record held: the dialog shows the run from its first draw, and Cancel, Escape and a click outside leave it open; the run's failure shows before that answer, and not by itself again", SLOW, async () => {
+    let run: FirstRun | undefined;
+    let held: { release: () => void; flag: string } | undefined;
+    let record: Awaited<ReturnType<typeof holdRecordAfterFirst>> | undefined;
+    const place = tempDir("os-client-reload-first-draw-");
+    try {
+      run = await launchFirstRun({ creates: true });
+      const { app, page } = run;
+      await createFromWelcome(run, join(place, "open"));
+      await clickMenu(app, "New Workspace…");
+      const dialog = page.getByRole("dialog", { name: "New workspace" });
+      await dialog.waitFor();
+      const target = join(place, "second");
+      await chooseFolder(app, dialog, target);
+      held = await holdRuns(app, place);
+      await dialog.getByRole("button", { name: "Create", exact: true }).click();
+      await dialog.getByTestId("new-workspace-progress").waitFor();
+
+      // Reloaded: the shell's ask for the record answers (going) and opens the dialog by itself; the form's own ask is
+      // held. Until it answers, the dialog shows the run, Cancel is off, and neither Escape nor a click outside closes it.
+      record = await holdRecordAfterFirst(app);
+      await page.reload();
+      await waitOrExplain(run, dialog, 60_000);
+      await untilAsked(page, record, 2, "the shell's ask answered; the form's own is held");
+      const progress = dialog.getByTestId("new-workspace-progress");
+      const cancel = dialog.getByRole("button", { name: "Cancel", exact: true });
+      assert.equal(await cancel.isDisabled(), true, "Cancel, before the form's own answer");
+      await dialog.getByRole("heading", { name: "New workspace", level: 1 }).focus();
+      await page.keyboard.press("Escape");
+      await page.mouse.click(4, 4);
+      await page.waitForTimeout(300);
+      assert.equal(await dialog.count(), 1, "neither Escape nor a click outside closed the dialog before the form's own answer");
+      assert.equal(await progress.count(), 1, "the run, before the form's own answer");
+      assert.equal(await dialog.getByTestId("new-workspace-folder").textContent(), target, "the run's folder");
+      assert.equal(await record.asks(), 2, "the form's own answer is still held");
+
+      // The run ends while that answer is held: its failure shows, with Show log, from the run's last progress; the
+      // controls come back.
+      mkdirSync(target);
+      writeFileSync(join(target, "filled"), "");
+      held.release();
+      const failure = dialog.getByTestId("new-workspace-failure");
+      await waitOrExplain(run, failure, 120_000);
+      assert.equal(await failure.locator("span").first().textContent(), "This folder is not empty. Choose an empty or new folder.");
+      assert.equal(await failure.getByRole("button", { name: "Show log", exact: true }).count(), 1);
+      assert.equal(await progress.count(), 0, "no longer going");
+      assert.equal(await cancel.isDisabled(), false, "Cancel, once the run ended");
+      // The held answers come late: the failure stays as drawn. Then Escape closes the dialog.
+      await record.release();
+      await page.waitForTimeout(300);
+      assert.equal(await failure.count(), 1, "a late answer does not take the failure away");
+      await dialog.getByRole("heading", { name: "New workspace", level: 1 }).focus();
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+
+      // The failure was drawn, so it was given: after another reload the dialog does not open by itself.
+      const before = await record.asks();
+      await page.reload();
+      await waitForHome(page);
+      await untilAsked(page, record, before + 1, "the shell asked once after the reload");
+      await page.waitForTimeout(500);
+      assert.equal(await dialog.count(), 0, "given: not shown by itself again");
+      assert.deepEqual(await fetches(app), [], "no Python was fetched");
+    } finally {
+      await record?.release().catch(() => undefined);
       held?.release();
       await closeFirstRun(run, [place]);
     }

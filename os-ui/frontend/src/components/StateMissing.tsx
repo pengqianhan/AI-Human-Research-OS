@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { DESKTOP } from "../lib/mode";
 import { desktop } from "../lib/desktop";
+import type { NewWorkspaceRun } from "../lib/desktop";
 import { ChooseFolderButton, PrerequisiteGrid, SnapshotLine, useDesktopInfo, usePrerequisites } from "./DesktopStatus";
 import { NewWorkspaceForm, WelcomeStep } from "./FirstRun";
 import { opensByItself } from "../lib/firstRun";
@@ -44,24 +45,33 @@ function DesktopWelcome() {
   const [info] = useDesktopInfo();
   const [report, checking, recheck] = usePrerequisites();
   const [step, setStep] = useState<"welcome" | "new">("welcome");
+  /** The run's record New workspace is handed when it shows by itself after a load; null when a person opens it. */
+  const [handedRun, setHandedRun] = useState<NewWorkspaceRun | null>(null);
   const [runGoing, setRunGoing] = useState(false);
   const noFolder = info !== null && info.workspace === null;
+  /** New workspace as a person opens it (Welcome's button, File → New Workspace…): the form asks for itself. */
+  const openNew = () => {
+    setHandedRun(null);
+    setStep("new");
+  };
 
   useEffect(
     () =>
       desktop?.onCommand((command) => {
-        if (command === "new-workspace") setStep("new");
+        if (command === "new-workspace") openNew();
       }),
     [],
   );
-  // After a load, New workspace shows by itself when a run is going, or ended in a failure no page has been given; and
-  // Welcome's Open a workspace… is disabled while a run is going. Every answer is acted on: the first one to carry a
-  // failure is the one that says it was not given yet.
+  // After a load, New workspace shows by itself when a run is going, or ended in a failure no page has been given,
+  // handed this answer, which it shows from its first draw (the one ask that gives a failure is the one drawn); and
+  // Welcome's Open a workspace… is disabled while a run is going. Every answer is acted on.
   useEffect(() => {
     if (desktop === null) return;
     void desktop.newWorkspaceRun().then((run) => {
       setRunGoing(run.state === "going");
-      if (opensByItself(run)) setStep("new");
+      if (!opensByItself(run)) return;
+      setHandedRun(run);
+      setStep("new");
     });
     return desktop.onCreateProgress((progress) => setRunGoing(progress.kind !== "ended"));
   }, []);
@@ -71,9 +81,19 @@ function DesktopWelcome() {
       <div className="flex min-h-screen items-center justify-center px-6 py-10">
         <section aria-label="Welcome" data-testid="desktop-welcome" className="card w-full max-w-[680px] px-8 pb-8 pt-[30px]">
           {step === "new" ? (
-            <NewWorkspaceForm context="page" report={report} checking={checking} onRecheck={recheck} onCancel={() => setStep("welcome")} />
+            <NewWorkspaceForm
+              context="page"
+              report={report}
+              checking={checking}
+              onRecheck={recheck}
+              onCancel={() => {
+                setHandedRun(null);
+                setStep("welcome");
+              }}
+              run={handedRun}
+            />
           ) : (
-            <WelcomeStep problem={info?.workspaceProblem ?? null} report={report} checking={checking} onRecheck={recheck} onNew={() => setStep("new")} runGoing={runGoing} />
+            <WelcomeStep problem={info?.workspaceProblem ?? null} report={report} checking={checking} onRecheck={recheck} onNew={openNew} runGoing={runGoing} />
           )}
         </section>
       </div>

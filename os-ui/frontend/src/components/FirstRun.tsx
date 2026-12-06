@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { desktop } from "../lib/desktop";
 import type { DoctorReport, FolderFacts, NewWorkspaceRun } from "../lib/desktop";
-import { blockerLine, canChange, canCreate, createRequest, folderLines, formFromRun, gitLine, outcomeLines, welcomeButtons, willBeWritten } from "../lib/firstRun";
-import type { BlockLine } from "../lib/firstRun";
+import { blockerLine, canChange, canCreate, createRequest, folderLines, followedRun, formAtOpen, formFromRun, gitLine, outcomeLines, welcomeButtons, willBeWritten } from "../lib/firstRun";
+import type { BlockLine, FormFromRun } from "../lib/firstRun";
 import { progressLine, WORDS } from "../lib/newWorkspace";
 import { PrerequisiteGrid, usePrerequisites } from "./DesktopStatus";
 
@@ -115,7 +115,9 @@ export function WelcomeStep({
  * S2's form: the Folder shown and never typed, Choose…, the example's box,
  * what will be written, the Git line, the progress, a failure with Show log,
  * Create and Cancel, then the prerequisite rows. `context`: after Welcome
- * ("page") or the File menu's dialog ("dialog").
+ * ("page") or the File menu's dialog ("dialog"). `run`: the record of the
+ * last run its opener asked for, when the form opened by itself after a load
+ * (none when a person opened it); shown from the first draw (formAtOpen).
  */
 export function NewWorkspaceForm({
   context,
@@ -124,6 +126,7 @@ export function NewWorkspaceForm({
   onRecheck,
   onCancel,
   onBusyChange,
+  run = null,
 }: {
   context: "page" | "dialog";
   report: DoctorReport | null;
@@ -131,17 +134,22 @@ export function NewWorkspaceForm({
   onRecheck: () => void;
   onCancel: () => void;
   onBusyChange?: (busy: boolean) => void;
+  run?: NewWorkspaceRun | null;
 }) {
-  const [folder, setFolder] = useState<FolderFacts | null>(null);
-  const [example, setExample] = useState(true);
-  const [creating, setCreating] = useState(false);
-  const [step, setStep] = useState<string | null>(null);
-  const [opening, setOpening] = useState(false);
-  const [python, setPython] = useState<{ uv: boolean; pin: string | null }>({ uv: false, pin: null });
-  const [failure, setFailure] = useState<string[] | null>(null);
-  const running = useRef(false);
+  // The form's first draw: the handed record, taken once (a later `run` is not read).
+  const [start] = useState(() => formAtOpen(run));
+  const [folder, setFolder] = useState<FolderFacts | null>(start.shown?.folder ?? null);
+  const [example, setExample] = useState(start.shown?.example ?? true);
+  const [creating, setCreating] = useState(start.shown?.going ?? false);
+  const [step, setStep] = useState<string | null>(start.shown?.step ?? null);
+  const [opening, setOpening] = useState(start.shown?.opening ?? false);
+  const [python, setPython] = useState<{ uv: boolean; pin: string | null }>(start.shown?.python ?? { uv: false, pin: null });
+  const [failure, setFailure] = useState<string[] | null>(start.shown?.failure ?? null);
+  const running = useRef(start.shown?.going ?? false);
   /** The run going is one this page follows but did not start: its end comes as the last progress, not as an answer. */
-  const following = useRef(false);
+  const following = useRef(start.shown?.going ?? false);
+  /** What the form last took from a record, or showed of a run it follows: what its controls come back to. */
+  const shown = useRef<FormFromRun | null>(start.shown);
 
   /**
    * A run going, or not, as this form shows it: its controls, and its dialog's own mark (Escape and Cancel), change in
@@ -157,13 +165,9 @@ export function NewWorkspaceForm({
     void desktop?.newWorkspaceRun();
   }
 
-  /**
-   * The main process's record of the last run, taken by the form: going, it is followed, worded from the run's facts;
-   * ended in a failure, that is shown with Show log. False when there is nothing to show.
-   */
-  function adopt(run: NewWorkspaceRun): boolean {
-    const taken = formFromRun(run);
-    if (taken === null) return false;
+  /** The form as `taken` says: a run going is followed, worded from the run's facts; a failure is shown with Show log. */
+  function show(taken: FormFromRun) {
+    shown.current = taken;
     setFolder(taken.folder);
     setExample(taken.example);
     setPython(taken.python);
@@ -173,22 +177,17 @@ export function NewWorkspaceForm({
     running.current = taken.going;
     setFailure(taken.failure);
     setGoing(taken.going);
-    return true;
   }
 
-  // When the form opens, the last run's record: a run going is followed, and a failure is shown, until the next Create.
-  useEffect(() => {
-    if (desktop === null) return;
-    let live = true;
-    void desktop.newWorkspaceRun().then((run) => {
-      if (live && !running.current) adopt(run);
-    });
-    return () => {
-      live = false;
+  /** The record, asked by a form that shows a run going it follows: the run as it says, or the controls back (followedRun). */
+  function askAgain() {
+    const settle = (answer: NewWorkspaceRun | null) => {
+      if (!following.current || shown.current === null) return; // its end came first, as progress
+      show(followedRun(shown.current, answer));
     };
-    // The record is asked for once, when the form opens.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (desktop === null) return settle(null);
+    void desktop.newWorkspaceRun().then(settle, () => settle(null));
+  }
 
   // The run's progress, as the main process sends it; only while this form's own run, or the one it follows, is going.
   useEffect(
@@ -213,24 +212,39 @@ export function NewWorkspaceForm({
     [],
   );
 
+  // When the form opens (after the listener above, so that no progress comes between): opened by a person, the last
+  // run's record, a run going followed and a failure shown until the next Create; opened by itself for a run going,
+  // the record once more (an end that came before the form listened is only there); for a failure handed down, nothing.
+  useEffect(() => {
+    if (desktop === null || !start.ask) return;
+    if (start.shown !== null) return askAgain();
+    let live = true;
+    void desktop.newWorkspaceRun().then(
+      (record) => {
+        const taken = formFromRun(record);
+        if (live && !running.current && taken !== null) show(taken);
+      },
+      () => {}, // no answer: the form stays as a person opened it, its controls on
+    );
+    return () => {
+      live = false;
+    };
+    // The record is asked for once, when the form opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const form = { folder, report, creating };
   const lines = folderLines(folder);
   const git = gitLine(example, report);
 
   /** A run this page did not start is going (a Create or Choose… answered busy): show it as going, then as its record says. */
   function followRun() {
+    shown.current = { folder, example, python, step, opening, going: true, failure: null };
     following.current = true;
     running.current = true;
     setFailure(null);
     setGoing(true);
-    void desktop?.newWorkspaceRun().then((run) => {
-      if (!following.current) return; // its end came first
-      if (!adopt(run)) {
-        following.current = false;
-        running.current = false;
-        setGoing(false);
-      }
-    });
+    askAgain();
   }
 
   async function choose() {
@@ -367,11 +381,13 @@ export function NewWorkspaceForm({
 /**
  * S2 from File → New Workspace…, over the open workspace: a modal dialog with
  * the open workspace's full rows. Escape and Cancel close it, but not while a
- * run is going; Tab stays inside it.
+ * run is going; Tab stays inside it. `run`: the record its opener holds when
+ * it opened by itself after a load; a run going there makes it not closable
+ * from its first draw.
  */
-export function NewWorkspaceDialog({ onClose }: { onClose: () => void }) {
+export function NewWorkspaceDialog({ onClose, run = null }: { onClose: () => void; run?: NewWorkspaceRun | null }) {
   const [report, checking, recheck] = usePrerequisites();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(() => formAtOpen(run).shown?.going ?? false);
   const box = useRef<HTMLDivElement | null>(null);
   const returnTo = useRef<Element | null>(null);
 
@@ -418,7 +434,7 @@ export function NewWorkspaceDialog({ onClose }: { onClose: () => void }) {
         data-testid="new-workspace-dialog"
         className="card m-auto w-full max-w-[660px] px-[30px] pb-7 pt-[26px]"
       >
-        <NewWorkspaceForm context="dialog" report={report} checking={checking} onRecheck={recheck} onCancel={onClose} onBusyChange={setBusy} />
+        <NewWorkspaceForm context="dialog" report={report} checking={checking} onRecheck={recheck} onCancel={onClose} onBusyChange={setBusy} run={run} />
       </div>
     </div>
   );

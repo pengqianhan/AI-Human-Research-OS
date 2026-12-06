@@ -197,6 +197,30 @@ export function formFromRun(run: NewWorkspaceRun | null): FormFromRun | null {
   return failure === null ? null : { ...base, going: false, failure };
 }
 
+/**
+ * A New workspace form at its first draw. Opened by itself after a load, it is handed the record its opener asked for
+ * (one `opensByItself` accepted) and shows it from that first draw, so there is no moment before it when the form or its
+ * dialog can be closed with nothing shown:
+ * - a run going: its progress, its controls off, its dialog not closable; and it asks once more, now that it hears the
+ *   run's progress, since an end that came before it listened is only in the record. The opener's answer was `going`,
+ *   which gives nothing, so a failure in this answer is given by it and drawn from it.
+ * - a failure: its sentences with Show log, and no second ask: the opener's ask gave it, and this draw shows it.
+ * Opened by a person (nothing handed), it shows nothing from the record yet and asks, as it always has.
+ */
+export function formAtOpen(handed: NewWorkspaceRun | null): { shown: FormFromRun | null; ask: boolean } {
+  const shown = formFromRun(handed);
+  return { shown, ask: shown === null || shown.going };
+}
+
+/**
+ * A form that shows a run going it did not start, when the record answers its ask (null: the ask failed): the run as
+ * the record says, still going or ended in its failure. With no answer, none, or a made workspace, nothing is going:
+ * the controls come back, the rest as `shown`; a form is never left with its controls off and nothing going.
+ */
+export function followedRun(shown: FormFromRun, answer: NewWorkspaceRun | null): FormFromRun {
+  return formFromRun(answer) ?? { ...shown, going: false, failure: null };
+}
+
 /** Home's line when the workspace has no project and nothing unregistered (S6). */
 export function noProjectsLine(): string {
   return WORDS.s6;

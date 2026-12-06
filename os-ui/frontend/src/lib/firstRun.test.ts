@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { CheckState, CreateFailure, CreateOutcome, DoctorCheck, DoctorReport, FolderFacts, NewWorkspaceBlocker, NewWorkspaceRun, RunFacts } from "./desktop.ts";
-import { blockerLine, canChange, canCreate, createRequest, folderLines, formFromRun, gitLine, noProjectsLine, opensByItself, outcomeLines, welcomeButtons, willBeWritten } from "./firstRun.ts";
+import { blockerLine, canChange, canCreate, createRequest, folderLines, followedRun, formAtOpen, formFromRun, gitLine, noProjectsLine, opensByItself, outcomeLines, welcomeButtons, willBeWritten } from "./firstRun.ts";
 import { progressLine, WORDS } from "./newWorkspace.ts";
 
 const HELP = { uv: "https://uv.example/install", git: "https://git.example/downloads" };
@@ -244,6 +244,66 @@ describe("S2 after a load: the main process's record of the last run", () => {
     assert.equal(formFromRun(ended(failure("busy"))), null);
     assert.equal(formFromRun({ state: "none" }), null);
     assert.equal(formFromRun(null), null);
+  });
+
+  test("every record that opens the form by itself is one the form can show from its first draw", () => {
+    const records: (NewWorkspaceRun | null)[] = [
+      null,
+      { state: "none" },
+      going(),
+      going({ step: null, python: null }),
+      going({ opening: true }),
+      ended(failure("not-empty")),
+      ended(failure("not-empty"), true),
+      ended({ ok: true, workspace: "/w", example: null }),
+      ended(failure("made-while-quitting")),
+      ended(failure("busy")),
+    ];
+    for (const record of records) {
+      if (opensByItself(record)) assert.notEqual(formFromRun(record), null, `${JSON.stringify(record)} opens the form but shows nothing`);
+    }
+  });
+
+  test("opened by itself for a run going, the form shows it going from its first draw, controls off, and asks once more", () => {
+    const run = going();
+    const atOpen = formAtOpen(run);
+    assert.deepEqual(atOpen.shown, formFromRun(run));
+    assert.equal(atOpen.shown!.going, true, "its controls off, its dialog not closable, from the first draw");
+    assert.equal(atOpen.ask, true, "an end that came before the form listened is only in the record");
+  });
+
+  test("opened by itself for a failure, the form shows it from its first draw and does not ask: the opener's ask gave it, and this draw shows it", () => {
+    const outcome = failure("not-empty");
+    const atOpen = formAtOpen(ended(outcome));
+    assert.equal(atOpen.shown!.going, false, "its controls on");
+    assert.deepEqual(atOpen.shown!.failure, outcomeLines(outcome));
+    assert.equal(atOpen.ask, false, "no second ask that could find the failure given and draw something else");
+  });
+
+  test("opened by a person (nothing handed), the form shows nothing from the record yet and asks, as it always has", () => {
+    assert.deepEqual(formAtOpen(null), { shown: null, ask: true });
+  });
+
+  test("a form following a run gets its controls back when the record's answer fails, says none, or the run made its workspace", () => {
+    const following = formFromRun(going())!;
+    for (const answer of [null, { state: "none" } as const, ended({ ok: true, workspace: "/w", example: null }), ended(failure("busy"))]) {
+      const now = followedRun(following, answer);
+      assert.equal(now.going, false, `${JSON.stringify(answer)}: the controls come back`);
+      assert.equal(now.failure, null, `${JSON.stringify(answer)}: no failure`);
+      assert.deepEqual(now.folder, following.folder, "the rest as it was shown");
+      assert.equal(now.example, following.example);
+    }
+  });
+
+  test("a form following a run shows it as the record's answer says: still going, or ended in its failure", () => {
+    const following = formFromRun(going())!;
+    const still = followedRun(following, going({ step: "copy-files" }));
+    assert.equal(still.going, true);
+    assert.equal(still.step, "copy-files", "the step the record has now");
+    const outcome = failure("not-empty");
+    const failed = followedRun(following, ended(outcome));
+    assert.equal(failed.going, false);
+    assert.deepEqual(failed.failure, outcomeLines(outcome));
   });
 });
 
