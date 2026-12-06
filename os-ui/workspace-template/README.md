@@ -387,7 +387,8 @@ The `bad-manifest` rules:
   - `edition-not-a-stub`: with `--example`, an edition's path is not a stub's.
 - **The destinations.** Every name is plain ASCII, so destinations are
   compared lower-cased, as a case-folding file system compares such names:
-  - `duplicate`: two destinations that compare equal;
+  - `duplicate`: two destinations that compare equal; with `--example`, also
+    an example's copy at a path the workspace already gets;
   - `file-and-folder`: a destination inside another destination, a link
     included; with `--example`, the example's folder counts as one;
   - `link-target`: a link that does not name a folder of copies inside the
