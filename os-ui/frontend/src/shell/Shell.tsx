@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { OsState } from "../types";
 import { desktop } from "../lib/desktop";
+import type { NewWorkspaceRun } from "../lib/desktop";
+import { NewWorkspaceDialog } from "../components/FirstRun";
+import { opensByItself } from "../lib/firstRun";
 import { HomePage } from "../pages/HomePage";
 import { ProjectsPage } from "../pages/ProjectsPage";
 import { WorkspacePage } from "../pages/WorkspacePage";
@@ -57,14 +60,37 @@ export function Shell({ state }: { state: OsState }) {
     [setLayout, layout.project],
   );
 
-  // The desktop client's Help menu ("System and Prerequisites") opens Settings.
+  // The desktop client's menus: Help → System and Prerequisites opens Settings; File → New Workspace… opens New
+  // workspace as a dialog over this workspace (design §6 S3).
+  const [newWorkspaceOpen, setNewWorkspaceOpen] = useState(false);
+  /** The run's record the dialog is handed when it opens by itself after a load (below); null when a person opens it. */
+  const [handedRun, setHandedRun] = useState<NewWorkspaceRun | null>(null);
+  // While the dialog is open the page behind it is inert: no click or key reaches it, even after a click on the backdrop.
+  const behind = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    behind.current?.toggleAttribute("inert", newWorkspaceOpen);
+  }, [newWorkspaceOpen]);
   useEffect(
     () =>
       desktop?.onCommand((command) => {
         if (command === "open-system") navigate("settings");
+        if (command === "new-workspace") {
+          setHandedRun(null); // opened by a person: the form asks for itself (a dialog already open keeps its own)
+          setNewWorkspaceOpen(true);
+        }
       }),
     [navigate],
   );
+  // After a load, New workspace's dialog opens by itself when a run is going, or ended in a failure no page has been
+  // given. It is handed this answer and shows it from its first draw, so the one ask that gives a failure is the one
+  // drawn; a dialog a person opened first keeps what it has (the record is read only when the dialog opens).
+  useEffect(() => {
+    void desktop?.newWorkspaceRun().then((run) => {
+      if (!opensByItself(run)) return;
+      setHandedRun(run);
+      setNewWorkspaceOpen(true);
+    });
+  }, []);
 
   useEffect(() => {
     if (!focusTitle.current) return;
@@ -78,6 +104,7 @@ export function Shell({ state }: { state: OsState }) {
   return (
     <ToastProvider>
       <div
+        ref={behind}
         className="grid h-screen overflow-hidden transition-[grid-template-columns] duration-200"
         style={{ gridTemplateColumns: `${layout.sidebarCollapsed ? "var(--sbw-collapsed)" : "var(--sbw)"} minmax(0, 1fr)` }}
       >
@@ -147,6 +174,15 @@ export function Shell({ state }: { state: OsState }) {
           )}
         </main>
       </div>
+      {newWorkspaceOpen && (
+        <NewWorkspaceDialog
+          run={handedRun}
+          onClose={() => {
+            setNewWorkspaceOpen(false);
+            setHandedRun(null);
+          }}
+        />
+      )}
     </ToastProvider>
   );
 }

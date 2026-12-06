@@ -460,7 +460,7 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       under `projects-folder/nanochat_cpu/` must set the new pin in the
       [manifest](os-ui/workspace-template/manifest.json), or CI fails and
       prints it (README, "When the example changes"). **A limit of both stages, closed on the Human Owner's word of
-      2026-12-02 (「Python 自己建空仓库」, branch `init-without-git`):** when
+      2026-12-02 (「Python 自己建空仓库」, pull request #83, merged):** when
       the target's parent is a folder another agent can write, a `.git`
       holding only a config, planted in the build folder, made `git init`
       run a hook that config names (from Git 2.54). Now no Git runs `init`:
@@ -481,9 +481,7 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       whether a new workspace gets a `LICENSE`; the authorship lines that
       end two shipped skills' `SKILL.md`; the example commit's author, date,
       and message; whether the example ships with this workspace's instance
-      lines (design §8 Q2, default: as it is);
-      and, at PR 8, what the app does with a target whose parent another
-      agent can write. On the Human Owner's word of 2026-12-01
+      lines (design §8 Q2, default: as it is). On the Human Owner's word of 2026-12-01
       (「开始 PR 7」) **design §7's PR 7, pull request #81:** the client's
       build assembles `out/workspace-template/` (the manifest's files and
       the example's bundle: a source root with no `.git`), the installer
@@ -501,15 +499,117 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       starting folder or a parent of it, an activated environment
       (`VIRTUAL_ENV`), or `CONDA_PREFIX`, each of the pinned version,
       answers in place of uv's managed Python. The build and the check
-      start uv from an empty folder without those two variables; the app
-      does neither, and the screen that runs `new_workspace.py` from the
-      installed folder has to decide the same question. **Waiting on the
+      start uv from an empty folder without those two variables. PR 8's
+      New workspace does the same (below); a workspace's own generator
+      still starts from inside the workspace. **Waiting on the
       Human Owner from PR 7:** whether the check gets a job of its own on a
       fresh checkout (what would hold against a hostile build script);
       whether CI keeps uploading installers as 14-day workflow artifacts,
       which any signed-in GitHub user can download from a public
       repository; a `.gitattributes` line-ending rule in place of the
-      Windows rows' `core.autocrlf false`. Next,
+      Windows rows' `core.autocrlf false`. On the Human Owner's word of
+      2026-12-02 (「我都合并了，继续后面的工作」) **design §7's PR 8, branch
+      `step3-first-run-screens`, in three stages** by the directing agent's
+      split. The mockup was revised first and its three open items chosen
+      (row "PR 8 screens" in Decisions). **Stage 1 is built:**
+      [`src/main/newWorkspace.ts`](os-ui/client/src/main/newWorkspace.ts)
+      runs the installed template's `new_workspace.py` (by the Python
+      `uv python find --system` names for the template's pin, started by
+      the app itself from an empty start folder under its user-data folder,
+      or without uv a system Python of 3.12 or later), into the folder the
+      app's own chooser returned; the renderer sends `{ example }` and never
+      a path; a workspace the run made opens without the trust question.
+      The words are in one module,
+      [`src/lib/newWorkspace.ts`](os-ui/frontend/src/lib/newWorkspace.ts).
+      **Stage 2 is built:** the prerequisite
+      rows ([`src/main/doctor.ts`](os-ui/client/src/main/doctor.ts), words
+      in [`src/lib/prerequisites.ts`](os-ui/frontend/src/lib/prerequisites.ts)):
+      Git required from 2.45, a Git name and email row that reads the
+      person's global configuration and never writes it, agents neutral
+      before a workspace is open, the two "ready" rules, and "Open
+      Workspace…" in the File menu. **A second agent attacked stage 1
+      (first pass, at `0976dbc`);** pull request #84's description lists
+      what it found. **Fixed in fix round 1:** a link put at the chosen
+      name was opened and remembered; a `.venv` above the start folder
+      chose the Python; a second quit skipped the stop; some sentences
+      could be shown when false. Conceded: the made workspace swapped by
+      rename for a real folder (the README's "replaced afterwards", now
+      after one click). **Not yet seen to work:** uv fetching the pinned
+      Python at Create (`uv python install`), which the tester's path
+      needs; no test here or in CI reaches it. **Stage 3 is built:** the
+      Welcome page, New workspace as the page after it and as the File
+      menu's dialog (File → New Workspace…), and Home with no projects
+      ([`src/components/FirstRun.tsx`](os-ui/frontend/src/components/FirstRun.tsx),
+      rules in [`src/lib/firstRun.ts`](os-ui/frontend/src/lib/firstRun.ts)),
+      with seven end-to-end cases, one of them the top-frame check on the
+      new calls, and a tenth bridge call, `showLog()`, for "Show log".
+      **The second attack pass (at `bba1a72`)** found the name and email
+      reader sound and five other things (pull request #84's description,
+      "Attacked again"). **Fix round 2 is built** for them: the chosen
+      folder's parent is pinned by real path when the folder is chosen, and
+      only that parent plus the name is opened; the quit mark belongs to
+      the run that was held; a Git that prints no version blocks New
+      workspace; a failed fetch has its own outcome; the reader runs in a
+      new empty folder under the user-data folder and removes control
+      characters; a `desktop.yml` step runs the real fetch on the six rows.
+      Read from the logs at `f08938b`: that step passed on all six rows,
+      the first time the fetch at Create was seen to work. **Withdrawn in
+      fix round 2b:** fix round 2 had also put `--managed-python` on New
+      workspace's find, by the directing agent's decision, against the
+      Decisions row "macOS `/usr/bin` shim: uv" (no switch); the finding
+      brought no evidence against that row's two reasons, so the flag is
+      out again, and "when uv has no Python of the pin it asks the Pythons
+      on `PATH`" is a conceded limit under that row (client DESIGN §4 and
+      §5). **Third attack pass (2026-12-06, at `86616a0`):** the
+      parent pin, the quit as `index.ts` wires it, and the fix rounds'
+      tests held. It found that a run's outcome is lost on a reload, or on
+      File → Open Recent during the run (the page follows a run only after
+      a click on Choose…), and that coloured stderr from uv (`FORCE_COLOR`
+      in the person's environment) keeps the fetch from starting. **CI at
+      `86616a0` is red on two of six rows,** each in one end-to-end case:
+      on macOS arm64 the dialog was gone after Escape during a held run;
+      on Windows x64 the fetch-refused case never showed its failure
+      (causes not established; the second began when the flag came out).
+      The real-fetch step passed on all six rows. **Fix round 3 (at
+      `c50e8f6`):** the main process keeps a run's record until the next
+      Create and answers it through an eleventh bridge call
+      (`newWorkspaceRun()`, no arguments, top frame only), so a page that
+      loads during a run follows it and a failure no page has shown shows
+      by itself; every other way of opening a workspace is refused in the
+      main process during a run, with the menu's Open items and Welcome's
+      button disabled; uv's colour is removed before the match and the
+      log. **CI at `c50e8f6` is green on all eight checks:** Windows case
+      9 passed with `UV_PYTHON_PREFERENCE=only-managed` set for that
+      launch by the test (reasoned cause: uv on Windows also reads the
+      registry, where the workflow's install likely registers its Python;
+      the conceded limit now names the registry). **The cause of the macOS
+      case 7 failure is not established:** the same code went one for two,
+      one mechanism (Escape before the dialog's busy mark) is closed, and
+      the case prints what it saw if it is red again; a green row there is
+      not evidence. **Fourth attack pass (at `c50e8f6`): nothing that
+      holds the pull request.** Ten mutations caught, the second launch's
+      refusal run end to end. It found a form opened by itself could be
+      closed before its first answer, a menu hook outside the run's `try`,
+      a test name stronger than its proof, and, conceded and written into
+      README and DESIGN, that without uv an open already past its last
+      check finishes during a run. **Fix round 4** closes the first three
+      (the form is handed the record that opened it; a throw from the hook
+      is logged and goes no further) and was checked by the directing
+      agent with no fifth attack pass. **Next for PR 8:** read CI at the
+      pushed tip, then the pull request leaves draft for the Human Owner
+      to merge. **Accepted by the Human Owner on 2026-12-06
+      (「按拟的来」):** the six sentences the mockup has none for, as the
+      words module has them. **Waiting on the Human Owner from PR 8:**
+      whether the failed-fetch sentence keeps "Check your internet
+      connection" (it shows for every failed fetch, whatever the cause);
+      and whether a Git whose version cannot be read gets a sentence of
+      its own (today the blocker shows the row's "version 2.45 or later"
+      line, which does not say the version could not be read).
+      **A known write outside scratch:** a local macOS run of the client's
+      end-to-end suite writes the unpackaged Electron's own preferences
+      file, `~/Library/Preferences/com.github.Electron.plist`, whatever
+      `HOME` is set to (found in the third pass; true of every such run
+      before it). Next,
       in this repository: step 3's remaining pull requests, each page after
       its mockup. Every step 3 pull request that adds or removes a product file
       updates [`os-build/import/manifest.json`](os-build/import/manifest.json)
@@ -1070,6 +1170,7 @@ and third-party plugins may not ship host-side code although Q29 said 「允许�
 | Refresh command | Stage 3 of PR 6, on the same word; design §5.1's "one narrow command". Defaults taken by the agents, reported, not yet confirmed: it refreshes exactly the manifest's `copies.files` and never a stub, the example, the generated page, a skill link, or anything under a `.git`; the workspace is trusted as the person's own, so a process writing it during a refresh is outside what the command claims, while a link present at the start is refused and never followed; a look at every copy precedes any write, then the writes go file by file, each a new file renamed onto its name; `--dry-run` lists and writes nothing; the person's own edits to a copy are overwritten (the command runs no Git); a target without the app's three markers is refused, so a refresh does not restore a deleted `harness.py` or `generate.py`; a copy with a second name is replaced at its name; no record of past refreshes, no power-loss protection, and where links could not be made the copies written in their place are noted, not refreshed | Remove the refresh block at the end of `new_workspace.py`, `--refresh` and `--dry-run` from its arguments, the `refresh` check in `check_workspace.py`, `tests/test_refresh.py` with its count in the kit's manifest, and the README section |
 | Installer carries the workspace template | On the Human Owner's word of 2026-12-01 (「开始 PR 7」) for design §7's PR 7. Defaults taken by the agents, reported, not yet confirmed: the build makes the example's bundle with uv and the pinned Python only, with no system-Python fallback, so building the client needs uv, that Python, and Git in a checkout; the project template's three `.gitkeep` files reach a workspace as stubs, because the packager drops that name from every folder it copies, so `--refresh` no longer restores them and `check_workspace.py`'s `own-content` lets a file holding only whitespace equal a tracked one; the Windows desktop rows check out with `core.autocrlf false` rather than a `.gitattributes` rule; the installer check holds bundles by place and every other file of `out/` to the file Git tracks, runs in the build's own job, and trusts code that runs during the build or the check (a separate job on a fresh checkout would not; not built); no rule about source maps inside the renderer's assets | Remove the template block in `scripts/build.mjs`, `scripts/workspace-template.ts` and `scripts/check-installer.ts` with their tests, the `extraResources` entry and the `files` exclusion in `electron-builder.yml`, the client step in `ci.yml` and in the kit's edition, and the template and installer steps in `desktop.yml`. The three stubs can stay, or return to the manifest's `copies` with their `stubs/` files removed |
 | Empty repository written by Python | On the Human Owner's word of 2026-12-02 (「Python 自己建空仓库」), chosen over passing only Git 2.55's `hook.reference-transaction.enabled=false`, which would have left Apple Git 2.54 open. No Git runs `init` for a new workspace, its example, or a project: [`project_git.py`](research-skills-hub/open-paper-skills/research-project-manager/scripts/project_git.py)'s `make_empty_repository` writes what a guarded `git init` writes, and the clean-init check still decides. Git is still found and held to 2.45 first, so the events, steps, and reasons keep their names. Defaults taken by the agents, reported, not yet confirmed: an entry already in the way is `git-not-clean` (`not-clean` for a project) and another refusal of the OS is `cannot-write` (`failed`); the reason texts that still say "Git" are left as they are; `init_command` stays as the oracle a test runs on every desktop row; on Windows the writer writes `symlinks = false` without probing and marks `.git` hidden, as Git for Windows 2.56.1 was seen to do on two CI rows. A second agent attacked it in two passes and could not make a program run; what it found beside the claim (a folder link can still end a build `done`, as before the change) is in the template README's Limits. | Restore the three `_run(init_command…)` calls (one in `project_git.py`, two in [`new_workspace.py`](os-ui/workspace-template/new_workspace.py)) and the known-limit test, and put the first sub-bullet back in the template README's Limits. |
+| PR 8 screens | Chosen by the Human Owner on 2026-12-02 from the revised clickable mockup [`os-ui/mockups/step3/workspace.html`](os-ui/mockups/step3/workspace.html), after each item was set out in full, by accepting its three recommendations (「全按推荐」). **The folder's place (F): C, warn.** Where the folder that will hold the new workspace is in a temporary folder or inside another workspace, the page shows a warning and Create stays enabled; nothing is refused for it. Not chosen: A (one line always, no check) and B (the same rule with Create disabled). **The Folder field: Choose… only.** The path comes from the app's own chooser and stays in the main process; the renderer never sends one. **The new sentences: as the mockup draws them** (those tagged "new" there), kept in one module, [`src/lib/newWorkspace.ts`](os-ui/frontend/src/lib/newWorkspace.ts). The directing agent's own defaults, for the pull request to list: the app's own Git below 2.45, when its version can be read, refuses before anything starts; the Python is the one `uv python find --no-project --no-config --system` names for the template's pin, started by the app itself with `-I -B` from an empty start folder under the app's user-data folder, so that no `.venv` above it answers, and uv may fetch the pin at Create; without uv, a system Python of 3.12 or later; on quit the app waits up to 30 s for a running build, then stops it. The warning sees only those two kinds of place: any other folder another program can write gets none. **Six sentences the mockup has none for** (a workspace made but not confirmed, or made somewhere else than chosen; a run that stopped after it began; a build folder that may remain; a place the app's own look refuses; a fetch of Python that failed): accepted as drafted on 2026-12-06 (「按拟的来」). **The directing agent's defaults, not in the mockup and adding no word** (fix round 3): after a load, New workspace shows by itself when a run is going or ended in a failure no page has shown; during a run the Open items are disabled and every other open is refused in the main process. | B is the same rule with Create disabled; the end-to-end tests' temporary targets then need a seam. Typing a path is one more argument on the bridge with its own checks in the main process. A sentence is a one-file edit in the words module. The two defaults are `opensByItself` in the frontend's `firstRun.ts` and `openRoutes` in the client's `workspace.ts`. |
 
 ## Deviations from the original plan
 

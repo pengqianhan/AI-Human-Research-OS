@@ -4,6 +4,7 @@ import { ProjectCard, UnregisteredCard } from "../components/ProjectCard";
 import { RootAgentBar } from "../components/RootAgentBar";
 import { WorkspaceStatus } from "../components/WorkspaceStatus";
 import { useDesktopInfo } from "../components/DesktopStatus";
+import { noProjectsLine } from "../lib/firstRun";
 import { projectRows } from "../lib/projects";
 
 interface Props {
@@ -52,9 +53,9 @@ export function HomePage({ state, conversationOpen, onConversationOpenChange, on
           </span>
         </div>
         {rows.length === 0 && unregistered === 0 ? (
-          <p className="card-flat px-6 py-5 font-serif text-[15px] text-ink2">
-            No projects yet. A project appears here once it has a folder under <code>projects-folder/</code> and a row in the
-            portfolio table of <code>memory/MEMORY.md</code>.
+          // Design §6 S6: a new workspace without the example opens here.
+          <p data-testid="no-projects" className="card-flat px-6 py-5 font-serif text-[15px] text-ink2">
+            {noProjectsLine()}
           </p>
         ) : (
           <div className="grid grid-cols-2 gap-[22px]">

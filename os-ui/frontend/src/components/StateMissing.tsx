@@ -1,8 +1,10 @@
+import { useEffect, useState } from "react";
 import { DESKTOP } from "../lib/mode";
 import { desktop } from "../lib/desktop";
+import type { NewWorkspaceRun } from "../lib/desktop";
 import { ChooseFolderButton, PrerequisiteGrid, SnapshotLine, useDesktopInfo, usePrerequisites } from "./DesktopStatus";
-
-const REPOSITORY = "https://github.com/pengqianhan/AI-Human-Research-OS";
+import { NewWorkspaceForm, WelcomeStep } from "./FirstRun";
+import { opensByItself } from "../lib/firstRun";
 
 /**
  * Full-page empty state shown when /state.json is missing (404) or the
@@ -33,35 +35,76 @@ export function StateMissing() {
 }
 
 /**
- * The desktop client before a snapshot exists: no folder chosen yet, or the
- * generator has not succeeded. Shows the folder, the last generator run, and
- * the prerequisites, with the two actions that fix them.
+ * The desktop client before a snapshot exists. With no folder open: the
+ * Welcome page (design §6 S1), and New workspace (S2) as the page after it,
+ * which File → New Workspace… also opens. With a folder whose snapshot is not
+ * ready yet: the folder, the last generator run, and the prerequisites, with
+ * the two actions that fix them.
  */
 function DesktopWelcome() {
   const [info] = useDesktopInfo();
   const [report, checking, recheck] = usePrerequisites();
+  const [step, setStep] = useState<"welcome" | "new">("welcome");
+  /** The run's record New workspace is handed when it shows by itself after a load; null when a person opens it. */
+  const [handedRun, setHandedRun] = useState<NewWorkspaceRun | null>(null);
+  const [runGoing, setRunGoing] = useState(false);
   const noFolder = info !== null && info.workspace === null;
+  /** New workspace as a person opens it (Welcome's button, File → New Workspace…): the form asks for itself. */
+  const openNew = () => {
+    setHandedRun(null);
+    setStep("new");
+  };
+
+  useEffect(
+    () =>
+      desktop?.onCommand((command) => {
+        if (command === "new-workspace") openNew();
+      }),
+    [],
+  );
+  // After a load, New workspace shows by itself when a run is going, or ended in a failure no page has been given,
+  // handed this answer, which it shows from its first draw (the one ask that gives a failure is the one drawn); and
+  // Welcome's Open a workspace… is disabled while a run is going. Every answer is acted on.
+  useEffect(() => {
+    if (desktop === null) return;
+    void desktop.newWorkspaceRun().then((run) => {
+      setRunGoing(run.state === "going");
+      if (!opensByItself(run)) return;
+      setHandedRun(run);
+      setStep("new");
+    });
+    return desktop.onCreateProgress((progress) => setRunGoing(progress.kind !== "ended"));
+  }, []);
+
+  if (step === "new" || noFolder) {
+    return (
+      <div className="flex min-h-screen items-center justify-center px-6 py-10">
+        <section aria-label="Welcome" data-testid="desktop-welcome" className="card w-full max-w-[680px] px-8 pb-8 pt-[30px]">
+          {step === "new" ? (
+            <NewWorkspaceForm
+              context="page"
+              report={report}
+              checking={checking}
+              onRecheck={recheck}
+              onCancel={() => {
+                setHandedRun(null);
+                setStep("welcome");
+              }}
+              run={handedRun}
+            />
+          ) : (
+            <WelcomeStep problem={info?.workspaceProblem ?? null} report={report} checking={checking} onRecheck={recheck} onNew={openNew} runGoing={runGoing} />
+          )}
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen items-center justify-center px-6 py-10">
       <div data-testid="desktop-welcome" className="card w-full max-w-[680px] p-8">
-        <p className="font-serif text-[24px] font-medium leading-tight text-ink">
-          {noFolder ? "Open your Research OS folder" : "Preparing the snapshot"}
-        </p>
-        <p className="prose-serif mt-2">
-          {noFolder
-            ? "Choose the folder of your Research OS checkout (the one with AGENTS.md)."
-            : "The app appears once the generator has read this folder."}
-        </p>
-        {noFolder && (
-          <p className="mt-2 text-[13px] text-ink2">
-            No folder yet?{" "}
-            <a href={REPOSITORY} target="_blank" rel="noreferrer" className="text-accent underline">
-              Get the Research OS
-            </a>{" "}
-            and clone it first.
-          </p>
-        )}
+        <p className="font-serif text-[24px] font-medium leading-tight text-ink">Preparing the snapshot</p>
+        <p className="prose-serif mt-2">The app appears once the generator has read this folder.</p>
         {info?.workspaceProblem && <p className="mt-2 text-[13px] text-danger">{info.workspaceProblem}</p>}
 
         <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -80,7 +123,7 @@ function DesktopWelcome() {
               Regenerate
             </button>
           )}
-          <ChooseFolderButton label={noFolder ? "Choose folder…" : "Change folder…"} />
+          <ChooseFolderButton label="Change folder…" />
         </div>
 
         <div className="mt-6">

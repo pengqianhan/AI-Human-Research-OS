@@ -1,6 +1,7 @@
 import type { MenuItemConstructorOptions } from "electron";
 
 export interface MenuActions {
+  newWorkspace(): void;
   openWorkspace(): void;
   openRecent(dir: string): void;
   revealWorkspace(): void;
@@ -18,11 +19,14 @@ export function menuTemplate(options: {
   recent: string[];
   hasWorkspace: boolean;
   notifications: boolean;
+  /** A New workspace run is going: Open Workspace… and Open Recent's items are disabled (the main process refuses them too). */
+  running?: boolean;
   actions: MenuActions;
 }): MenuItemConstructorOptions[] {
   const { platform, actions } = options;
   const mac = platform === "darwin";
   const fileManager = mac ? "Finder" : platform === "win32" ? "Explorer" : "File Manager";
+  const opens = !options.running;
 
   const appMenu: MenuItemConstructorOptions[] = mac
     ? [
@@ -46,14 +50,17 @@ export function menuTemplate(options: {
   const recent: MenuItemConstructorOptions[] =
     options.recent.length === 0
       ? [{ label: "No Recent Folders", enabled: false }]
-      : options.recent.map((dir) => ({ label: dir, click: () => actions.openRecent(dir) }));
+      : options.recent.map((dir) => ({ label: dir, enabled: opens, click: () => actions.openRecent(dir) }));
 
   return [
     ...appMenu,
     {
       label: "File",
       submenu: [
-        { label: "Open Research OS Folder…", accelerator: "CmdOrCtrl+O", click: () => actions.openWorkspace() },
+        // Design §6 S3: New workspace (S2) as a dialog over the open workspace, or as the page after Welcome.
+        { label: "New Workspace…", accelerator: "CmdOrCtrl+N", click: () => actions.newWorkspace() },
+        // Design §6 S3, alternative B (chosen 2026-11-26): the menu and the Welcome page name it the same way.
+        { label: "Open Workspace…", accelerator: "CmdOrCtrl+O", enabled: opens, click: () => actions.openWorkspace() },
         { label: "Open Recent", submenu: recent },
         { type: "separator" },
         { label: `Reveal Folder in ${fileManager}`, enabled: options.hasWorkspace, click: () => actions.revealWorkspace() },

@@ -88,13 +88,13 @@ export function runnerProbe(run: Runner, cwd: string): Probe {
     );
 }
 
-/** "Python 3.12.4" → true when at least 3.11 (what the generator needs). */
-export function isRecentPython(output: string): boolean {
+/** "Python 3.12.4" → true when at least `floor` (by default 3.11, what the generator needs). */
+export function isRecentPython(output: string, floor: readonly [number, number] = [3, 11]): boolean {
   const match = /Python (\d+)\.(\d+)/.exec(output);
   if (match === null) return false;
   const major = Number(match[1]);
   const minor = Number(match[2]);
-  return major > 3 || (major === 3 && minor >= 11);
+  return major > floor[0] || (major === floor[0] && minor >= floor[1]);
 }
 
 /**
@@ -124,8 +124,11 @@ export async function choosePython(options: {
   exists?: Exists;
   version?: string | null;
   isShim?: IsShim;
+  /** The oldest system Python accepted when uv is not found (default 3.11). */
+  floor?: readonly [number, number];
 }): Promise<PythonChoice> {
   const platform = options.platform ?? process.platform;
+  const floor = options.floor ?? [3, 11];
   const find = (name: string) => which(name, options.path, platform, options.exists, undefined, options.isShim ?? shimFor(platform));
   const version = options.version !== undefined ? options.version : pinnedVersion(options.repoRoot);
 
@@ -145,11 +148,11 @@ export async function choosePython(options: {
     const bin = find(name);
     if (bin === null || isStoreAlias(bin) || (await isXcodeStub(bin, platform, options.probe))) continue;
     const result = await options.probe([bin, ...args, "--version"]);
-    if (result.code === 0 && isRecentPython(result.output)) {
+    if (result.code === 0 && isRecentPython(result.output, floor)) {
       return { kind: "python", prefix: [bin, ...args], detail: `${bin} ${args.join(" ")}`.trim() + " (uv not found)" };
     }
     tried.push(`${bin}: ${result.output.trim() || `exit ${result.code}`}`);
   }
   const why = tried.length > 0 ? `; tried ${tried.join(", ")}` : "";
-  return { kind: "none", prefix: null, detail: `uv not found and no Python 3.11+ on PATH${why}` };
+  return { kind: "none", prefix: null, detail: `uv not found and no Python ${floor[0]}.${floor[1]}+ on PATH${why}` };
 }

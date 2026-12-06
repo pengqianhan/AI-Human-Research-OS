@@ -44,6 +44,7 @@ import {
   route,
   safeRelative,
   streamLimit,
+  topFrameOnly,
   workspaceRegistry,
   WORKSPACE_CSP,
 } from "../src/main/protocol.ts";
@@ -233,6 +234,31 @@ describe("policies", () => {
       PLUGIN_CSP,
       "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'none'; form-action 'none'; base-uri 'none'",
     );
+  });
+});
+
+describe("topFrameOnly: the IPC calls with no arguments (New workspace's run record among them)", () => {
+  test("answered for the app's top frame only; a plugin's frame, a subframe of the app, another origin, or no frame is refused; nothing else the call carries is read", () => {
+    const seen: unknown[][] = [];
+    const record = topFrameOnly((...args: unknown[]) => {
+      seen.push(args);
+      return { state: "none" };
+    });
+    const call = record as unknown as (event: { senderFrame: unknown }, ...args: unknown[]) => unknown;
+    assert.deepEqual(call({ senderFrame: { parent: null, url: "app://superresearch-os/" } }, "/elsewhere", { example: true }), { state: "none" });
+    assert.deepEqual(seen, [[]], "the handler is given nothing the page sent");
+    const app = { parent: null, url: "app://superresearch-os/" };
+    for (const senderFrame of [
+      { parent: app, url: "app://superresearch-os/" },
+      { parent: app, url: "app://paper-wiki/viz.html" },
+      { parent: null, url: "app://paper-wiki/viz.html" },
+      { parent: null, url: "app://superresearch-os.evil/" },
+      { parent: null, url: "https://example.com/" },
+      null,
+    ]) {
+      assert.throws(() => call({ senderFrame }), /^Error: untrusted sender$/, JSON.stringify(senderFrame));
+    }
+    assert.equal(seen.length, 1);
   });
 });
 

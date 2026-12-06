@@ -20,11 +20,13 @@ settings, and removing it leaves the OS unaffected.
 | A Research OS folder | everything | a clone of this repository (Git optional) |
 | [uv](https://docs.astral.sh/uv/getting-started/installation/) | the snapshot and every script (it fetches the pinned Python) | recommended; without it a system Python ≥ 3.11 is used |
 | [Claude Code](https://docs.claude.com/en/docs/claude-code/setup) or [Codex](https://developers.openai.com/codex/cli), logged in | agent conversations | at least one |
-| Git | Recent Activity and HEAD | optional |
+| Git 2.45 or later | projects, runs, new workspaces, and the Code tab's Changes | required |
 
 **Settings** (bottom of the left navigation, or **Help → System and
 Prerequisites**) checks each of these and links to the installer of anything
-missing.
+missing. It also shows the Git name and email your commits would carry, read
+from your global Git configuration (the app never sets them), with the two
+`git config --global` lines to set them when they are not.
 
 ## Install
 
@@ -49,14 +51,19 @@ Desktop client → a run → Artifacts), or build one yourself (below).
 
 ## First start
 
-1. Open **SuperResearch OS**. On first start it asks for your Research OS folder
-   (the one containing `AGENTS.md`); a development run (`npm start`) opens its own clone.
-2. Confirm the folder once: the app runs that folder's scripts (the snapshot
-   generator now; os-harness and skill scripts when you use them).
+1. Open **SuperResearch OS**. On first start it shows **Start with a
+   workspace**: **New workspace…** makes one in a folder you choose (with the
+   example project `nanochat_cpu` while its box is ticked), and **Open a
+   workspace…** opens one you have (the folder containing `AGENTS.md`). A
+   development run (`npm start`) opens its own clone instead.
+2. A folder you open is confirmed once: the app runs that folder's scripts
+   (the snapshot generator now; os-harness and skill scripts when you use
+   them). A workspace the app made itself opens without that question.
 3. **Home** appears once the snapshot is generated (the first run may take a
    minute while uv downloads the pinned Python).
 
-Switch folders with **File → Open Research OS Folder…** or **Open Recent**.
+Make another workspace with **File → New Workspace…** (Ctrl/Cmd+N); switch
+folders with **File → Open Workspace…** or **Open Recent**.
 **View → Regenerate Snapshot** (Ctrl/Cmd+Shift+R) refreshes on demand; the app
 also refreshes when the files the app reads change, when you come back
 to the window, and every five minutes. **View → Notify When Agent Turns End**
@@ -293,8 +300,153 @@ Useful variables:
 | `OS_CLIENT_E2E_TRACE=<file.zip>` | tests only: write a Playwright trace of the main E2E suite; the trace holds the whole launch environment, so keep it private and never upload one |
 
 The log is `<userData>/logs/main.log` (**Help → Show Log File**): where the
-environment came from, which Python is used, generator failures, and turn
-endings — never prompts, keys, or file contents.
+environment came from, which Python is used, generator failures, turn
+endings, and each New workspace run (its command line, its outcome, and the
+command's stderr, such as Git's messages) — never prompts, keys, or file
+contents.
+
+New workspace ([DESIGN.md](DESIGN.md) §4: the page after the Welcome page,
+and **File → New Workspace…**'s dialog) runs the
+template this build assembles, `out/workspace-template/`, as the installer's
+copy is run. With uv, `uv python find --no-project --no-config --system
+<pin>` names the pinned Python and the app starts that file itself: no
+`.venv` in its start folder or above chooses it. The find carries no switch
+that keeps uv to the Pythons it installed, so when uv has none of the pin it
+runs each `python3.12`, `python3`, and `python` on `PATH` to ask what it is
+(on a Mac that includes `/usr/bin/python3`, the shim), and the file one names
+is started if it passes the app's checks (not the shim, not a virtual
+environment's). On Windows it also looks in the registry (PEP 514; uv's own
+help for `uv python` says "On Windows, the registry is also searched for
+Python executables"), so a registered Python of the pin is named and nothing
+is fetched, whatever `PATH` holds; that is reasoned from uv's documentation,
+not run. That is conceded under the Decisions row "macOS `/usr/bin`
+shim: uv" in [HANDOFF.md](../../HANDOFF.md) ("No switch", on the Human
+Owner's word); [DESIGN.md](DESIGN.md) §5 records the switch that was built
+and withdrawn, and why. Only when uv answers "No interpreter found" (matched
+on uv's words with uv's colour removed, since your `FORCE_COLOR` or
+`CLICOLOR_FORCE` colours uv's stderr even into a pipe; the log has it
+without uv's colour; not every terminal escape code is removed) does
+`uv python install` fetch it at Create; a fetch that fails says "uv could not
+fetch Python 3.12. Check your internet connection, then try again.", and an
+older uv that does not know a flag ends as "did not start", with the reason
+in the log. What still steers which Python runs, from your own environment,
+as seen with uv 0.12.13 on a `PATH` of scratch folders: `PATH` (which uv
+runs; without uv, which Python; and the Pythons uv asks when it has none of
+its own); `UV_PYTHON_INSTALL_DIR` (where uv's own Pythons are); and
+`UV_PYTHON_PREFERENCE` (`only-system` passes over uv's own and asks each
+Python on `PATH`; `only-managed` asks none of them), `UV_NO_MANAGED_PYTHON`
+(as `only-system`), and `UV_CONFIG_FILE` (read despite `--no-config`; its
+`python-preference = "only-system"` as the variable). `UV_ENV_FILE` does
+not (only `uv run` read it).
+
+The folder you choose is pinned when you choose it: the real path of the
+folder that holds it is taken then and kept by the app. Create refuses a
+folder whose parent has changed since (a link put there, say), and what opens,
+and is remembered in Open Recent, is that pinned parent joined with the name
+you chose, never the path the command printed. A folder renamed into place,
+at the name or at its parent, is still not seen.
+
+A run outlives a reload of the window. The main process keeps the last run's
+record until the next Create starts: going, with what its progress line is
+worded from (the example or not, uv with the pin, the last step), then its
+outcome; the bridge's `newWorkspaceRun()` (no arguments, the app's top frame
+only) returns it. A page that loads while a run is going shows New workspace
+by itself (the page after Welcome, or the dialog over an open workspace),
+once the page's ask for the record answers, and the form follows the run
+from its own first draw, with its controls off (the dialog's Escape and
+Cancel too) until the run ends, or the record, asked once more, says
+nothing is going or cannot be read. One that loads after a run that
+failed shows that failure, with Show log, whenever New workspace is opened,
+until you choose another folder or Create again; it shows it by itself only
+if no page has been given that failure yet: if the page that ran the Create
+showed it, a later load does not. While a run is going nothing else opens a
+workspace: File → Open Workspace…, Open Recent's items, and Welcome's Open a
+workspace… are disabled, and the main process refuses them, the bridge's
+`chooseWorkspace()`, and a second launch's folder (the log names each
+refusal). A known limit: an open already past its last check still
+finishes. Without uv, opening a workspace waits for a Python version check;
+a Create that starts during that wait runs while the other workspace opens,
+the reloaded page follows the run, and the run's own workspace, if made,
+opens after and wins.
+
+Which Python New workspace runs, by what is on the machine (Git and the app's
+files present; "shown by" says what shows each row: a real uv here, offline,
+in a whole Create or, for a Python on `PATH` with none of uv's own, in a
+scratch run of the find; the unit tests' fake uv; reasoning from another
+row; for Windows's registry, reasoning from uv's documentation alone; or,
+for your own preference, reasoning from uv's help and the fake uv, not run).
+The last two rows are not among the sixteen combinations: a Python in the
+Windows registry, and your own `UV_PYTHON_PREFERENCE=only-system` (or
+`UV_NO_MANAGED_PYTHON`), which the app passes on as it is:
+
+| uv | uv's own Python 3.12 | Python 3.12+ on PATH | network | Python row | ready | blocker | Create | shown by |
+|---|---|---|---|---|---|---|---|---|
+| present | there | there | up | ok · uv with Python 3.12 (.python-version) | yes | none | find names uv's own Python 3.12; the build runs | reasoned |
+| present | there | there | down | ok · uv with Python 3.12 (.python-version) | yes | none | find names uv's own Python 3.12; the build runs | run |
+| present | there | not there | up | ok · uv with Python 3.12 (.python-version) | yes | none | find names uv's own Python 3.12; the build runs | reasoned |
+| present | there | not there | down | ok · uv with Python 3.12 (.python-version) | yes | none | find names uv's own Python 3.12; the build runs | run |
+| present | not there | there | up | ok · uv with Python 3.12 (.python-version) | yes | none | find: none of uv's own, so it runs the Pythons on PATH (on Windows, those in the registry too) to ask and names one; no fetch; the app starts it if its checks accept it; the build runs | reasoned |
+| present | not there | there | down | ok · uv with Python 3.12 (.python-version) | yes | none | find: none of uv's own, so it runs the Pythons on PATH (on Windows, those in the registry too) to ask and names one; no fetch; the app starts it if its checks accept it; the build runs | run |
+| present | not there | not there | up | ok · uv with Python 3.12 (.python-version) | yes | none | find: no Python 3.12 anywhere (uv's "No interpreter found", matched with uv's colour removed); uv python install fetches 3.12; find names it; the build runs | test with the fake uv |
+| present | not there | not there | down | ok · uv with Python 3.12 (.python-version) | yes | none | fetch-failed: "uv could not fetch Python 3.12. Check your internet connection, then try again." | test with the fake uv |
+| absent | there | there | up | ok · /path/to/python3 (uv not found) | yes | none | the app starts that Python itself (-I -B); the build runs | reasoned |
+| absent | there | there | down | ok · /path/to/python3 (uv not found) | yes | none | the app starts that Python itself (-I -B); the build runs | reasoned |
+| absent | there | not there | up | missing · uv not found and no Python 3.11+ on PATH | no | no-python | not offered; refused before start (no-python) | reasoned |
+| absent | there | not there | down | missing · uv not found and no Python 3.11+ on PATH | no | no-python | not offered; refused before start (no-python) | reasoned |
+| absent | not there | there | up | ok · /path/to/python3 (uv not found) | yes | none | the app starts that Python itself (-I -B); the build runs | reasoned |
+| absent | not there | there | down | ok · /path/to/python3 (uv not found) | yes | none | the app starts that Python itself (-I -B); the build runs | test with the fake uv |
+| absent | not there | not there | up | missing · uv not found and no Python 3.11+ on PATH | no | no-python | not offered; refused before start (no-python) | reasoned |
+| absent | not there | not there | down | missing · uv not found and no Python 3.11+ on PATH | no | no-python | not offered; refused before start (no-python) | test with the fake uv |
+| present | not there | not there; a Python 3.12 in the Windows registry | up or down | ok · uv with Python 3.12 (.python-version) | yes | none | find: none of uv's own and none on PATH, but on Windows uv also looks in the registry (PEP 514) and names the registered one; no fetch; the app starts it if its checks accept it; the build runs | reasoned from uv's documentation, not run |
+| present | there or not | not there | up | ok · uv with Python 3.12 (.python-version) | yes | none | with your own UV_PYTHON_PREFERENCE=only-system (or UV_NO_MANAGED_PYTHON): find passes over uv's own and finds none on PATH; uv python install fetches 3.12; find passes over it again; did-not-start | reasoned from uv's help and the fake uv, not run |
+
+"Not there" for a Python on `PATH` means none of 3.12 or later: with uv, an
+older one there is asked and passed over, as none; without uv, a Python 3.11
+there is `old-python` instead, and a 3.10 or older counts as none. The check
+before Create downloads nothing and runs no find, so with uv it says ready
+even when Create will have to fetch. A fetch's first real run is CI's
+(`desktop.yml`, "New workspace's real fetch at Create"). Without uv, the
+Python that starts is the first `python3` (then `python`) in an absolute
+`PATH` entry, never the macOS `/usr/bin` shim, run once with `--version` to
+check it is 3.12 or later: the app itself runs that program, as it runs Git
+and uv from `PATH`. With uv, uv's find asks the Pythons on `PATH` the same
+way when it has none of its own, the shim included; `PATH` is trusted for all
+three. A Git whose version cannot be read is an error in Settings, and New
+workspace is not offered for it.
+
+The Git name and email in Settings are read in a new empty folder the app
+makes inside its own folder for the read, with that folder (its real path) as
+Git's ceiling, so a `.git` in the app's folder is not read; the folder is
+removed afterwards, also when a read fails or times out. Control and
+bidirectional-control characters are removed from the two values before they
+reach the page; a value of nothing else reads as not set.
+
+Its unit tests (`test/newWorkspace.test.ts`) make one
+real workspace in their own temporary folder, below a planted `.venv` that
+must not run, so `npm test` needs uv with its own Python of the pin (`uv
+python install "$(cat ../../.python-version)"`; a Python of the same version
+that uv did not install does not count, and the test never fetches one), or,
+without uv, a system Python 3.12, and Git 2.45 or later, as building does.
+That test gives its children `UV_PYTHON_PREFERENCE=only-managed` (the app
+sets no such switch), so uv's find never runs a Python on the test's `PATH`,
+which is not the test's own and on a Mac holds the shim. The real fetch,
+"real fetch at Create on a CI runner", is skipped unless
+`NEW_WORKSPACE_REAL_FETCH=1`, and with it refuses to run anywhere but a CI
+runner; `desktop.yml` runs it alone on every row. It gives its children
+`UV_PYTHON_PREFERENCE=only-managed` too, with an empty install folder, so a
+runner's Python on `PATH` cannot answer the find and the fetch runs.
+
+The end-to-end cases that Create need uv's own Python of the pin in the
+folder `uv python dir` names in the suite's environment (or
+`UV_PYTHON_INSTALL_DIR`); without it they fail by name rather than skip. The
+suite pins itself to uv's own Python, and gives the app's find a `PATH` of
+one empty folder, so that its cases do not depend on what a row has on
+`PATH`; these are the suite's own arrangements, not a switch in the app. Its
+case with no Python of uv's own (the refused fetch) also gives that launch
+`UV_PYTHON_PREFERENCE=only-managed`, on every row: an empty `PATH` does not
+keep uv's find from a Python in the Windows registry. The other cases that
+Create have uv's own Python of the pin, which uv's default preference names
+first.
 
 ## Check it on your machine
 
@@ -305,9 +457,47 @@ agent logins or a first open on a real desktop, so on each of your machines:
 - [ ] The app opens, asks for (or finds) your folder, and shows **Home**: the
       root-agent bar, a card for each project, and the snapshot time at the
       bottom of the left navigation.
+- [ ] **The Welcome page.** Start once with no folder (for a packaged app, a
+      new user account or the app's settings file moved aside): **Start with
+      a workspace**, **New workspace…** and **Open a workspace…**, and the
+      prerequisite rows with no Folder row and Claude Code and Codex reading
+      "Checked once a workspace is open.". **Open a workspace…** on a folder
+      you have not opened before asks whether to open it.
+- [ ] **New workspace.** **New workspace…**, then **Choose…**: the system's
+      folder chooser, titled "Choose a folder for the new workspace", where
+      you can make a new folder. The field shows the path and cannot be
+      typed into. Leave the example ticked and **Create**: "Starting
+      Python…", then "Making the example's repository…" and "Copying
+      files…"; the window then opens the new workspace on **Home** with
+      `nanochat_cpu`'s card, and no question about opening it. Send a short
+      message in `nanochat_cpu`'s conversation: "on <hash> · clean".
+- [ ] **New workspace without the example**, from **File → New
+      Workspace…** (Ctrl/Cmd+N) over the open workspace: a dialog with the
+      workspace's own rows; untick the example, choose an empty folder, and
+      **Create**: **Home** says "No projects yet. Ask the root agent to start
+      one, for example: …".
+- [ ] **What New workspace refuses or warns about.** **Choose…** a folder
+      that holds a file: "This folder is not empty…", and **Create** stays
+      disabled. Choose a new folder inside a Git repository: "This folder is
+      inside the Git repository at …", and **Create** stays enabled; a new
+      folder in a temporary folder (`/tmp` on macOS and Linux): "This folder
+      is in a temporary folder, where other programs can write. A folder only
+      you use is safer.", and **Create** stays enabled. On macOS or Linux,
+      choose a new folder inside a folder you cannot write
+      (`chmod a-w <folder>`), then **Create**: "SuperResearch OS cannot write
+      to this folder: Permission denied." and **Show log**, which shows
+      `main.log` in the file manager.
+- [ ] **Without Git** (or with Git older than 2.45): on the Welcome page
+      **New workspace…** is disabled with "Git is needed for projects and
+      runs. Install it, then Check again." (or "Git <v> is too old: …") and
+      **How to install**, while **Open a workspace…** still works.
 - [ ] **Settings** (left navigation, or **Help → System and Prerequisites**):
       Python and at least one agent are `ok`; Claude Code and Codex show your
-      logins.
+      logins. **Git** reads "needed for projects, runs, and new workspaces:
+      version 2.45 or later" with its version and path. **Git name and
+      email** shows yours, as your commits carry them; without them it reads
+      `not set` with the two `git config --global` lines and **Copy the two
+      lines** (paste: the two lines). **Check again** reads them again.
 - [ ] **Home → Open conversation**: a short question to the root agent gets an
       answer from your own login; **Close conversation** folds it back into
       the bar.

@@ -20,22 +20,24 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { crc32, deflateSync } from "node:zlib";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { _electron as electron } from "playwright-core";
 import type { ElectronApplication, Frame, Locator, Page } from "playwright-core";
 import { sizeWords } from "../../frontend/plugins/assets-view/site/logic.ts";
+import type { CheckState, DoctorCheck, DoctorReport, NewWorkspaceBlocker } from "../../frontend/src/lib/desktop.ts";
 import { developerGit, isExecutableFile, lookupProgram, realPath, shimFor, withoutProgramChoosers } from "../../frontend/server/process.ts";
 import { programsPastTheShim } from "../../frontend/server/testkit.ts";
 import { PLUGIN_CSP } from "../src/main/protocol.ts";
 import { choosePython } from "../src/main/python.ts";
+import { MARKERS } from "../src/main/workspace.ts";
 import { HIDDEN_RUNS, hiddenPdf, HOSTILE_TITLE, HOSTILE_URI, hostilePdf, IMAGE_PAGE, imagePdf, manyPagesPdf, nestedFormsPdf, noPagesPdf, notAPdf, oddSizesPdf, passwordPdf, REMAP, transparencyGroupsPdf } from "./pdfFixtures.ts";
 
 const CLIENT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -135,17 +137,79 @@ function suiteGit(): string {
 /** The throwaway home of the last launch, where its global skill targets resolve. */
 let throwawayHome: string | null = null;
 
+/** The suite's answer for where uv keeps its own Pythons, once asked. */
+let suitePythonDir: { dir: string | null } | null = null;
+
+/**
+ * Where uv keeps its own Pythons, for every launch: UV_PYTHON_INSTALL_DIR when the suite's own environment names it,
+ * else what `uv python dir` answers in that environment (its real home, never a launch's throwaway one), asked once;
+ * it prints a folder and writes nothing. Null when there is no uv to ask.
+ */
+function uvPythonDir(): string | null {
+  if (suitePythonDir === null) {
+    const given = process.env.UV_PYTHON_INSTALL_DIR;
+    if (given) suitePythonDir = { dir: given };
+    else {
+      const probe = spawnSync("uv", ["python", "dir"], { encoding: "utf8" });
+      suitePythonDir = { dir: probe.status === 0 && probe.stdout.trim() !== "" ? probe.stdout.trim() : null };
+    }
+  }
+  return suitePythonDir.dir;
+}
+
+/** The template's pinned Python: the repository's .python-version, which the build copies into the template. */
+const PIN = readFileSync(join(REPO, ".python-version"), "utf8").trim();
+
+/** uv's own Python of the pin, once found for the Create cases. */
+let suiteManagedPython: string | null = null;
+
+/**
+ * For each case that Creates, called inside the case: uv's own Python of the pin in the suite's uv folder, asked with
+ * the suite's own `--managed-python` (the app's find carries no such switch) and a PATH of one empty folder. With none
+ * there the case fails by name: it does not skip. The suite pins itself to uv's own Python so that its Create cases do
+ * not depend on what a row has on PATH; with the guard's empty PATH for the app's find, they cannot pass on one.
+ */
+function requireManagedPython(): string {
+  if (suiteManagedPython !== null) return suiteManagedPython;
+  const dir = uvPythonDir();
+  const uv = lookupProgram("uv", process.env).file;
+  if (dir === null || uv === null) {
+    throw new Error(`the first-run Create cases need uv and its own Python ${PIN}: ${uv === null ? "no uv on PATH" : "`uv python dir` answered nothing"}`);
+  }
+  const scratch = tempDir("os-client-uvfind-");
+  try {
+    // Without UV_PYTHON_PREFERENCE, which uv refuses beside --managed-python, and with a PATH of one empty folder.
+    const env: NodeJS.ProcessEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(path|uv_python_preference)$/i.test(key)));
+    mkdirSync(join(scratch, "path"));
+    Object.assign(env, { PATH: join(scratch, "path"), UV_PYTHON_INSTALL_DIR: dir, UV_OFFLINE: "1", UV_CACHE_DIR: process.env.UV_CACHE_DIR || join(scratch, "cache") });
+    const probe = spawnSync(uv, ["python", "find", "--no-project", "--no-config", "--system", "--managed-python", PIN], { cwd: scratch, env, encoding: "utf8" });
+    const found = (probe.stdout ?? "").trim();
+    if (probe.status !== 0 || found === "") {
+      throw new Error(`the first-run Create cases need uv's own Python ${PIN} in ${dir}; \`uv python find --managed-python ${PIN}\` found none there: ${(probe.stderr ?? "").trim().split("\n")[0]}`);
+    }
+    suiteManagedPython = found;
+    return found;
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 function isolatedHome(): Record<string, string> {
   const home = tempDir("os-client-home-");
   throwawayHome = home;
-  const env: Record<string, string> = { HOME: home };
+  // XDG_CONFIG_HOME too: the app reads the Git name and email from the global configuration, which Git also
+  // looks for there, and no launch may read the developer's.
+  const env: Record<string, string> = { HOME: home, XDG_CONFIG_HOME: join(home, ".config") };
   if (process.platform === "win32") env.USERPROFILE = home;
-  for (const [name, args] of [
-    ["UV_PYTHON_INSTALL_DIR", ["python", "dir"]],
-    ["UV_CACHE_DIR", ["cache", "dir"]],
-  ] as const) {
-    const probe = spawnSync("uv", [...args], { encoding: "utf8" });
-    if (probe.status === 0 && probe.stdout.trim() !== "") env[name] = process.env[name] ?? probe.stdout.trim();
+  // uv keeps its real Python folder, so a throwaway home hides none of its Pythons and nothing is downloaded.
+  const pythons = uvPythonDir();
+  if (pythons !== null) env.UV_PYTHON_INSTALL_DIR = pythons;
+  // And its real cache: named by the suite's own environment, kept, and uv is not asked.
+  const cache = process.env.UV_CACHE_DIR;
+  if (cache) env.UV_CACHE_DIR = cache;
+  else {
+    const probe = spawnSync("uv", ["cache", "dir"], { encoding: "utf8" });
+    if (probe.status === 0 && probe.stdout.trim() !== "") env.UV_CACHE_DIR = probe.stdout.trim();
   }
   return env;
 }
@@ -4423,18 +4487,1201 @@ describe("desktop client on a Research OS folder", () => {
 });
 
 describe("desktop client without a usable folder", () => {
-  test("names the problem and offers the folder picker", SLOW, async () => {
+  test("names the problem and offers New workspace… and Open a workspace… (design §6 S1)", SLOW, async () => {
     const notWorkspace = tempDir("os-client-empty-");
     const { app, page } = await launch({ OS_CLIENT_WORKSPACE: notWorkspace, OS_CLIENT_USER_DATA: tempDir("os-client-data-") });
     try {
       const welcome = page.getByTestId("desktop-welcome");
       await welcome.waitFor({ timeout: 60_000 });
+      await welcome.getByRole("heading", { name: "Start with a workspace", level: 1 }).waitFor();
+      await welcome.getByText("SuperResearch OS has no model of its own: it starts your own Claude Code or Codex, on your own plan.").waitFor();
       await welcome.getByText("is not a Research OS folder").first().waitFor();
-      await welcome.getByRole("button", { name: "Choose folder…" }).waitFor();
-      await page.locator('[data-check="workspace"][data-state="missing"]').waitFor({ timeout: 60_000 });
+      await welcome.getByRole("button", { name: "New workspace…", exact: true }).waitFor();
+      await welcome.getByRole("button", { name: "Open a workspace…", exact: true }).waitFor();
+      assert.equal(await welcome.getByRole("button", { name: "Choose folder…" }).count(), 0, "S1 replaces today's folder card");
+      // The prerequisite rows before a workspace is open (design §6 S1, S4): no Folder row, the agents neutral,
+      // Git required, and the Git name and email read from this launch's throwaway home, where none is set.
+      await page.locator('[data-check="git"][data-state="ok"]').waitFor({ timeout: 60_000 });
+      assert.equal(await page.locator('[data-check="workspace"]').count(), 0, "no Folder row before a workspace is open");
+      for (const agent of ["claude", "codex"]) await page.locator(`[data-check="${agent}"][data-state="later"]`).waitFor();
+      await welcome.getByText("Checked once a workspace is open.").first().waitFor();
+      const ident = page.locator('[data-check="ident"][data-state="notset"]');
+      await ident.waitFor();
+      await ident.getByText("Git name and email").click();
+      await ident.getByText('git config --global user.name "Your Name"', { exact: false }).waitFor();
+      await ident.getByRole("button", { name: "Copy the two lines" }).waitFor();
+      await welcome.getByRole("button", { name: "Check again" }).waitFor();
     } finally {
       await app.close();
       rmSync(notWorkspace, { recursive: true, force: true });
+    }
+  });
+});
+
+/* ------------------------------------------------------------------------------------------------------------------
+   The first-run screens (design §6 S1, S2, S3, S6; the mockup os-ui/mockups/step3/workspace.html). Each case has its
+   own launch with no workspace open (a saved folder that does not exist), its own userData, sessions, throwaway home,
+   and targets in its own temporary folder. The folder chooser is stubbed in the main process; the trust question is
+   counted there; and no `uv python install` ever runs (refuseFetch), so a missing pinned Python fails a case.
+   ------------------------------------------------------------------------------------------------------------------ */
+
+interface FirstRun {
+  app: ElectronApplication;
+  page: Page;
+  logs: string[];
+  /** The launch's throwaway home, where its Git name and email are read. */
+  home: string;
+  dirs: string[];
+}
+
+/**
+ * A launch with no workspace open. `creates`: a case that Creates, so first uv's own Python of the pin must be in the
+ * suite's uv folder (requireManagedPython, which fails the case by name), and that folder is given to the launch.
+ * `env` comes last: a case's own UV_PYTHON_INSTALL_DIR wins.
+ */
+async function launchFirstRun(options: { creates?: boolean; env?: Record<string, string> } = {}): Promise<FirstRun> {
+  const pythons: Record<string, string> = {};
+  if (options.creates) {
+    requireManagedPython();
+    pythons.UV_PYTHON_INSTALL_DIR = uvPythonDir()!;
+  }
+  const gone = join(tempDir("os-client-gone-"), "my-workspace");
+  const userData = tempDir("os-client-data-");
+  const sessions = tempDir("os-client-sessions-");
+  const uvPath = tempDir("os-client-uvpath-");
+  const { app, page, logs } = await launch({
+    OS_CLIENT_WORKSPACE: gone,
+    OS_CLIENT_USER_DATA: userData,
+    OS_HARNESS_SESSIONS: sessions,
+    // The stand-in agents, for the check's agent rows and any turn: no real agent CLI ever runs.
+    OS_HARNESS_CLAUDE: JSON.stringify([findPython(), join(REPO, "os-harness", "tests", "fake_claude.py")]),
+    OS_HARNESS_CODEX: JSON.stringify([findPython(), join(REPO, "os-harness", "tests", "fake_codex.py")]),
+    // uv downloads no Python for this launch: a run that would need one fails instead.
+    UV_PYTHON_DOWNLOADS: "never",
+    ...pythons,
+    ...(options.env ?? {}),
+  });
+  const home = throwawayHome!;
+  await refuseFetch(app, uvPath);
+  await page.getByTestId("desktop-welcome").waitFor({ timeout: 60_000 });
+  return { app, page, logs, home, dirs: [dirname(gone), userData, sessions, home, uvPath] };
+}
+
+/**
+ * The Python the launch's last Create ran, from the app's log ("Python <pin> from uv: …"): it must be uv's own, in
+ * the suite's uv folder. Printed for the run's log, which shows which Python each Create case ran.
+ */
+function ranUvPython(run: FirstRun): string {
+  const marker = `new workspace: Python ${PIN} from uv: `;
+  const line = run.logs.join("").split(/\r?\n/).reverse().find((l) => l.includes(marker));
+  assert.ok(line !== undefined, "the log names the Python uv found");
+  const python = line.slice(line.indexOf(marker) + marker.length).trim();
+  const folder = realpathSync.native(uvPythonDir()!);
+  const inside = relative(folder, realpathSync.native(python));
+  assert.ok(inside !== "" && !inside.startsWith("..") && !isAbsolute(inside), `${python} is uv's own, in ${folder}`);
+  console.log(`first-run Create ran ${python}`);
+  return python;
+}
+
+async function closeFirstRun(run: FirstRun | undefined, more: string[] = []): Promise<void> {
+  await run?.app.close();
+  if (process.env.OS_CLIENT_E2E_KEEP === "1") return;
+  for (const dir of [...(run?.dirs ?? []), ...more]) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * In the app's main process every `uv python install` is refused: a program that exits 3 runs in its place, and the
+ * call is recorded (fetches()). So no case fetches or links a Python, as the client's real-build unit test refuses it.
+ * uv's find gets `uvPath`, an empty folder, as its whole PATH: it can look at no Python but its own.
+ */
+async function refuseFetch(app: ElectronApplication, uvPath: string): Promise<void> {
+  await app.evaluate((_electron, emptyPath) => {
+    const g = globalThis as { __fetches?: string[][]; __finds?: string[][]; __hold?: { script: string; flag: string } | null };
+    if (g.__fetches !== undefined) return;
+    g.__fetches = [];
+    g.__finds = [];
+    g.__hold = null;
+    const cp = (process as unknown as { getBuiltinModule(id: string): typeof import("node:child_process") }).getBuiltinModule("node:child_process");
+    const real = cp.spawn as unknown as (...a: unknown[]) => unknown;
+    (cp as { spawn: unknown }).spawn = (...a: unknown[]) => {
+      const args = a[1];
+      const options = (a[2] ?? {}) as { env?: NodeJS.ProcessEnv };
+      const asNode = { ...options, env: { ...(options.env ?? process.env), ELECTRON_RUN_AS_NODE: "1" } };
+      if (Array.isArray(args) && args[0] === "python" && args[1] === "install") {
+        g.__fetches!.push([String(a[0]), ...args.map(String)]);
+        return real(process.execPath, ["-e", "process.exit(3)"], asNode);
+      }
+      if (Array.isArray(args) && args[0] === "python" && args[1] === "find") {
+        g.__finds!.push([String(a[0]), ...args.map(String)]);
+        const env: NodeJS.ProcessEnv = { ...(options.env ?? process.env) };
+        for (const key of Object.keys(env)) if (/^path$/i.test(key)) delete env[key];
+        env.PATH = emptyPath;
+        // A held run: the find waits for the case's flag file, so the run stays going until the case releases it.
+        if (g.__hold) return real(process.execPath, [g.__hold.script, g.__hold.flag, String(a[0]), ...args.map(String)], { ...options, env: { ...env, ELECTRON_RUN_AS_NODE: "1" } });
+        return real(a[0], args, { ...options, env });
+      }
+      return real(...a);
+    };
+  }, uvPath);
+}
+
+const fetches = (app: ElectronApplication) => app.evaluate(() => (globalThis as { __fetches?: string[][] }).__fetches ?? []);
+const finds = (app: ElectronApplication) => app.evaluate(() => (globalThis as { __finds?: string[][] }).__finds ?? []);
+
+/**
+ * The next runs are held at their `uv python find` until release() (a flag file in `dir`, `flag`). A case that holds
+ * a run releases it in its `finally` too: a run still held when the app closes holds the quit for QUIT_WAIT_MS (30 s).
+ */
+async function holdRuns(app: ElectronApplication, dir: string): Promise<{ release: () => void; flag: string }> {
+  const script = join(dir, "hold.mjs");
+  const flag = join(dir, "release");
+  writeFileSync(
+    script,
+    [
+      'import { spawn } from "node:child_process";',
+      'import { existsSync } from "node:fs";',
+      "const [flag, command, ...args] = process.argv.slice(2);",
+      "const go = () => {",
+      "  if (!existsSync(flag)) return void setTimeout(go, 50);",
+      '  spawn(command, args, { stdio: "inherit" }).on("exit", (code) => process.exit(code ?? 1));',
+      "};",
+      "go();",
+      "",
+    ].join("\n"),
+  );
+  await app.evaluate((_electron, hold) => {
+    (globalThis as { __hold?: unknown }).__hold = hold;
+  }, { script, flag });
+  return { release: () => writeFileSync(flag, ""), flag };
+}
+
+/**
+ * The page's asks for the run's record (os-desktop:new-workspace-run), from now on: the first is answered at once, and
+ * every later one waits until release(), then reads the record as it is then. The fourth attack pass's arrangement:
+ * after a reload, the ask of the page that opens New workspace by itself answers, and the form's own does not yet.
+ * `asks()`: how many have come since. `rearm()`: the next ask is answered at once again, and those held stay held. A
+ * case that holds them releases them in its `finally` too.
+ */
+async function holdRecordAfterFirst(
+  app: ElectronApplication,
+): Promise<{ asks: () => Promise<number>; rearm: () => Promise<void>; release: () => Promise<void> }> {
+  await app.evaluate(({ ipcMain }) => {
+    type Handler = (...args: unknown[]) => unknown;
+    const g = globalThis as { __recordHandler?: Handler; __recordAsks?: number; __recordHeld?: (() => void)[] | null };
+    const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers;
+    g.__recordHandler ??= handlers.get("os-desktop:new-workspace-run");
+    g.__recordAsks = 0;
+    g.__recordHeld = [];
+    ipcMain.removeHandler("os-desktop:new-workspace-run");
+    ipcMain.handle("os-desktop:new-workspace-run", async (...args: unknown[]) => {
+      g.__recordAsks = (g.__recordAsks ?? 0) + 1;
+      const held = g.__recordHeld;
+      if (g.__recordAsks > 1 && held) await new Promise<void>((resolve) => held.push(resolve));
+      return g.__recordHandler!(...args);
+    });
+  });
+  return {
+    asks: () => app.evaluate(() => (globalThis as { __recordAsks?: number }).__recordAsks ?? 0),
+    rearm: () =>
+      app.evaluate(() => {
+        (globalThis as { __recordAsks?: number }).__recordAsks = 0;
+      }),
+    release: () =>
+      app.evaluate(() => {
+        const g = globalThis as { __recordHeld?: (() => void)[] | null };
+        const held = g.__recordHeld ?? [];
+        g.__recordHeld = null;
+        for (const resolve of held) resolve();
+      }),
+  };
+}
+
+/** Waits until the page has asked for the run's record `count` times since holdRecordAfterFirst; fails if it does not. */
+async function untilAsked(page: Page, record: { asks: () => Promise<number> }, count: number, what: string): Promise<void> {
+  for (let i = 0; i < 100 && (await record.asks()) < count; i++) await page.waitForTimeout(100);
+  assert.equal(await record.asks(), count, what);
+}
+
+/** The app's folder choosers (Choose… and Open a workspace…) answer `path` from now on, or are cancelled with null. */
+async function chooserAnswers(app: ElectronApplication, path: string | null): Promise<void> {
+  await app.evaluate(({ dialog }, answer) => {
+    dialog.showOpenDialog = (async () => (answer === null ? { canceled: true, filePaths: [] } : { canceled: false, filePaths: [answer] })) as typeof dialog.showOpenDialog;
+  }, path);
+}
+
+/** Every question box from now on is counted by its message and answered with its second button (Cancel). */
+async function countQuestions(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ dialog }) => {
+    const g = globalThis as { __asked?: string[] };
+    g.__asked = [];
+    dialog.showMessageBox = (async (...args: unknown[]) => {
+      const options = args.find((a) => a !== null && typeof a === "object" && "message" in (a as object)) as { message?: string } | undefined;
+      g.__asked!.push(options?.message ?? "?");
+      return { response: 1, checkboxChecked: false };
+    }) as typeof dialog.showMessageBox;
+  });
+}
+
+const asked = (app: ElectronApplication) => app.evaluate(() => (globalThis as { __asked?: string[] }).__asked ?? []);
+
+/** Clicks an item of the application menu by its label, as a person would (the menu → IPC command → page path). */
+async function clickMenu(app: ElectronApplication, label: string): Promise<void> {
+  const clicked = await app.evaluate(({ Menu }, name) => {
+    const find = (items: Electron.MenuItem[]): Electron.MenuItem | undefined =>
+      items.map((i) => (i.label === name ? i : i.submenu ? find(i.submenu.items) : undefined)).find((i) => i !== undefined);
+    const item = find(Menu.getApplicationMenu()?.items ?? []);
+    item?.click();
+    return item !== undefined;
+  }, label);
+  assert.ok(clicked, `the menu has ${label}`);
+}
+
+/** Whether an item of the application menu is enabled, read in the main process. */
+async function menuEnabled(app: ElectronApplication, label: string): Promise<boolean> {
+  const enabled = await app.evaluate(({ Menu }, name) => {
+    const find = (items: Electron.MenuItem[]): Electron.MenuItem | undefined =>
+      items.map((i) => (i.label === name ? i : i.submenu ? find(i.submenu.items) : undefined)).find((i) => i !== undefined);
+    return find(Menu.getApplicationMenu()?.items ?? [])?.enabled ?? null;
+  }, label);
+  assert.notEqual(enabled, null, `the menu has ${label}`);
+  return enabled!;
+}
+
+/**
+ * The app's own log (stderr and the page's console), for a case that fails while a run may be going: every line New
+ * workspace logged (what uv's find named, the command, the outcome; a bounded count), then the last lines.
+ */
+function logTail(run: FirstRun, lines = 60): string {
+  const all = run.logs.join("").split(/\r?\n/);
+  return (
+    `--- the app's New workspace lines ---\n${all.filter((l) => l.includes("new workspace: ")).join("\n")}\n` +
+    `--- the app's log, last ${lines} lines ---\n${all.slice(-lines).join("\n")}`
+  );
+}
+
+/** Waits for `locator`; when it does not come, the case fails with what settles why: `more()`, then the app's log tail. */
+async function waitOrExplain(run: FirstRun, locator: Locator, timeout: number, more: () => Promise<string> = async () => ""): Promise<void> {
+  try {
+    await locator.waitFor({ timeout });
+  } catch (error) {
+    console.log(`${String(error)}\n${await more().catch((e) => `(no more: ${String(e)})`)}\n${logTail(run)}`);
+    throw error;
+  }
+}
+
+/**
+ * A screenshot for the Human Owner (OS_CLIENT_E2E_SHOTS), with the test's temporary folder written as <tmp> in the
+ * page's text first, so no picture shows where this machine keeps it. Taken after a step's assertions.
+ */
+async function firstRunShot(page: Page, name: string): Promise<void> {
+  if (!process.env.OS_CLIENT_E2E_SHOTS) return;
+  await page.evaluate((root) => {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      if (node.nodeValue?.includes(root)) node.nodeValue = node.nodeValue.split(root).join("<tmp>");
+    }
+  }, realpathSync.native(tmpdir()));
+  await shot(page, name);
+}
+
+/** The Welcome card, and New workspace's page in its place. */
+const welcomeCard = (page: Page) => page.getByTestId("desktop-welcome");
+
+/** S1 → New workspace… → S2 as a page, once the check has answered. */
+async function toNewWorkspacePage(page: Page): Promise<Locator> {
+  const card = welcomeCard(page);
+  const button = card.getByRole("button", { name: "New workspace…", exact: true });
+  await page.waitForFunction(() => {
+    const b = [...document.querySelectorAll("button")].find((x) => x.textContent === "New workspace…");
+    return b !== undefined && !(b as HTMLButtonElement).disabled;
+  }, undefined, { timeout: 120_000 });
+  await button.click();
+  await card.getByRole("heading", { name: "New workspace", level: 1 }).waitFor();
+  return card;
+}
+
+/** Choose… with the chooser answering `path`, and the folder field showing it. */
+async function chooseFolder(app: ElectronApplication, scope: Locator, path: string): Promise<void> {
+  await chooserAnswers(app, path);
+  await scope.getByRole("button", { name: "Choose…", exact: true }).click();
+  await scope.getByTestId("new-workspace-folder").filter({ hasText: path }).waitFor();
+}
+
+/** Waits for the window to reload into a workspace and its first snapshot: the sidebar's footer, then Home. */
+async function waitForHome(page: Page): Promise<void> {
+  await page.getByText("Desktop client", { exact: true }).waitFor({ timeout: 180_000 });
+  await screen(page, "home").getByRole("heading", { name: "Home", exact: true }).waitFor();
+}
+
+/** Create, then Home in the new workspace; a failure stays on the form, and fails the case with its sentence at once. */
+async function createAndWaitForHome(page: Page, form: Locator): Promise<void> {
+  await form.getByRole("button", { name: "Create", exact: true }).click();
+  await homeOrFailure(page, form);
+}
+
+/** After Create: Home in the new workspace, or the case fails at once with the form's failure sentence. */
+async function homeOrFailure(page: Page, form: Locator): Promise<void> {
+  const failure = form.getByTestId("new-workspace-failure");
+  await Promise.race([
+    waitForHome(page),
+    failure.waitFor({ timeout: 180_000 }).then(
+      async () => assert.fail(`Create failed: ${await failure.textContent()}`),
+      () => undefined, // the page reloaded (or the app closed) first
+    ),
+  ]);
+}
+
+/** Makes a workspace from S1 without the example, and waits for the window to open it on Home. */
+async function createFromWelcome(run: FirstRun, target: string, example = false): Promise<void> {
+  const card = await toNewWorkspacePage(run.page);
+  await chooseFolder(run.app, card, target);
+  const box = card.getByRole("checkbox");
+  if ((await box.isChecked()) !== example) await box.click();
+  await createAndWaitForHome(run.page, card);
+  ranUvPython(run);
+}
+
+/** A check's report before a workspace is open, every row ok but those given, with New workspace's blocker. */
+function stubReport(blocker: NewWorkspaceBlocker | null, rows: Partial<Record<DoctorCheck["id"], Partial<DoctorCheck>>>, gitVersion: string | null = "2.47.1"): DoctorReport {
+  const HELP = { uv: "https://docs.astral.sh/uv/getting-started/installation/", git: "https://git-scm.com/downloads" };
+  const row = (id: DoctorCheck["id"], label: string, required: boolean, state: CheckState, detail: string, help: string | null): DoctorCheck => ({
+    id, label, required, state, version: null, detail, help, ...rows[id],
+  });
+  const checks = [
+    row("uv", "uv", false, "ok", "/usr/local/bin/uv", HELP.uv),
+    row("python", "Python ≥ 3.11", true, "ok", "uv with Python 3.12 (.python-version)", HELP.uv),
+    row("git", "Git", true, "ok", "needed for projects, runs, and new workspaces: version 2.45 or later", HELP.git),
+    row("ident", "Git name and email", false, "ok", "E2E Author\ne2e@example.invalid", null),
+    row("claude", "Claude Code", false, "later", "", "https://docs.claude.com/en/docs/claude-code/setup"),
+    row("codex", "Codex", false, "later", "", "https://developers.openai.com/codex/cli"),
+  ];
+  const ok = (id: DoctorCheck["id"]) => checks.some((c) => c.id === id && c.state === "ok");
+  return {
+    at: new Date().toISOString(),
+    ready: (ok("uv") || ok("python")) && ok("git"),
+    checks,
+    newWorkspace: { ready: blocker === null, blocker, gitVersion },
+  };
+}
+
+/** The doctor's handler answers `report` from now on (the main process's check, replaced for this launch). */
+async function doctorAnswers(app: ElectronApplication, report: DoctorReport): Promise<void> {
+  await app.evaluate(({ ipcMain }, answer) => {
+    ipcMain.removeHandler("os-desktop:doctor");
+    ipcMain.handle("os-desktop:doctor", () => answer);
+  }, report);
+}
+
+describe("desktop client's first run: Welcome, New workspace, and the File menu", () => {
+  test("S1: each blocker disables New workspace… with its own sentence and link; Open a workspace… is disabled only without Python", SLOW, async () => {
+    let run: FirstRun | undefined;
+    try {
+      run = await launchFirstRun();
+      const { app, page } = run;
+      const card = welcomeCard(page);
+      const newButton = card.getByRole("button", { name: "New workspace…", exact: true });
+      const openButton = card.getByRole("button", { name: "Open a workspace…", exact: true });
+      await card.getByText("does not exist or is not a folder.").waitFor();
+      // The real check first: on this machine nothing blocks (the suite needs uv, or Python 3.12, and Git 2.45).
+      await page.locator('[data-check="git"][data-state="ok"]').waitFor({ timeout: 120_000 });
+      await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => b.textContent === "New workspace…" && !(b as HTMLButtonElement).disabled), undefined, { timeout: 120_000 });
+      assert.equal(await card.getByTestId("blocker").count(), 0);
+      await firstRunShot(page, "s1-saved-folder-unusable");
+      const cases: [NewWorkspaceBlocker, Partial<Record<DoctorCheck["id"], Partial<DoctorCheck>>>, string | null, string, string | null, boolean][] = [
+        ["no-python", { uv: { state: "warn", detail: "Not found; a system Python is used instead." }, python: { state: "missing", detail: "uv not found and no Python 3.11+ on PATH" } }, null,
+          "uv not found and no Python 3.11+ on PATH", "https://docs.astral.sh/uv/getting-started/installation/", true],
+        ["no-git", { git: { state: "missing" }, ident: { state: "needsgit", detail: "needs Git" } }, null,
+          "Git is needed for projects and runs. Install it, then Check again.", "https://git-scm.com/downloads", false],
+        ["git-too-old", { git: { state: "error", version: "2.39.5", path: "/usr/local/bin/git" } }, "2.39.5",
+          "Git 2.39.5 is too old: SuperResearch OS needs Git 2.45 or later. Install a newer Git, then Check again.", "https://git-scm.com/downloads", false],
+        ["old-python", { uv: { state: "warn", detail: "Not found; a system Python is used instead." }, python: { version: "3.11.9", detail: "/usr/local/bin/python3 (uv not found)" } }, null,
+          "New workspace needs uv, or Python 3.12 or later.", "https://docs.astral.sh/uv/getting-started/installation/", false],
+        ["no-template", {}, null, "SuperResearch OS's files for new workspaces are missing. Reinstall the app.", null, false],
+      ];
+      for (const [blocker, rows, gitVersion, sentence, help, openDisabled] of cases) {
+        await doctorAnswers(app, stubReport(blocker, rows, gitVersion ?? "2.47.1"));
+        await card.getByRole("button", { name: "Check again" }).click();
+        const why = card.getByTestId("blocker");
+        await why.filter({ hasText: sentence }).waitFor();
+        assert.equal(await newButton.isDisabled(), true, `${blocker}: New workspace… is disabled`);
+        assert.equal(await openButton.isDisabled(), openDisabled, `${blocker}: Open a workspace…`);
+        const link = why.getByRole("link", { name: "How to install" });
+        assert.equal(await link.count(), help === null ? 0 : 1, `${blocker}: the install link`);
+        if (help !== null) assert.equal(await link.getAttribute("href"), help);
+        await firstRunShot(page, `s1-blocked-${blocker}`);
+      }
+      // No Git on S2 too (File → New Workspace… from Welcome): the same sentence, and Create stays disabled with a folder chosen.
+      await doctorAnswers(app, stubReport("no-git", { git: { state: "missing" }, ident: { state: "needsgit", detail: "needs Git" } }));
+      await card.getByRole("button", { name: "Check again" }).click();
+      await card.getByTestId("blocker").filter({ hasText: "Git is needed for projects and runs. Install it, then Check again." }).waitFor();
+      await clickMenu(app, "New Workspace…");
+      await card.getByRole("heading", { name: "New workspace", level: 1 }).waitFor();
+      await chooseFolder(app, card, join(run.dirs[0]!, "chosen"));
+      await card.getByTestId("blocker").filter({ hasText: "Git is needed for projects and runs. Install it, then Check again." }).waitFor();
+      assert.equal(await card.getByRole("button", { name: "Create", exact: true }).isDisabled(), true, "no Git: Create is disabled on S2");
+      await firstRunShot(page, "s2-blocked-no-git");
+      await card.getByRole("button", { name: "Cancel", exact: true }).click();
+      await card.getByRole("heading", { name: "Start with a workspace", level: 1 }).waitFor();
+      // Nothing blocks again: New workspace… is offered, and no sentence stands beside it.
+      await doctorAnswers(app, stubReport(null, {}));
+      await card.getByRole("button", { name: "Check again" }).click();
+      await page.waitForFunction(() => document.querySelector('[data-testid="blocker"]') === null);
+      assert.equal(await newButton.isDisabled(), false);
+    } finally {
+      await closeFirstRun(run);
+    }
+  });
+
+  test("S1: Open a workspace… still asks the trust question for a folder not opened before", SLOW, async () => {
+    let run: FirstRun | undefined;
+    const folder = tempDir("os-client-other-");
+    try {
+      // A folder with the three markers, never opened by this launch.
+      for (const marker of ["AGENTS.md", "os-harness/harness.py", "os-ui/generator/generate.py"]) {
+        mkdirSync(dirname(join(folder, marker)), { recursive: true });
+        writeFileSync(join(folder, marker), "");
+      }
+      run = await launchFirstRun();
+      const { app, page } = run;
+      await countQuestions(app);
+      await chooserAnswers(app, folder);
+      const open = welcomeCard(page).getByRole("button", { name: "Open a workspace…", exact: true });
+      await page.locator('[data-check="python"]').waitFor({ timeout: 120_000 });
+      await open.click();
+      for (let i = 0; i < 50 && (await asked(app)).length === 0; i++) await page.waitForTimeout(100);
+      assert.deepEqual(await asked(app), ["Open this Research OS folder?"], "asked once, and answered Cancel");
+      // Cancelled: still S1, nothing opened or remembered.
+      await welcomeCard(page).getByRole("heading", { name: "Start with a workspace", level: 1 }).waitFor();
+      const settingsFile = join(run.dirs[1]!, "settings.json");
+      const recent = existsSync(settingsFile) ? ((JSON.parse(readFileSync(settingsFile, "utf8")) as { recentWorkspaces?: string[] }).recentWorkspaces ?? []) : [];
+      assert.deepEqual(recent, [], "nothing remembered");
+    } finally {
+      await closeFirstRun(run, [folder]);
+    }
+  });
+
+  test("S2: the Folder is shown, never typed; its facts show as soon as it is chosen; a refusal disables Create, the warning never does", SLOW, async () => {
+    let run: FirstRun | undefined;
+    const place = tempDir("os-client-place-");
+    try {
+      run = await launchFirstRun();
+      const { app, page } = run;
+      const card = await toNewWorkspacePage(page);
+      const field = card.getByTestId("new-workspace-folder");
+      const create = card.getByRole("button", { name: "Create", exact: true });
+      // Nothing chosen yet: the field says so, and Create waits for a folder.
+      assert.equal(await field.textContent(), "No folder chosen yet.");
+      assert.equal(await create.isDisabled(), true);
+      await firstRunShot(page, "s2-empty");
+      // Never typed: a read-only box, not an input, that keys do not change.
+      assert.equal(await field.evaluate((el) => el.tagName), "DIV");
+      assert.equal(await field.getAttribute("aria-readonly"), "true");
+      assert.equal(await field.evaluate((el) => (el as HTMLElement).isContentEditable), false);
+      await field.click();
+      await page.keyboard.type("/elsewhere");
+      assert.equal(await field.textContent(), "No folder chosen yet.");
+
+      // Not empty: said at once, and Create is disabled.
+      const full = join(place, "full");
+      mkdirSync(full);
+      writeFileSync(join(full, ".hidden"), "");
+      await chooseFolder(app, card, full);
+      await card.getByRole("alert").filter({ hasText: "This folder is not empty. Choose an empty or new folder." }).waitFor();
+      assert.equal(await create.isDisabled(), true, "not empty: Create is disabled");
+      // A direct call is refused the same way by the main process, and nothing is written there or beside it.
+      const direct = (await page.evaluate(() => window.osDesktop!.createWorkspace({ example: false }))) as { ok: boolean; reason?: string };
+      assert.deepEqual({ ok: direct.ok, reason: direct.reason }, { ok: false, reason: "not-empty" });
+      assert.deepEqual(readdirSync(full), [".hidden"]);
+      assert.deepEqual(readdirSync(place), ["full"]);
+      // A link at the chosen name: the app's own place sentence.
+      mkdirSync(join(place, "real"));
+      symlinkSync(join(place, "real"), join(place, "link"));
+      await chooseFolder(app, card, join(place, "link"));
+      await card.getByRole("alert").filter({ hasText: "A new workspace cannot be made in this place. Choose another folder." }).waitFor();
+      assert.equal(await create.isDisabled(), true, "a link: Create is disabled");
+      // In a Git repository's folder, in the temporary folder: two warnings, and Create is enabled (F is C).
+      mkdirSync(join(place, "repo", ".git"), { recursive: true });
+      const target = join(place, "repo", "workspace");
+      await chooseFolder(app, card, target);
+      const warnings = card.locator('[data-tone="warn"]');
+      await warnings.filter({ hasText: `This folder is inside the Git repository at ${join(place, "repo")}; the new workspace will be a repository inside it.` }).waitFor();
+      await warnings.filter({ hasText: "This folder is in a temporary folder, where other programs can write. A folder only you use is safer." }).waitFor();
+      assert.equal(await card.getByRole("alert").count(), 0, "no refusal");
+      assert.equal(await create.isDisabled(), false, "the warning never disables Create");
+      // The example's box drives the list and the Git line; with no Git name and email here, that sentence instead.
+      await card.getByText("agent scripts, five skills, empty memory, ideas, inbox and paper wiki, the project template, and the example as its own Git repository").waitFor();
+      await card.getByText("Your Git name and email are not set; you will need them to commit your own work (see Git name and email below).").waitFor();
+      await firstRunShot(page, "s2-folder-chosen-with-warnings");
+      await card.getByRole("checkbox").click();
+      await card.getByText("agent scripts, five skills, empty memory, ideas, inbox and paper wiki, and the project template", { exact: true }).waitFor();
+      // Cancel: back to Welcome; File → New Workspace… opens S2 again, with no folder chosen.
+      await card.getByRole("button", { name: "Cancel", exact: true }).click();
+      await card.getByRole("heading", { name: "Start with a workspace", level: 1 }).waitFor();
+      await clickMenu(app, "New Workspace…");
+      await card.getByRole("heading", { name: "New workspace", level: 1 }).waitFor();
+      assert.equal(await card.getByTestId("new-workspace-folder").textContent(), "No folder chosen yet.");
+      assert.equal(existsSync(target), false, "nothing was made");
+    } finally {
+      await closeFirstRun(run, [place]);
+    }
+  });
+
+  test(
+    "S2: a Create that fails shows its sentence and Show log, which shows the log file; Create is offered again",
+    { ...SLOW, skip: process.platform === "win32" || process.getuid?.() === 0 ? "a read-only folder needs POSIX permissions and a user who is not root" : false },
+    async () => {
+      let run: FirstRun | undefined;
+      const place = tempDir("os-client-readonly-");
+      try {
+        run = await launchFirstRun({ creates: true });
+        const { app, page } = run;
+        await app.evaluate(({ shell }) => {
+          const g = globalThis as { __shown?: string[] };
+          g.__shown = [];
+          shell.showItemInFolder = (path: string) => {
+            g.__shown!.push(path);
+          };
+        });
+        const card = await toNewWorkspacePage(page);
+        const target = join(place, "workspace");
+        await chooseFolder(app, card, target);
+        chmodSync(place, 0o555);
+        await card.getByRole("button", { name: "Create", exact: true }).click();
+        const progress = card.getByTestId("new-workspace-progress");
+        await progress.waitFor({ timeout: 10_000 }).then(() => firstRunShot(page, "s2-progress")).catch(() => undefined);
+        const failure = card.getByTestId("new-workspace-failure");
+        await failure.waitFor({ timeout: 120_000 });
+        assert.match((await failure.locator("span").first().textContent()) ?? "", /^SuperResearch OS cannot write to this folder: .+\.$/);
+        assert.equal(await failure.getByText("Nothing was written to the folder.", { exact: false }).count(), 0);
+        await firstRunShot(page, "s2-failed-cannot-write");
+        await failure.getByRole("button", { name: "Show log", exact: true }).click();
+        for (let i = 0; i < 50; i++) {
+          if ((await app.evaluate(() => (globalThis as { __shown?: string[] }).__shown ?? [])).length > 0) break;
+          await page.waitForTimeout(100);
+        }
+        const shown = await app.evaluate(() => (globalThis as { __shown?: string[] }).__shown ?? []);
+        assert.equal(shown.length, 1);
+        assert.equal(basename(shown[0]!), "main.log");
+        assert.equal(await card.getByRole("button", { name: "Create", exact: true }).isDisabled(), false, "offered again");
+        assert.equal(await card.getByRole("button", { name: "Choose…", exact: true }).isDisabled(), false);
+        assert.deepEqual(await fetches(app), [], "no Python was fetched");
+        ranUvPython(run);
+      } finally {
+        chmodSync(place, 0o755);
+        await closeFirstRun(run, [place]);
+      }
+    },
+  );
+
+  test("S2 → S6: Create without the example shows the warning and still builds; the window opens the new workspace with no trust question, on Home with no projects", SLOW, async () => {
+    let run: FirstRun | undefined;
+    const place = tempDir("os-client-new-");
+    try {
+      run = await launchFirstRun({ creates: true });
+      const { app, page } = run;
+      await countQuestions(app);
+      const card = await toNewWorkspacePage(page);
+      const target = join(place, "workspace");
+      await chooseFolder(app, card, target);
+      // C: the suite's own target lies in a temporary folder, so the warning shows, and Create still builds.
+      await card.locator('[data-tone="warn"]').filter({ hasText: "This folder is in a temporary folder, where other programs can write. A folder only you use is safer." }).waitFor();
+      await card.getByRole("checkbox").click();
+      assert.equal(await card.getByRole("checkbox").isChecked(), false);
+      await createAndWaitForHome(page, card);
+      ranUvPython(run);
+      // S6: no project, and the sentence that says how to start one.
+      await screen(page, "home").getByTestId("no-projects").filter({ hasText: "No projects yet. Ask the root agent to start one, for example: Start a project called …" }).waitFor();
+      assert.deepEqual(await asked(app), [], "no trust question for the folder the app made");
+      assert.deepEqual(await fetches(app), [], "no Python was fetched");
+      assert.ok((await finds(app)).length >= 1, "uv's find ran through the guard that refuses a fetch");
+      for (const marker of MARKERS) assert.ok(existsSync(join(target, ...marker.split("/"))), marker);
+      assert.equal(existsSync(join(target, "projects-folder", "nanochat_cpu")), false, "no example");
+      const settings = JSON.parse(readFileSync(join(run.dirs[1]!, "settings.json"), "utf8")) as { workspace: string; recentWorkspaces: string[] };
+      assert.equal(settings.workspace, target);
+      assert.equal(settings.recentWorkspaces[0], target);
+      await firstRunShot(page, "s6-home-no-projects");
+      // Stage 2's Settings rows in the open workspace: the Git row, and the Git name and email not set, then set.
+      await nav(page, "Settings").click();
+      const ident = page.locator('[data-check="ident"]');
+      await page.locator('[data-check="ident"][data-state="notset"]').waitFor({ timeout: 120_000 });
+      await page.locator('[data-check="git"][data-state="ok"]').waitFor({ timeout: 120_000 });
+      await ident.getByText("Git name and email").click();
+      await page.locator('[data-check="git"]').getByText("Git", { exact: true }).click();
+      const rows = screen(page, "settings").getByRole("heading", { name: "Prerequisites and logins" });
+      await rows.evaluate((el) => el.scrollIntoView({ block: "start" }));
+      await page.waitForTimeout(400); // the tiles' opening
+      await firstRunShot(page, "settings-rows-git-and-name-not-set");
+      writeFileSync(join(run.home, ".gitconfig"), "[user]\n\tname = E2E Author\n\temail = e2e@example.invalid\n");
+      await screen(page, "settings").getByRole("button", { name: "Check again" }).click();
+      await page.locator('[data-check="ident"][data-state="ok"]').waitFor({ timeout: 60_000 });
+      await page.locator('[data-check="ident"]').getByText("e2e@example.invalid", { exact: false }).waitFor();
+      await rows.evaluate((el) => el.scrollIntoView({ block: "start" }));
+      await page.waitForTimeout(400);
+      await firstRunShot(page, "settings-rows-git-and-name-set");
+    } finally {
+      await closeFirstRun(run, [place]);
+    }
+  });
+
+  test("the new calls answer only the app's top frame; Create carries { example } alone, and a call that fails never says nothing was written", SLOW, async () => {
+    let run: FirstRun | undefined;
+    const place = tempDir("os-client-frame-");
+    try {
+      run = await launchFirstRun({ creates: true });
+      const { app, page } = run;
+      await createFromWelcome(run, join(place, "workspace"));
+      // The preload's trimming: whatever the page passes, the main process receives { example } alone.
+      const received = await app.evaluate(({ ipcMain }) => {
+        const g = globalThis as { __received?: unknown[][]; __createHandler?: unknown };
+        g.__received = [];
+        g.__createHandler = (ipcMain as unknown as { _invokeHandlers: Map<string, unknown> })._invokeHandlers.get("os-desktop:create-workspace");
+        ipcMain.removeHandler("os-desktop:create-workspace");
+        ipcMain.handle("os-desktop:create-workspace", (_event, ...args: unknown[]) => {
+          g.__received!.push(args);
+          return { ok: false, reason: "no-folder", step: null, started: false, fields: {}, left: null, buildFolderMayRemain: false, gitVersion: null, platform: process.platform, made: null, problem: null };
+        });
+        return typeof g.__createHandler;
+      });
+      assert.equal(received, "function");
+      await page.evaluate(() =>
+        window.osDesktop!.createWorkspace({ example: false, folder: "/elsewhere", program: "/bin/sh" } as unknown as { example: boolean }),
+      );
+      assert.deepEqual(await app.evaluate(() => (globalThis as { __received?: unknown[][] }).__received), [[{ example: false }]]);
+      // A Create whose call itself fails gives no answer to read: the page says to look first, never that nothing was written.
+      await app.evaluate(({ ipcMain }) => {
+        ipcMain.removeHandler("os-desktop:create-workspace");
+        ipcMain.handle("os-desktop:create-workspace", () => {
+          throw new Error("refused on purpose by the case");
+        });
+      });
+      await clickMenu(app, "New Workspace…");
+      const dialog = page.getByRole("dialog", { name: "New workspace" });
+      await dialog.waitFor();
+      await chooseFolder(app, dialog, join(place, "second"));
+      await dialog.getByRole("button", { name: "Create", exact: true }).click();
+      const failure = dialog.getByTestId("new-workspace-failure");
+      await failure.waitFor();
+      assert.equal(
+        await failure.locator("span").first().textContent(),
+        "Making the workspace stopped before it finished. Look at the folder you chose before you try again.",
+      );
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      await dialog.waitFor({ state: "detached" });
+      await app.evaluate(({ ipcMain }) => {
+        const g = globalThis as { __createHandler?: (...a: unknown[]) => unknown };
+        ipcMain.removeHandler("os-desktop:create-workspace");
+        ipcMain.handle("os-desktop:create-workspace", g.__createHandler as never);
+      });
+
+      // A plugin's frame: no bridge in it, and the main process refuses the new calls for it, as for every call.
+      await nav(page, "Paper wiki").click();
+      const frame = await wikiFrame(page);
+      assert.equal(await frame.evaluate(() => typeof (window as { osDesktop?: unknown }).osDesktop), "undefined");
+      await chooserAnswers(app, null);
+      const answers = await app.evaluate(async ({ BrowserWindow, ipcMain }) => {
+        const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...a: unknown[]) => unknown> })._invokeHandlers;
+        const top = BrowserWindow.getAllWindows()[0]!.webContents.mainFrame;
+        const plugin = top.framesInSubtree.find((f) => f.url.startsWith("app://paper-wiki/"));
+        const call = async (channel: string, senderFrame: unknown, ...args: unknown[]) => {
+          try {
+            await handlers.get(channel)!({ senderFrame }, ...args);
+            return "answered";
+          } catch (error) {
+            return (error as Error).message;
+          }
+        };
+        return {
+          plugin: plugin === undefined ? "no plugin frame" : plugin.url,
+          choose: await call("os-desktop:choose-new-workspace-folder", plugin),
+          create: await call("os-desktop:create-workspace", plugin, { example: false }),
+          showLog: await call("os-desktop:show-log", plugin),
+          runRecord: await call("os-desktop:new-workspace-run", plugin),
+          chooseFromTop: await call("os-desktop:choose-new-workspace-folder", top),
+          runRecordFromTop: await call("os-desktop:new-workspace-run", top),
+        };
+      });
+      assert.match(answers.plugin, /^app:\/\/paper-wiki\//);
+      assert.equal(answers.choose, "untrusted sender");
+      assert.equal(answers.create, "untrusted sender");
+      assert.equal(answers.showLog, "untrusted sender");
+      assert.equal(answers.runRecord, "untrusted sender", "the run's record: the top frame only");
+      assert.equal(answers.chooseFromTop, "answered", "the same call from the top frame is answered");
+      assert.equal(answers.runRecordFromTop, "answered");
+    } finally {
+      await closeFirstRun(run, [place]);
+    }
+  });
+
+  test("File → New Workspace… opens S2 as a dialog over the open workspace; with the example, Home shows the project and a project turn shows its commit line", SLOW, async () => {
+    let run: FirstRun | undefined;
+    let held: { release: () => void; flag: string } | undefined;
+    const place = tempDir("os-client-dialog-");
+    try {
+      requireGit();
+      run = await launchFirstRun({ creates: true });
+      const { app, page } = run;
+      await countQuestions(app);
+      await createFromWelcome(run, join(place, "first"));
+      // The dialog, over the open workspace, with that workspace's full rows; Escape closes it.
+      await clickMenu(app, "New Workspace…");
+      const dialog = page.getByRole("dialog", { name: "New workspace" });
+      await dialog.waitFor();
+      await dialog.locator('[data-check="workspace"]').waitFor({ timeout: 120_000 });
+      await firstRunShot(page, "s2-dialog-from-file-menu");
+      // The page behind the dialog is inert while it is open: after a click on the backdrop neither Tab nor Shift+Tab
+      // reaches it, and none of its buttons takes focus; once the dialog closes, they do again.
+      const focusBehind = () =>
+        page.evaluate(() => {
+          const box = document.querySelector('[data-testid="new-workspace-dialog"]');
+          const active = document.activeElement;
+          return active === null || active === document.body || (box !== null && box.contains(active)) ? null : (active.textContent || active.tagName);
+        });
+      for (const key of ["Tab", "Shift+Tab"]) {
+        await page.mouse.click(4, 4);
+        await page.keyboard.press(key);
+        assert.equal(await focusBehind(), null, `${key} after a click on the backdrop stays out of the page behind`);
+      }
+      const settingsTakesFocus = () => nav(page, "Settings").evaluate((el) => (el as HTMLElement).focus() ?? document.activeElement === el);
+      assert.equal(await settingsTakesFocus(), false, "a button behind the dialog takes no focus while it is open");
+      await dialog.getByRole("heading", { name: "New workspace", level: 1 }).focus();
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      assert.equal(await settingsTakesFocus(), true, "closed, the page behind takes focus again");
+      await clickMenu(app, "New Workspace…");
+      await dialog.waitFor();
+      const target = join(place, "with-example");
+      await chooseFolder(app, dialog, target);
+      assert.equal(await dialog.getByRole("checkbox").isChecked(), true, "the example is ticked by default");
+      // The run held at its start: Choose…, the box, Cancel, and Create are not offered, Escape leaves the dialog open,
+      // and the chooser answers busy to a direct call.
+      held = await holdRuns(app, place);
+      // Escape at the first moment the progress shows (a MutationObserver, run right after the update that shows it,
+      // before any later task): the dialog's own mark changes in that same update, so the dialog stays.
+      await page.evaluate(() => {
+        const g = window as unknown as { __escapeAtProgress?: string };
+        g.__escapeAtProgress = "not seen";
+        const observer = new MutationObserver(() => {
+          const progress = document.querySelector('[data-testid="new-workspace-progress"]');
+          if (progress === null) return;
+          observer.disconnect();
+          const heading = document.querySelector('[data-testid="new-workspace-dialog"] h1') ?? progress;
+          heading.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+          g.__escapeAtProgress = document.querySelector('[data-testid="new-workspace-dialog"]') === null ? "closed at once" : "pressed";
+          setTimeout(() => {
+            if (g.__escapeAtProgress === "pressed") g.__escapeAtProgress = document.querySelector('[data-testid="new-workspace-dialog"]') === null ? "closed" : "open";
+          }, 100);
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+      });
+      await dialog.getByRole("button", { name: "Create", exact: true }).click();
+      // What settles a red row: the dialog's state, whether the release flag exists, uv's finds, and the app's log.
+      const state = async () =>
+        `dialog: ${await page.getByTestId("new-workspace-dialog").count()}; progress: ${await page.getByTestId("new-workspace-progress").count()}; ` +
+        `release flag: ${existsSync(held!.flag)}; finds: ${JSON.stringify(await finds(app))}; url: ${page.url()}; ` +
+        `escape at progress: ${await page.evaluate(() => (window as unknown as { __escapeAtProgress?: string }).__escapeAtProgress)}`;
+      const atProgress = await page
+        .waitForFunction(() => {
+          const seen = (window as unknown as { __escapeAtProgress?: string }).__escapeAtProgress;
+          return seen === "open" || seen === "closed" || seen === "closed at once" ? seen : false;
+        }, undefined, { timeout: 30_000 })
+        .then((answer) => answer.jsonValue() as Promise<string>)
+        .catch(() => "the progress never showed");
+      if (atProgress !== "open") console.log(`${await state()}\n${logTail(run)}`);
+      assert.equal(atProgress, "open", "Escape at the moment the progress shows does not close the dialog");
+      await waitOrExplain(run, dialog.getByTestId("new-workspace-progress"), 30_000, state);
+      // A dialog gone before Escape (the page reloaded, or the dialog replaced) fails one of these steps: it says so too.
+      let before: string;
+      try {
+        for (const name of ["Choose…", "Cancel", "Create"]) {
+          assert.equal(await dialog.getByRole("button", { name, exact: true }).isDisabled(), true, `${name} during a run`);
+        }
+        assert.equal(await dialog.getByRole("checkbox").isDisabled(), true, "the box during a run");
+        await dialog.getByRole("heading", { name: "New workspace", level: 1 }).focus();
+        before = await state();
+      } catch (error) {
+        console.log(`before Escape: ${await state().catch((e) => String(e))}\n${logTail(run)}`);
+        throw error;
+      }
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(300);
+      if ((await dialog.count()) !== 1) console.log(`before Escape: ${before}\nafter Escape: ${await state()}\n${logTail(run)}`);
+      assert.equal(await dialog.count(), 1, "Escape does not close the dialog during a run");
+      assert.deepEqual(await page.evaluate(() => window.osDesktop!.chooseNewWorkspaceFolder()), { canceled: true, busy: true });
+      await firstRunShot(page, "s2-dialog-during-a-run");
+      held.release();
+      // The window reloads into the new workspace: Home shows the example's card.
+      await homeOrFailure(page, dialog);
+      ranUvPython(run);
+      await page.getByRole("button", { name: "Open workspace: nanochat_cpu" }).waitFor({ timeout: 60_000 });
+      assert.deepEqual(await asked(app), [], "no trust question for either folder the app made");
+      assert.deepEqual(await fetches(app), [], "no Python was fetched");
+      const settings = JSON.parse(readFileSync(join(run.dirs[1]!, "settings.json"), "utf8")) as { workspace: string };
+      assert.equal(settings.workspace, target);
+      const project = join(target, "projects-folder", "nanochat_cpu");
+      const short = git(project, ["rev-parse", "HEAD"]).trim().slice(0, 7);
+      await firstRunShot(page, "home-with-the-example");
+      // A project turn by the stand-in agent: the commit it started and ended on.
+      await page.getByRole("button", { name: "Open workspace: nanochat_cpu" }).click();
+      const ws = screen(page, "workspace");
+      await ws.getByRole("heading", { name: "nanochat_cpu", exact: true }).waitFor();
+      const chat = ws.getByRole("region", { name: "nanochat_cpu agent", exact: true });
+      const strip = ws.getByRole("button", { name: "Open conversation" });
+      if (await strip.isVisible()) await strip.click();
+      const composer = chat.locator('textarea[placeholder^="Message"]');
+      await composer.waitFor();
+      await composer.fill("hello from the first-run e2e");
+      await chat.getByRole("button", { name: "Send", exact: true }).click();
+      const started = chat.locator("li").filter({ hasText: /^fake-claude · / });
+      await started.waitFor({ timeout: 90_000 });
+      assert.equal(await started.locator('[data-git-line="start"]').textContent(), `on ${short} · clean`);
+      const done = chat.locator("li").filter({ hasText: /^(done|failed: )/ });
+      await done.waitFor({ timeout: 90_000 });
+      assert.equal(await done.locator('[data-git-line="end"]').textContent(), `ended on ${short} · clean`);
+    } finally {
+      held?.release();
+      await closeFirstRun(run, [place]);
+    }
+  });
+
+  test(
+    "S1 and S2 with a Git that will not say its version: New workspace… and Create are disabled, the Git row's own detail beside them, and Create is refused before it starts",
+    { ...SLOW, skip: process.platform === "win32" ? "the stand-in git is a POSIX shell script" : false },
+    async () => {
+      let run: FirstRun | undefined;
+      // A git first on the launch's PATH that answers every command with nothing, `--version` included; and a SHELL
+      // that prints no environment, so the app keeps that PATH as given instead of its login shell's, where the
+      // system's own git would come first.
+      const fake = tempDir("os-client-git-unreadable-");
+      writeFileSync(join(fake, "git"), "#!/bin/sh\nexit 0\n");
+      writeFileSync(join(fake, "no-login-shell"), "#!/bin/sh\nexit 1\n");
+      for (const name of ["git", "no-login-shell"]) chmodSync(join(fake, name), 0o755);
+      const detail = "needed for projects, runs, and new workspaces: version 2.45 or later";
+      try {
+        run = await launchFirstRun({ env: { PATH: `${fake}${delimiter}${process.env.PATH ?? ""}`, SHELL: join(fake, "no-login-shell") } });
+        const { app, page } = run;
+        const card = welcomeCard(page);
+        await page.locator('[data-check="git"][data-state="error"]').waitFor({ timeout: 120_000 });
+        const why = card.getByTestId("blocker");
+        await why.filter({ hasText: detail }).waitFor();
+        assert.equal(await why.textContent().then((t) => t?.includes(detail)), true, "the Git row's own detail");
+        assert.equal(await why.getByRole("link", { name: "How to install" }).getAttribute("href"), "https://git-scm.com/downloads");
+        assert.equal(await card.getByRole("button", { name: "New workspace…", exact: true }).isDisabled(), true, "S1: New workspace… is disabled");
+        assert.equal(await card.getByRole("button", { name: "Open a workspace…", exact: true }).isDisabled(), false);
+        await firstRunShot(page, "s1-blocked-git-unreadable");
+        // S2 from File → New Workspace…: the same detail, Create disabled with a folder chosen, and refused by the
+        // main process too, before anything starts.
+        await clickMenu(app, "New Workspace…");
+        await card.getByRole("heading", { name: "New workspace", level: 1 }).waitFor();
+        const target = join(run.dirs[0]!, "chosen");
+        await chooseFolder(app, card, target);
+        await card.getByTestId("blocker").filter({ hasText: detail }).waitFor();
+        assert.equal(await card.getByRole("button", { name: "Create", exact: true }).isDisabled(), true, "S2: Create is disabled");
+        const direct = (await page.evaluate(() => window.osDesktop!.createWorkspace({ example: false }))) as { ok: boolean; reason?: string; started?: boolean; problem?: string };
+        assert.deepEqual({ ok: direct.ok, reason: direct.reason, started: direct.started, problem: direct.problem }, { ok: false, reason: "git-unreadable", started: false, problem: detail });
+        assert.equal(existsSync(target), false, "nothing was made");
+        assert.deepEqual(await finds(app), [], "no Python was looked for");
+        await firstRunShot(page, "s2-blocked-git-unreadable");
+      } finally {
+        await closeFirstRun(run, [fake]);
+      }
+    },
+  );
+
+  test("S2: with no Python of uv's own and the fetch refused, Create says uv could not fetch it, with Show log; nothing is at the folder, and Create is offered again", SLOW, async () => {
+    let run: FirstRun | undefined;
+    const place = tempDir("os-client-nofetch-");
+    // An empty folder as uv's own Pythons for this launch: uv has none of the pin, and the suite's guard refuses the fetch.
+    const installs = tempDir("os-client-uvpython-");
+    try {
+      // The test's arrangement, not a product switch (the app sets no Python preference; it passes the person's on):
+      // uv is kept to its own Pythons for this launch, on every platform, so that its find has none of the pin to
+      // name. The empty PATH the suite gives the find is not enough on Windows, where uv also looks in the registry
+      // (PEP 514; uv's `python` help: "On Windows, the registry is also searched for Python executables"), and a
+      // runner's registered Python 3.12 would be found, so that nothing is fetched (the client README's table). The
+      // Windows row likely has one from the workflow's own `uv python install`, which passes no `--no-registry` (its
+      // help: "Do not register the Python installation in the Windows registry"); reasoned from that help, not run.
+      run = await launchFirstRun({ env: { UV_PYTHON_INSTALL_DIR: installs, UV_PYTHON_PREFERENCE: "only-managed" } });
+      const { app, page } = run;
+      const card = await toNewWorkspacePage(page);
+      const target = join(place, "workspace");
+      await chooseFolder(app, card, target);
+      await card.getByRole("button", { name: "Create", exact: true }).click();
+      const failure = card.getByTestId("new-workspace-failure");
+      // When the sentence does not come, the red row says what uv's find named, and what the app did with it.
+      await waitOrExplain(run, failure, 120_000, async () => `finds: ${JSON.stringify(await finds(app))}; fetches: ${JSON.stringify(await fetches(app))}; url: ${page.url()}`);
+      assert.equal(await failure.locator("span").first().textContent(), `uv could not fetch Python ${PIN}. Check your internet connection, then try again.`);
+      assert.equal(await failure.getByRole("button", { name: "Show log", exact: true }).count(), 1);
+      await firstRunShot(page, "s2-failed-fetch");
+      assert.deepEqual(readdirSync(place), [], "nothing at the chosen folder, and no build folder beside it");
+      assert.deepEqual(readdirSync(installs), [], "nothing fetched");
+      assert.deepEqual((await fetches(app)).map((f) => f.slice(1, 3)), [["python", "install"]], "one fetch, refused");
+      assert.equal((await finds(app)).length, 1, "no second find after a failed fetch");
+      assert.equal(await card.getByRole("button", { name: "Create", exact: true }).isDisabled(), false, "Create is offered again");
+      assert.equal(await card.getByRole("button", { name: "Choose…", exact: true }).isDisabled(), false);
+    } finally {
+      await closeFirstRun(run, [place, installs]);
+    }
+  });
+
+  test("a reload during a held run: S2 is on screen by itself and follows the run; its failure shows with Show log, and after a second reload when New workspace… is opened", SLOW, async () => {
+    let run: FirstRun | undefined;
+    let held: { release: () => void; flag: string } | undefined;
+    let record: Awaited<ReturnType<typeof holdRecordAfterFirst>> | undefined;
+    const place = tempDir("os-client-reload-");
+    try {
+      run = await launchFirstRun({ creates: true });
+      const { app, page } = run;
+      const target = join(place, "workspace");
+      const first = await toNewWorkspacePage(page);
+      await chooseFolder(app, first, target);
+      assert.equal(await first.getByRole("checkbox").isChecked(), true, "with the example");
+      held = await holdRuns(app, place);
+      await first.getByRole("button", { name: "Create", exact: true }).click();
+      await first.getByTestId("new-workspace-progress").waitFor();
+
+      // Reloaded: no click. The form is on screen by itself, worded from the run's own facts (uv with the pin, the
+      // example), with the run's folder, and every control off. Before the form's own ask for the record answers (held
+      // here; the page's ask that showed it did answer), it already shows the run with Cancel off: no moment to leave.
+      record = await holdRecordAfterFirst(app);
+      await page.reload();
+      const card = welcomeCard(page);
+      await waitOrExplain(run, card.getByRole("heading", { name: "New workspace", level: 1 }), 60_000);
+      await untilAsked(page, record, 2, "the page's ask answered; the form's own is held");
+      assert.equal(await card.getByRole("button", { name: "Cancel", exact: true }).isDisabled(), true, "Cancel, before the form's own answer");
+      assert.equal(await card.getByTestId("new-workspace-progress").count(), 1, "the run, before the form's own answer");
+      await record.release();
+      const progress = card.getByTestId("new-workspace-progress");
+      await progress.filter({ hasText: `Starting Python… The first time, this can take a minute while uv fetches Python ${PIN}.` }).waitFor();
+      assert.equal(await card.getByTestId("new-workspace-folder").textContent(), target, "the run's folder");
+      assert.equal(await card.getByRole("checkbox").isChecked(), true, "the run's example");
+      for (const name of ["Choose…", "Cancel", "Create"]) {
+        assert.equal(await card.getByRole("button", { name, exact: true }).isDisabled(), true, `${name} during the run`);
+      }
+      assert.equal(await card.getByRole("checkbox").isDisabled(), true, "the box during the run");
+      assert.equal(await card.getByTestId("new-workspace-failure").count(), 0);
+      // Opening another workspace is refused meanwhile, silently, as busy.
+      assert.deepEqual(await page.evaluate(() => window.osDesktop!.chooseWorkspace()), { ok: false, canceled: true, busy: true });
+      await firstRunShot(page, "s2-reloaded-during-a-run");
+
+      // The run ends without a workspace (its folder was filled meanwhile): the followed run's failure, with Show log.
+      mkdirSync(target);
+      writeFileSync(join(target, "filled"), "");
+      held.release();
+      const failure = card.getByTestId("new-workspace-failure");
+      await waitOrExplain(run, failure, 120_000);
+      assert.equal(await failure.locator("span").first().textContent(), "This folder is not empty. Choose an empty or new folder.");
+      assert.equal(await failure.getByRole("button", { name: "Show log", exact: true }).count(), 1);
+      assert.equal(await progress.count(), 0, "no longer going");
+      assert.equal(await card.getByRole("button", { name: "Choose…", exact: true }).isDisabled(), false);
+
+      // A second reload: the failure was given, so Welcome shows; New workspace… shows it again, with Show log.
+      await page.reload();
+      await card.getByRole("heading", { name: "Start with a workspace", level: 1 }).waitFor({ timeout: 60_000 });
+      await page.waitForFunction(() => [...document.querySelectorAll("button")].some((b) => b.textContent === "New workspace…" && !(b as HTMLButtonElement).disabled), undefined, { timeout: 120_000 });
+      assert.equal(await card.getByRole("heading", { name: "Start with a workspace", level: 1 }).count(), 1, "given: not shown by itself again");
+      assert.equal(await card.getByRole("button", { name: "Open a workspace…", exact: true }).isDisabled(), false, "no run going");
+      const again = await toNewWorkspacePage(page);
+      await again.getByTestId("new-workspace-failure").filter({ hasText: "This folder is not empty. Choose an empty or new folder." }).waitFor();
+      assert.equal(await again.getByTestId("new-workspace-failure").getByRole("button", { name: "Show log", exact: true }).count(), 1);
+      assert.equal(await again.getByTestId("new-workspace-folder").textContent(), target);
+      assert.deepEqual(await fetches(app), [], "no Python was fetched");
+      assert.deepEqual(readdirSync(target), ["filled"], "nothing written into the filled folder");
+      ranUvPython(run);
+    } finally {
+      await record?.release().catch(() => undefined);
+      held?.release();
+      await closeFirstRun(run, [place]);
+    }
+  });
+
+  test("a run without the example, followed after a reload: no line about the example's repository; released, the new workspace opens", SLOW, async () => {
+    let run: FirstRun | undefined;
+    let held: { release: () => void; flag: string } | undefined;
+    const place = tempDir("os-client-reload-made-");
+    try {
+      run = await launchFirstRun({ creates: true });
+      const { app, page } = run;
+      const target = join(place, "workspace");
+      const first = await toNewWorkspacePage(page);
+      await chooseFolder(app, first, target);
+      await first.getByRole("checkbox").click();
+      assert.equal(await first.getByRole("checkbox").isChecked(), false, "without the example");
+      held = await holdRuns(app, place);
+      await first.getByRole("button", { name: "Create", exact: true }).click();
+      await first.getByTestId("new-workspace-progress").waitFor();
+
+      await page.reload();
+      const card = welcomeCard(page);
+      await waitOrExplain(run, card.getByTestId("new-workspace-progress"), 60_000);
+      // Worded from the run's facts, never the form's defaults (the box is ticked by default).
+      assert.equal(await card.getByRole("checkbox").isChecked(), false, "the run's example: none");
+      await card.getByText("agent scripts, five skills, empty memory, ideas, inbox and paper wiki, and the project template", { exact: true }).waitFor();
+      const text = (await card.textContent()) ?? "";
+      assert.equal(text.includes("the example as its own Git repository"), false, text);
+      assert.equal(text.includes("Making the example's repository…"), false, text);
+      // Every progress line the page shows from now on, to the reload into the new workspace (the page's console).
+      await page.evaluate(() => {
+        let last = "";
+        new MutationObserver(() => {
+          const line = document.querySelector('[data-testid="new-workspace-progress"]')?.textContent ?? "";
+          if (line !== last) console.log(`first-run progress: ${(last = line)}`);
+        }).observe(document.body, { childList: true, subtree: true, characterData: true });
+      });
+      held.release();
+      await homeOrFailure(page, card);
+      ranUvPython(run);
+      const lines = run.logs.filter((l) => l.includes("first-run progress: "));
+      assert.equal(lines.some((l) => l.includes("example")), false, lines.join("\n"));
+      const settings = JSON.parse(readFileSync(join(run.dirs[1]!, "settings.json"), "utf8")) as { workspace: string };
+      assert.equal(settings.workspace, target);
+      assert.equal(existsSync(join(target, "projects-folder", "nanochat_cpu")), false, "no example");
+      assert.deepEqual(await fetches(app), [], "no Python was fetched");
+    } finally {
+      held?.release();
+      await closeFirstRun(run, [place]);
+    }
+  });
+
+  test("over an open workspace, a reload during a held run opens the dialog by itself; no other workspace opens, by the menu or the bridge, and the run's failure shows", SLOW, async () => {
+    let run: FirstRun | undefined;
+    let held: { release: () => void; flag: string } | undefined;
+    const place = tempDir("os-client-reload-open-");
+    try {
+      run = await launchFirstRun({ creates: true });
+      const { app, page } = run;
+      await countQuestions(app);
+      const open = join(place, "open");
+      await createFromWelcome(run, open);
+      await clickMenu(app, "New Workspace…");
+      const dialog = page.getByRole("dialog", { name: "New workspace" });
+      await dialog.waitFor();
+      const target = join(place, "second");
+      await chooseFolder(app, dialog, target);
+      held = await holdRuns(app, place);
+      await dialog.getByRole("button", { name: "Create", exact: true }).click();
+      await dialog.getByTestId("new-workspace-progress").waitFor();
+
+      // Reloaded: the dialog is on screen by itself, following the run.
+      await page.reload();
+      await waitOrExplain(run, dialog.getByTestId("new-workspace-progress"), 60_000);
+      assert.equal(await dialog.getByTestId("new-workspace-folder").textContent(), target);
+      assert.equal(await dialog.getByRole("button", { name: "Cancel", exact: true }).isDisabled(), true);
+
+      // The menu, read in the main process: Open Workspace… and Open Recent's item are disabled; New Workspace… is not.
+      assert.equal(await menuEnabled(app, "Open Workspace…"), false);
+      assert.equal(await menuEnabled(app, open), false, "Open Recent's item");
+      assert.equal(await menuEnabled(app, "New Workspace…"), true);
+      // Their actions, as Electron would call them, are refused by the main process too: nothing opens, no question.
+      await chooserAnswers(app, open);
+      await clickMenu(app, open);
+      await clickMenu(app, "Open Workspace…");
+      assert.deepEqual(await page.evaluate(() => window.osDesktop!.chooseWorkspace()), { ok: false, canceled: true, busy: true });
+      for (let i = 0; i < 50 && run.logs.join("").split("refused while New workspace is making a workspace").length < 4; i++) await page.waitForTimeout(100);
+      const refused = run.logs.join("").split(/\r?\n/).filter((l) => l.includes("refused while New workspace is making a workspace"));
+      assert.equal(refused.filter((l) => l.includes("open recent: ")).length, 1, refused.join("\n"));
+      assert.equal(refused.filter((l) => l.includes("open workspace: ")).length, 2, refused.join("\n"));
+      assert.deepEqual(await asked(app), [], "no trust question");
+      assert.equal(await dialog.getByTestId("new-workspace-progress").count(), 1, "the window did not reload into another workspace");
+
+      // The run ends without a workspace: its failure, in the dialog, with Show log; then the menu opens again.
+      mkdirSync(target);
+      writeFileSync(join(target, "filled"), "");
+      held.release();
+      const failure = dialog.getByTestId("new-workspace-failure");
+      await waitOrExplain(run, failure, 120_000);
+      assert.equal(await failure.locator("span").first().textContent(), "This folder is not empty. Choose an empty or new folder.");
+      assert.equal(await failure.getByRole("button", { name: "Show log", exact: true }).count(), 1);
+      for (let i = 0; i < 50 && !(await menuEnabled(app, "Open Workspace…")); i++) await page.waitForTimeout(100);
+      assert.equal(await menuEnabled(app, "Open Workspace…"), true, "enabled again once the run ended");
+      assert.equal(await menuEnabled(app, open), true);
+      const settings = JSON.parse(readFileSync(join(run.dirs[1]!, "settings.json"), "utf8")) as { workspace: string };
+      assert.equal(settings.workspace, open, "still the open workspace");
+      assert.deepEqual(await fetches(app), [], "no Python was fetched");
+    } finally {
+      held?.release();
+      await closeFirstRun(run, [place]);
+    }
+  });
+
+  test("over an open workspace, with the form's own ask for the record held after a reload: a run going shows from the dialog's first draw, and Cancel, Escape and a click outside leave it open; its failure shows before that answer; a failure no page was given shows from the first draw with no second ask, then not by itself again", SLOW, async () => {
+    let run: FirstRun | undefined;
+    let held: { release: () => void; flag: string } | undefined;
+    let record: Awaited<ReturnType<typeof holdRecordAfterFirst>> | undefined;
+    const place = tempDir("os-client-reload-first-draw-");
+    try {
+      run = await launchFirstRun({ creates: true });
+      const { app, page } = run;
+      await createFromWelcome(run, join(place, "open"));
+      await clickMenu(app, "New Workspace…");
+      const dialog = page.getByRole("dialog", { name: "New workspace" });
+      await dialog.waitFor();
+      const target = join(place, "second");
+      await chooseFolder(app, dialog, target);
+      held = await holdRuns(app, place);
+      await dialog.getByRole("button", { name: "Create", exact: true }).click();
+      await dialog.getByTestId("new-workspace-progress").waitFor();
+
+      // Reloaded: the shell's ask for the record answers (going) and opens the dialog by itself; the form's own ask is
+      // held. Until it answers, the dialog shows the run, Cancel is off, and neither Escape nor a click outside closes it.
+      record = await holdRecordAfterFirst(app);
+      await page.reload();
+      await waitOrExplain(run, dialog, 60_000);
+      await untilAsked(page, record, 2, "the shell's ask answered; the form's own is held");
+      const progress = dialog.getByTestId("new-workspace-progress");
+      const cancel = dialog.getByRole("button", { name: "Cancel", exact: true });
+      assert.equal(await cancel.isDisabled(), true, "Cancel, before the form's own answer");
+      await dialog.getByRole("heading", { name: "New workspace", level: 1 }).focus();
+      await page.keyboard.press("Escape");
+      await page.mouse.click(4, 4);
+      await page.waitForTimeout(300);
+      assert.equal(await dialog.count(), 1, "neither Escape nor a click outside closed the dialog before the form's own answer");
+      assert.equal(await progress.count(), 1, "the run, before the form's own answer");
+      assert.equal(await dialog.getByTestId("new-workspace-folder").textContent(), target, "the run's folder");
+      assert.equal(await record.asks(), 2, "the form's own answer is still held");
+
+      // The run ends while that answer is held: its failure shows, with Show log, from the run's last progress; the
+      // controls come back.
+      mkdirSync(target);
+      writeFileSync(join(target, "filled"), "");
+      held.release();
+      const failure = dialog.getByTestId("new-workspace-failure");
+      await waitOrExplain(run, failure, 120_000);
+      assert.equal(await failure.locator("span").first().textContent(), "This folder is not empty. Choose an empty or new folder.");
+      assert.equal(await failure.getByRole("button", { name: "Show log", exact: true }).count(), 1);
+      assert.equal(await progress.count(), 0, "no longer going");
+      assert.equal(await cancel.isDisabled(), false, "Cancel, once the run ended");
+
+      // That page's asks are still held (the form's, and the one that would mark the failure given), so no page has
+      // been given it. Reloaded again: the shell's ask answers it, which marks it given, and the dialog shows it from its
+      // first draw with no ask of its own.
+      await record.rearm();
+      await page.reload();
+      await waitOrExplain(run, dialog, 60_000);
+      assert.equal(await failure.count(), 1, "the failure, from the dialog's first draw");
+      assert.equal(await failure.locator("span").first().textContent(), "This folder is not empty. Choose an empty or new folder.");
+      assert.equal(await failure.getByRole("button", { name: "Show log", exact: true }).count(), 1);
+      assert.equal(await dialog.getByTestId("new-workspace-folder").textContent(), target, "the run's folder");
+      await page.waitForTimeout(300);
+      assert.equal(await record.asks(), 1, "no second ask: the shell's ask gave the failure, and the dialog's first draw shows it");
+      await dialog.getByRole("heading", { name: "New workspace", level: 1 }).focus();
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+
+      // Given by that ask: after another reload the dialog does not open by itself.
+      await record.release();
+      const before = await record.asks();
+      await page.reload();
+      await waitForHome(page);
+      await untilAsked(page, record, before + 1, "the shell asked once after the reload");
+      await page.waitForTimeout(500);
+      assert.equal(await dialog.count(), 0, "given: not shown by itself again");
+      assert.deepEqual(await fetches(app), [], "no Python was fetched");
+    } finally {
+      await record?.release().catch(() => undefined);
+      held?.release();
+      await closeFirstRun(run, [place]);
     }
   });
 });
