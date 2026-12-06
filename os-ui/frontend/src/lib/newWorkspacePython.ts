@@ -24,7 +24,12 @@ export interface PythonSituation {
   network: boolean;
 }
 
-export type Evidence = "run" | "test with the fake uv" | "reasoned" | "reasoned from uv's documentation, not run";
+export type Evidence =
+  | "run"
+  | "test with the fake uv"
+  | "reasoned"
+  | "reasoned from uv's documentation, not run"
+  | "reasoned from uv's help and the fake uv, not run";
 
 export interface PythonOutcome {
   /** The Python row before a workspace is open: its state and its detail. */
@@ -100,8 +105,11 @@ export interface SpecialRow {
  * The two rows after the sixteen. On Windows, uv with none of its own and none on PATH still names a Python of the pin
  * registered in the registry, so nothing is fetched (reasoned from uv's documentation, not run: there is no Windows
  * here). With the person's own UV_PYTHON_PREFERENCE=only-system (or UV_NO_MANAGED_PYTHON) and no system Python of the
- * pin, uv's find passes over its own, uv fetches one, and its find passes over that too: did-not-start (uv 0.12.13's
- * words for that find, "No interpreter found for Python 3.12 in search path", seen in a scratch run).
+ * pin, uv's find passes over its own, uv fetches one, and its find passes over that too: did-not-start. That row is
+ * reasoned, not run: what the variables do from uv's help (`--no-managed-python`, "Disable use of uv-managed Python
+ * versions [env: UV_NO_MANAGED_PYTHON=]", uv 0.12.13), and the run's course from the fake uv's test; only the find's
+ * words, "No interpreter found for Python 3.12 in search path", were seen with uv 0.12.13 in a scratch run, and no
+ * fetch was run.
  */
 export function specialRows(pin = "3.12"): SpecialRow[] {
   const ok = { row: `ok · uv with Python ${pin} (.python-version)`, ready: true, blocker: null };
@@ -119,7 +127,7 @@ export function specialRows(pin = "3.12"): SpecialRow[] {
       outcome: {
         ...ok,
         create: `with your own UV_PYTHON_PREFERENCE=only-system (or UV_NO_MANAGED_PYTHON): find passes over uv's own and finds none on PATH; uv python install fetches ${pin}; find passes over it again; did-not-start`,
-        evidence: "test with the fake uv",
+        evidence: "reasoned from uv's help and the fake uv, not run",
       },
     },
   ];

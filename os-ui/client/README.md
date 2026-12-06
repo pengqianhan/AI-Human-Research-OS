@@ -352,19 +352,28 @@ worded from (the example or not, uv with the pin, the last step), then its
 outcome; the bridge's `newWorkspaceRun()` (no arguments, the app's top frame
 only) returns it. A page that loads while a run is going shows New workspace
 by itself (the page after Welcome, or the dialog over an open workspace) and
-follows the run; one that loads after a run that failed shows that failure,
-with Show log, the first time by itself and later whenever New workspace is
-opened, until you choose another folder or Create again. While a run is
-going nothing else opens a workspace: File → Open Workspace…, Open Recent's
-items, and Welcome's Open a workspace… are disabled, and the main process
-refuses them, the bridge's `chooseWorkspace()`, and a second launch's folder
-(the log names each refusal).
+follows the run from its first draw, with its controls off (the dialog's
+Escape and Cancel too) until the run ends, or the record, asked once more,
+says nothing is going or cannot be read. One that loads after a run that
+failed shows that failure, with Show log, whenever New workspace is opened,
+until you choose another folder or Create again; it shows it by itself only
+if no page has been given that failure yet: if the page that ran the Create
+showed it, a later load does not. While a run is going nothing else opens a
+workspace: File → Open Workspace…, Open Recent's items, and Welcome's Open a
+workspace… are disabled, and the main process refuses them, the bridge's
+`chooseWorkspace()`, and a second launch's folder (the log names each
+refusal). A known limit: an open already past its last check still
+finishes. Without uv, opening a workspace waits for a Python version check;
+a Create that starts during that wait runs while the other workspace opens,
+the reloaded page follows the run, and the run's own workspace, if made,
+opens after and wins.
 
 Which Python New workspace runs, by what is on the machine (Git and the app's
 files present; "shown by" says what shows each row: a real uv here, offline,
 in a whole Create or, for a Python on `PATH` with none of uv's own, in a
 scratch run of the find; the unit tests' fake uv; reasoning from another
-row; or, for Windows's registry, reasoning from uv's documentation alone).
+row; for Windows's registry, reasoning from uv's documentation alone; or,
+for your own preference, reasoning from uv's help and the fake uv, not run).
 The last two rows are not among the sixteen combinations: a Python in the
 Windows registry, and your own `UV_PYTHON_PREFERENCE=only-system` (or
 `UV_NO_MANAGED_PYTHON`), which the app passes on as it is:
@@ -388,7 +397,7 @@ Windows registry, and your own `UV_PYTHON_PREFERENCE=only-system` (or
 | absent | not there | not there | up | missing · uv not found and no Python 3.11+ on PATH | no | no-python | not offered; refused before start (no-python) | reasoned |
 | absent | not there | not there | down | missing · uv not found and no Python 3.11+ on PATH | no | no-python | not offered; refused before start (no-python) | test with the fake uv |
 | present | not there | not there; a Python 3.12 in the Windows registry | up or down | ok · uv with Python 3.12 (.python-version) | yes | none | find: none of uv's own and none on PATH, but on Windows uv also looks in the registry (PEP 514) and names the registered one; no fetch; the app starts it if its checks accept it; the build runs | reasoned from uv's documentation, not run |
-| present | there or not | not there | up | ok · uv with Python 3.12 (.python-version) | yes | none | with your own UV_PYTHON_PREFERENCE=only-system (or UV_NO_MANAGED_PYTHON): find passes over uv's own and finds none on PATH; uv python install fetches 3.12; find passes over it again; did-not-start | test with the fake uv |
+| present | there or not | not there | up | ok · uv with Python 3.12 (.python-version) | yes | none | with your own UV_PYTHON_PREFERENCE=only-system (or UV_NO_MANAGED_PYTHON): find passes over uv's own and finds none on PATH; uv python install fetches 3.12; find passes over it again; did-not-start | reasoned from uv's help and the fake uv, not run |
 
 "Not there" for a Python on `PATH` means none of 3.12 or later: with uv, an
 older one there is asked and passed over, as none; without uv, a Python 3.11

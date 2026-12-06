@@ -36,14 +36,14 @@ describe("New workspace: which Python runs, by what is on the machine (the clien
     }
   });
 
-  test("after the sixteen: Windows's registry, reasoned from uv's documentation and not run; the person's own only-system, shown with the fake uv", () => {
+  test("after the sixteen: Windows's registry, reasoned from uv's documentation and not run; the person's own only-system, reasoned from uv's help and the fake uv and not run", () => {
     const [windows, ownPreference] = specialRows();
     assert.equal(specialRows().length, 2);
     assert.match(windows!.cells[2], /Windows registry/);
     assert.match(windows!.outcome.create, /on Windows uv also looks in the registry \(PEP 514\) and names the registered one; no fetch/);
     assert.equal(windows!.outcome.evidence, "reasoned from uv's documentation, not run");
     assert.match(ownPreference!.outcome.create, /^with your own UV_PYTHON_PREFERENCE=only-system \(or UV_NO_MANAGED_PYTHON\): find .*; uv python install fetches 3\.12; find passes over it again; did-not-start$/);
-    assert.equal(ownPreference!.outcome.evidence, "test with the fake uv");
+    assert.equal(ownPreference!.outcome.evidence, "reasoned from uv's help and the fake uv, not run");
     for (const row of specialRows()) assert.deepEqual({ ready: row.outcome.ready, blocker: row.outcome.blocker }, { ready: true, blocker: null });
     assert.equal(pythonTable().length, 2 + 16 + 2);
   });

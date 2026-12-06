@@ -673,17 +673,27 @@ Known limits of the channel, not yet handled:
     page words its progress from (the example or not, uv with the pin or a
     system Python, the last step, opening), then its outcome. The bridge's
     `newWorkspaceRun()` (no arguments, the app's top frame only) returns it.
-    The form asks when it mounts, as a page and as a dialog: a run going is
-    followed, worded from its facts, with its controls off; a failure shows
-    with Show log while the run's folder is still the one chosen (once
-    another is chosen the answer is none, as Choose… clears the failure the
-    page showed). After a load the page shows the form by itself, S2 on the
-    first-run page and the dialog over an open workspace, when a run is going
-    or ended in a failure no page has been given: the main process marks a
-    failure given when it answers it, so a later reload shows Welcome (or the
-    workspace), and the failure shows again when the form is opened, until
-    another folder is chosen or the next Create. An answer marks it even if
-    the page that asked is replaced before it draws.
+    A form a person opens asks when it mounts, as a page and as a dialog: a
+    run going is followed, worded from its facts, with its controls off; a
+    failure shows with Show log while the run's folder is still the one
+    chosen (once another is chosen the answer is none, as Choose… clears the
+    failure the page showed). After a load the page shows the form by
+    itself, S2 on the first-run page and the dialog over an open workspace,
+    when a run is going or ended in a failure no page has been given: the
+    main process marks a failure given when it answers it, so a later reload
+    shows Welcome (or the workspace), and the failure shows again when the
+    form is opened, until another folder is chosen or the next Create. An
+    answer marks it even if the page that asked is replaced before it draws.
+    The form that opens by itself is handed the answer that opened it
+    (`formAtOpen` in the frontend's `src/lib/firstRun.ts`) and shows it
+    from its first draw, so there is no moment to close it before it shows
+    what the record says: a run going, with its controls off and the
+    dialog's Escape and Cancel doing nothing; then it asks once more, now
+    that it hears the run's progress, and its controls come back if that
+    answer says nothing is going or does not come (`followedRun`). A failure
+    handed down is drawn at once and not asked again, so the one ask that
+    marks it given is the one drawn. The dialog has no close on a click
+    outside.
   - **Nothing else opens a workspace during a run** (`openRoutes`,
     `workspace.ts`): File → Open Workspace… and the bridge's
     `chooseWorkspace()` (Welcome's Open a workspace…, the folder buttons)
@@ -691,7 +701,14 @@ Known limits of the channel, not yet handled:
     again after the picker and the trust question; an Open Recent item and a
     second launch's folder open nothing. The log names each refusal. Open
     Workspace…, Open Recent's items, and Welcome's Open a workspace… are
-    disabled meanwhile; New Workspace… stays, and shows the run.
+    disabled meanwhile; New Workspace… stays, and shows the run. A known
+    limit, conceded and not fixed: an open already past its last check
+    finishes. Without uv, `openWorkspace` awaits `choosePython`'s version
+    probe; a Create that lands during it starts its run while the other
+    workspace opens, the reloaded page follows the run through its record,
+    and the run's own open comes later and wins. A `going` check inside the
+    switch would not do: the run's own open goes through the same switch
+    while the run is going.
   - **One run at a time.** Quitting during a run is held, every quit and the
     last window's close alike, until the stop has ended: it waits 30 s for
     the run, then sends SIGTERM to the program (the Python itself, or uv's
