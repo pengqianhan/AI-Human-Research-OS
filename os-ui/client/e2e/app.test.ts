@@ -36,7 +36,6 @@ import type { CheckState, DoctorCheck, DoctorReport, NewWorkspaceBlocker } from 
 import { developerGit, isExecutableFile, lookupProgram, realPath, shimFor, withoutProgramChoosers } from "../../frontend/server/process.ts";
 import { programsPastTheShim } from "../../frontend/server/testkit.ts";
 import { PLUGIN_CSP } from "../src/main/protocol.ts";
-import { uvEnvironment } from "../src/main/newWorkspace.ts";
 import { choosePython } from "../src/main/python.ts";
 import { MARKERS } from "../src/main/workspace.ts";
 import { HIDDEN_RUNS, hiddenPdf, HOSTILE_TITLE, HOSTILE_URI, hostilePdf, IMAGE_PAGE, imagePdf, manyPagesPdf, nestedFormsPdf, noPagesPdf, notAPdf, oddSizesPdf, passwordPdf, REMAP, transparencyGroupsPdf } from "./pdfFixtures.ts";
@@ -165,9 +164,10 @@ const PIN = readFileSync(join(REPO, ".python-version"), "utf8").trim();
 let suiteManagedPython: string | null = null;
 
 /**
- * For each case that Creates, called inside the case: uv's own Python of the pin in the suite's uv folder, asked as
- * the app's find asks (`--managed-python`), with a PATH of one empty folder. With none there the case fails by name:
- * it does not skip, and no Create case can pass on a Python found on PATH.
+ * For each case that Creates, called inside the case: uv's own Python of the pin in the suite's uv folder, asked with
+ * the suite's own `--managed-python` (the app's find carries no such switch) and a PATH of one empty folder. With none
+ * there the case fails by name: it does not skip. The suite pins itself to uv's own Python so that its Create cases do
+ * not depend on what a row has on PATH; with the guard's empty PATH for the app's find, they cannot pass on one.
  */
 function requireManagedPython(): string {
   if (suiteManagedPython !== null) return suiteManagedPython;
@@ -178,8 +178,8 @@ function requireManagedPython(): string {
   }
   const scratch = tempDir("os-client-uvfind-");
   try {
-    const env: NodeJS.ProcessEnv = uvEnvironment(process.env);
-    for (const key of Object.keys(env)) if (/^path$/i.test(key)) delete env[key];
+    // Without UV_PYTHON_PREFERENCE, which uv refuses beside --managed-python, and with a PATH of one empty folder.
+    const env: NodeJS.ProcessEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(path|uv_python_preference)$/i.test(key)));
     mkdirSync(join(scratch, "path"));
     Object.assign(env, { PATH: join(scratch, "path"), UV_PYTHON_INSTALL_DIR: dir, UV_OFFLINE: "1", UV_CACHE_DIR: process.env.UV_CACHE_DIR || join(scratch, "cache") });
     const probe = spawnSync(uv, ["python", "find", "--no-project", "--no-config", "--system", "--managed-python", PIN], { cwd: scratch, env, encoding: "utf8" });
