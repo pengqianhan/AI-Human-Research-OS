@@ -25,7 +25,8 @@ SCRIPT_REL = f"{TEMPLATE_REL}/new_workspace.py"
 KIT = ROOT / "os-build" / "import"
 PROJECT_GIT = ROOT / "research-skills-hub/open-paper-skills/research-project-manager/scripts/project_git.py"
 FIVE = ("paper-search", "paper-wiki-manager", "project-dispatch", "research-project-manager", "research-skill-installer")
-IDEA = "ideas/nanochat-cpu-baseline.md"  # the example's idea file: absent from the import kit's default export
+IDEA = "ideas/nanochat-cpu-baseline.md"  # the example's idea file, where a workspace with the example gets it
+IDEA_SOURCE = f"{TEMPLATE_REL}/examples/nanochat-cpu-baseline.md"  # and its source, beside the example's folder
 
 
 def manifest(template: Path = TEMPLATE) -> dict:

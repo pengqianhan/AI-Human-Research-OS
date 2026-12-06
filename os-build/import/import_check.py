@@ -15,11 +15,11 @@ The mode is the flag, never inferred from the folder: without
   file; in the real import, no path is under a workspace root (memory/, ideas/,
   inbox/, paper-wiki/, the skill folders, projects-folder/index.md);
 - every file in the export is byte-identical to the tracked M or B file at its
-  path, or is a named example file identical to its source, or is a named
-  edition, stub, link, or generated file of this mode with the content the kit
-  gives it; nothing named is missing;
-- no W path is present except the named example (and, in a rehearsal, the
-  stubs and links), and no edition, stub, or generated file has the content of
+  path, or, in a rehearsal, is a named example file identical to its source,
+  or is a named edition, stub, link, or generated file of this mode with the
+  content the kit gives it; nothing named is missing;
+- no W path is present except, in a rehearsal, the named example, the stubs,
+  and the links, and no edition, stub, or generated file has the content of
   any W, R, or Dv file (the kit's own files excepted, which they are written
   from) or of an S file's source here (empty files excepted). Such content is
   known only by Git blob id, so no such file is opened.

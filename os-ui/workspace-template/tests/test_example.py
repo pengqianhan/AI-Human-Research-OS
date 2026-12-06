@@ -40,6 +40,7 @@ BUNDLE_STEPS = ["read-manifest", "check-target", "find-git", "example-commit", "
 SMALL = {"a.md": b"hello\n", "sub/b.txt": b"x\r\ny\n", "sub/.gitkeep": b""}
 PLACE = "projects-folder/small_ex"
 IDEA = "ideas/small-idea.md"
+IDEA_SOURCE = f"{s.TEMPLATE_REL}/examples/small-idea.md"  # its source, as the real example's idea has one
 IDENTITY = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"]  # on the command line only
 EVENTS = ["applypatch-msg", "pre-applypatch", "post-applypatch", "pre-commit", "pre-merge-commit", "prepare-commit-msg",
           "commit-msg", "post-commit", "pre-rebase", "post-checkout", "post-merge", "pre-push", "pre-receive", "update",
@@ -71,7 +72,8 @@ def set_example(src: Path, tree: str, **extra) -> str:
     pinned = []
 
     def change(data):
-        data["example"].update({"name": "small_ex", "source": PLACE, "path": PLACE, "copies": [IDEA], **extra})
+        data["example"].update({"name": "small_ex", "source": PLACE, "path": PLACE,
+                                "copies": {IDEA: IDEA_SOURCE[len(s.TEMPLATE_REL) + 1:]}, **extra})
         if "commit" not in extra:
             data["example"]["commit"] = module.example_commit_id(tree, module.read_example(data))
         pinned.append(data["example"]["commit"])
@@ -86,8 +88,8 @@ def small_source(test, base: Path, files=None, index=(), whole=False) -> tuple:
     (mode, bytes or an id, path below the example) entries straight into the index: links, executables,
     gitlinks, and names a case-folding volume cannot hold side by side."""
     src = s.make_source(base)
-    (src / "ideas").mkdir(exist_ok=True)
-    (src / IDEA).write_text("# A small idea\n")
+    (src / IDEA_SOURCE).parent.mkdir(exist_ok=True)
+    (src / IDEA_SOURCE).write_text("# A small idea\n")
     for rel, data in (SMALL if files is None else files).items():
         (src / PLACE / rel).parent.mkdir(parents=True, exist_ok=True)
         (src / PLACE / rel).write_bytes(data)
@@ -105,8 +107,8 @@ def plain_source(base: Path, like: Path, bundle: bytes = None) -> Path:
     """A plain-folder source (no repository) with `like`'s manifest and idea, and `bundle` at the manifest's place."""
     src = s.make_source(base)
     shutil.copy2(like / s.TEMPLATE_REL / "manifest.json", src / s.TEMPLATE_REL / "manifest.json")
-    (src / "ideas").mkdir(exist_ok=True)
-    shutil.copy2(like / IDEA, src / IDEA)
+    (src / IDEA_SOURCE).parent.mkdir(exist_ok=True)
+    shutil.copy2(like / IDEA_SOURCE, src / IDEA_SOURCE)
     if bundle is not None:
         place = src / json.loads((src / s.TEMPLATE_REL / "manifest.json").read_text())["example"]["bundle"]
         place.write_bytes(bundle)
@@ -264,7 +266,7 @@ class RouteTest(Base):
                           "refs/heads/main", "refs/tags"])
         self.assertEqual(len(loose), 6, loose)  # the commit, two trees, three blobs (the empty one among them)
         self.assertEqual((place / ".git/refs/heads/main").read_text(), pin + "\n")
-        self.assertEqual((target / IDEA).read_bytes(), (src / IDEA).read_bytes())
+        self.assertEqual((target / IDEA).read_bytes(), (src / IDEA_SOURCE).read_bytes())
         m = s.manifest()
         for dest, edition in m["example"]["stubs"].items():
             self.assertEqual((target / dest).read_bytes(), (s.TEMPLATE / edition).read_bytes(), dest)
@@ -586,8 +588,8 @@ class ArchiveRuleTest(Base):
     def test_a_sha256_source_fails_the_first_read(self):
         """rev-parse answers a SHA-256 repository with a 64-hex id, which is not one SHA-1 id: git-failed, logged."""
         src = s.make_source(self.tmp)
-        (src / "ideas").mkdir(exist_ok=True)
-        (src / IDEA).write_text("# A small idea\n")
+        (src / IDEA_SOURCE).parent.mkdir(exist_ok=True)
+        (src / IDEA_SOURCE).write_text("# A small idea\n")
         (src / PLACE).mkdir(parents=True)
         (src / PLACE / "a.md").write_text("hello\n")
         git(self, src, "init", "-q", "--template=", "--object-format=sha256", "-b", "main")
@@ -1363,8 +1365,8 @@ class RealExampleTest(Base):
         super().setUp()
         if not os.path.lexists(s.ROOT / ".git"):
             self.skipTest("the source is not a Git checkout")
-        if not (s.ROOT / s.IDEA).is_file():
-            self.skipTest(f"the source has no {s.IDEA} (the import kit's default export has none)")
+        if not (s.ROOT / s.IDEA_SOURCE).is_file():
+            self.skipTest(f"the source has no {s.IDEA_SOURCE}")
         found_git(self)
         self.ex = s.manifest()["example"]
 
@@ -1392,7 +1394,7 @@ class RealExampleTest(Base):
         out = self.tmp / "nanochat_cpu.bundle"
         code, events, stderr = s.run(s.ROOT, "--build-example-bundle", str(out))
         self.assertEqual((code, events[-1].get("commit")), (0, self.ex["commit"]), stderr)
-        plain = s.make_source(self.tmp / "plain", extra=(s.IDEA,))
+        plain = s.make_source(self.tmp / "plain", extra=(s.IDEA_SOURCE,))
         shutil.copy2(out, plain / self.ex["bundle"])
         done = self.build(self.tmp / "ws", plain)
         self.assertEqual(done["example"], {"name": self.ex["name"], "commit": self.ex["commit"], "from": "bundle"})

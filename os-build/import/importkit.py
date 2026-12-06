@@ -29,7 +29,7 @@ EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
 SHIP_CLASSES = ("M", "B")
 STAY_CLASSES = ("R", "Dv")
 CLASS_ORDER = ("M", "B", "S", "R", "Dv", "W")
-FORMAT = 2
+FORMAT = 3  # 3 (PR 9): example.files is the rehearsal's W copy only; the real import's example is class M
 
 
 class KitError(SystemExit):
@@ -150,16 +150,12 @@ class Manifest:
         return path == e["path"] if "path" in e else path.startswith(e["prefix"])
 
     def example(self, rehearsal: bool) -> list[str]:
-        only = self.data["example"].get("rehearsal_only", {})
-        return [p for p in self.data["example"]["files"] if rehearsal or p not in only]
+        """The W copy of the example a rehearsal takes; the real import takes none (its example is class M)."""
+        return list(self.data["example"]["files"]) if rehearsal else []
 
     @property
     def example_all(self) -> list[str]:
         return list(self.data["example"]["files"])
-
-    @property
-    def rehearsal_only(self) -> dict[str, str]:
-        return dict(self.data["example"].get("rehearsal_only", {}))
 
     def section(self, *names: str) -> dict:
         d = self.data
@@ -183,8 +179,6 @@ def load_manifest(text: str) -> Manifest:
     for e in m.named:
         if e["class"] not in CLASS_ORDER or e["class"] == "W":
             fail(f"{m.entry_key(e)}: class {e['class']!r} cannot be named (W is what no entry names)")
-    if set(m.rehearsal_only) - set(m.example_all):
-        fail("example.rehearsal_only names a file that is not in example.files")
     return m
 
 

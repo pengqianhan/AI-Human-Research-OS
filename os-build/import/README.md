@@ -11,7 +11,7 @@ folder; it creates no repository and pushes nothing.
 
 | File | What it is |
 |---|---|
-| [manifest.json](manifest.json) | Every tracked file's class with pinned counts (M and B go as copies, S as editions; R and Dv stay; W, the workspace, is what no entry names), the must-be-absent list, the example's files, the editions, and the rehearsal workspace |
+| [manifest.json](manifest.json) | Every tracked file's class with pinned counts (M and B go as copies, S as editions; R and Dv stay; W, the workspace, is what no entry names), the must-be-absent list, the files of this workspace's copy of the example that a rehearsal takes, the editions, and the rehearsal workspace |
 | [export.py](export.py) | Writes the product tree from `--commit` into `--dest` |
 | [import_check.py](import_check.py) | Checks a written tree against the commit and the manifest, reports relative links whose target did not come along, and searches it for personal data |
 | [importkit.py](importkit.py) | Code the two scripts share |
@@ -20,18 +20,20 @@ folder; it creates no repository and pushes nothing.
 
 ## Two modes
 
-- **Default: the real import.** The M and B files, the editions, and the
-  example `nanochat_cpu`, and nothing else: no `memory/`, `ideas/`, `inbox/`,
-  `paper-wiki/`, skill links, or `projects-folder/index.md`. The example's
-  idea file is left out, because it sits under `ideas/` at today's commit; it
-  comes along when step 3 moves the example and its idea to a product path.
+- **Default: the real import.** The M and B files and the editions, and
+  nothing else: no `memory/`, `ideas/`, `inbox/`, `paper-wiki/`, skill links,
+  or `projects-folder/index.md`. The example `nanochat_cpu` and its idea file
+  come as M files, under `os-ui/workspace-template/examples/` (PR 9); this
+  workspace's own `projects-folder/nanochat_cpu/` and
+  `ideas/nanochat-cpu-baseline.md` are W files and stay.
   The `README.md` edition ends with a line naming this repository and the
   commit, read from the source's `origin` remote at run time
   (`--workspace-url` overrides it, `--no-workspace-url` names the repository
   without an address).
 - **`--rehearsal-workspace`.** Adds a placeholder workspace at the root (the
-  stubs, links to the five shipped skills, the stub wiki's `viz.html`, the
-  example's idea file, and a section in `AGENTS.md` that says so), so the
+  stubs, links to the five shipped skills, the stub wiki's `viz.html`, this
+  workspace's copy of the example, `projects-folder/nanochat_cpu/` and its
+  idea file, which the stubs name, and a section in `AGENTS.md` that says so), so the
   product's checks that still read a workspace there can run today. It is
   never imported.
 
@@ -46,8 +48,8 @@ hold; when the folder has a `.git`; when any path on disk, ignored files
 included, is on the must-be-absent list or is a tracked R or Dv file, or, in
 the real import, lies under a workspace root; when a file differs from its
 tracked source or from the edition, stub, or generated file the kit gives in
-that mode, or is missing; when a W path other than the example (and, in a
-rehearsal, the stubs and links) is present; and when an edition, stub, or
+that mode, or is missing; when a W path is present (in a rehearsal, other
+than the example's copy, the stubs, and the links); and when an edition, stub, or
 generated file has the content of a file that stays. Files the export did not
 write are allowed where the product's `.gitignore` files ignore them.
 
@@ -136,15 +138,16 @@ workspace template the installer carries, the example's idea file among its
 files, and builds the example's bundle from the committed tree; the
 installer check's tests and the comparison read the template through
 `new_workspace.py` ([os-ui/client/README.md](../../os-ui/client/README.md),
-"The installer check"). The idea file travels with the example in PR 9;
-until then those lines cannot pass on the real import either.
+"The installer check"). From PR 9 the idea file travels with the example,
+both under `os-ui/workspace-template/examples/`, so the real import holds
+both.
 
 **The example project.** The export does not run
 `check_workspace.py --example`.
 
 - The example's commit is made from a repository's committed tree, or taken
-  from a bundle. The export holds neither, and the real import holds no idea
-  file. The check would fail there, by design, rather than skip
+  from a bundle. The export, a plain folder, holds neither. The check would
+  fail there, by design, rather than skip
   ([os-ui/workspace-template/README.md](../../os-ui/workspace-template/README.md),
   "The example").
 - Instead, the `--build-example-bundle` line runs from this checkout's root,
@@ -152,7 +155,7 @@ until then those lines cannot pass on the real import either.
   commit the manifest pins, and its bundle lands beside the export, not in
   it.
 - The product's `ci.yml` edition runs the example's check on every pull
-  request, where the checkout is a repository. That holds once the idea file
-  travels with the example (PR 9).
+  request, where the checkout is a repository. That holds from PR 9, when the
+  idea file travels with the example.
 - The workspace template's own tests of the real example skip on the export,
   each with its reason.

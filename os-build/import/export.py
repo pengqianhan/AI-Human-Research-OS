@@ -5,16 +5,19 @@
 
 Reads the source repository only through Git, at --commit (default HEAD): the
 whole tree's paths, modes, and blob ids, and the content of the files it
-writes. It writes the M and B files and the example's files at their paths
-byte for byte, and the product editions of the S files.
+writes. It writes the M and B files at their paths byte for byte (the example
+project and its idea among them, under os-ui/workspace-template/examples/),
+and the product editions of the S files.
 
 - Default, the real import: nothing else. No workspace at the root: no
   memory/, ideas/, inbox/, paper-wiki/, skill links, or projects-folder/index.md.
 - --rehearsal-workspace: also the placeholder workspace of the manifest's
   rehearsal_workspace section (stubs, the five skill links, the stub wiki's
-  viz.html rendered by the export's own generator), the example's idea file,
-  and the AGENTS.md edition's rehearsal section, so the product's checks that
-  still read a workspace at the root can run today. Never the import.
+  viz.html rendered by the export's own generator), this workspace's copy of
+  the example (projects-folder/nanochat_cpu/ and its idea file, which the
+  stubs name), and the AGENTS.md edition's rehearsal section, so the
+  product's checks that still read a workspace at the root can run today.
+  Never the import.
 
 It never runs `git init`, never writes inside the source repository, and
 never deletes anything: --dest must be empty or absent. Then run

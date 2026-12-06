@@ -84,8 +84,9 @@ packages on first use). Building also needs, unlike running the app:
 - [uv](https://docs.astral.sh/uv/getting-started/installation/), with the
   pinned Python already installed (`uv python install "$(cat ../../.python-version)"`):
   the build never downloads one and uses no other Python;
-- Git 2.45 or later, in a checkout whose `HEAD` holds the example project (a
-  clone of this repository does).
+- Git 2.45 or later, in a checkout whose `HEAD` holds the example project at
+  `os-ui/workspace-template/examples/nanochat_cpu/` (a clone of this
+  repository does).
 
 Both serve the workspace template the installer carries (below). A build
 that misses one stops with one line that names it.

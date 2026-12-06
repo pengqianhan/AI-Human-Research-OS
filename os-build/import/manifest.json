@@ -1,5 +1,5 @@
 {
-  "format": 2,
+  "format": 3,
   "about": "What the product repository, SuperResearch-OS, takes from one commit of this repository, by the rule in HANDOFF.md Decisions, row 'Product repository: contents and timing': only what a person who clones it alone needs to build, test, and run the app and to understand its architecture. Every tracked file is in exactly one class. 'named' gives M, B, S, R, or Dv; W is every tracked file no entry names, so no workspace path is listed here. Prefix entries end with '/'. 'count' pins the number of tracked files an entry matches at derived_from's commit; a different count fails the check, so a file added under a prefix is classed again by hand, not shipped or kept silently. A null count is not pinned.",
   "derived_from": {"commit": "015278209eb227d1dffc83324752cdbb035de454", "tracked_files": 1927},
   "classes": {
@@ -8,7 +8,7 @@
     "S": "Split: the product gets the kit's edition (see 'editions'); this repository keeps its own.",
     "R": "The development record: stays here and is absent from every export.",
     "Dv": "Development-only files of this repository: stay here and are absent from every export.",
-    "W": "The workspace: every tracked file no entry names. Stays here and is absent from every export, except the named example in 'example'."
+    "W": "The workspace: every tracked file no entry names. Stays here and is absent from the real import; a rehearsal export also takes the named example in 'example'."
   },
   "named": [
     {"class": "M", "path": ".github/workflows/desktop.yml", "count": 1},
@@ -28,7 +28,7 @@
     {"class": "M", "prefix": "os-ui/client/", "count": 45},
     {"class": "M", "prefix": "os-ui/frontend/", "count": 207},
     {"class": "M", "prefix": "os-ui/mockups/", "count": 5},
-    {"class": "M", "prefix": "os-ui/workspace-template/", "count": 35,"note": "what a new workspace gets, new_workspace.py that makes one, and check_workspace.py; its stubs are new files, not this workspace's"},
+    {"class": "M", "prefix": "os-ui/workspace-template/", "count": 109,"note": "what a new workspace gets, new_workspace.py that makes one, and check_workspace.py; its stubs are new files, not this workspace's; examples/ is the product's copy of the example project nanochat_cpu (73 files) and its idea file (PR 9)"},
     {"class": "B", "path": ".env.example", "count": 1},
     {"class": "B", "path": ".python-version", "count": 1},
     {"class": "B", "path": "LICENSE", "count": 1},
@@ -83,10 +83,7 @@
     "prefixes": ["memory/", "ideas/", "inbox/", "paper-wiki/", ".claude/skills/", ".agents/skills/"]
   },
   "example": {
-    "about": "W paths the product takes a copy of: nanochat_cpu's 73 tracked files and its idea file, named one by one. Each must be byte-identical to the tracked file at the same path; any other W path or W content in the export fails the check.",
-    "rehearsal_only": {
-      "ideas/nanochat-cpu-baseline.md": "The idea file goes by the rule, but at this commit it sits under ideas/, which the real import may not hold (the first commit holds no ideas/, HANDOFF.md row above). It comes along when the example and its idea move to a product path (os-build/step3-split-and-git.md §5.3 item 1, PR 9); until then only a rehearsal export holds it."
-    },
+    "about": "W paths a rehearsal export takes a copy of: this workspace's own nanochat_cpu (73 tracked files) and its idea file, named one by one, which the rehearsal workspace's stubs name. Each must be byte-identical to the tracked file at the same path; any other W path or W content in the export fails the check. The real import takes none of them: from PR 9 the product's example and its idea are class M files under os-ui/workspace-template/examples/ (os-build/step3-split-and-git.md §5.3 item 1).",
     "files": [
       "ideas/nanochat-cpu-baseline.md",
       "projects-folder/nanochat_cpu/.gitignore",

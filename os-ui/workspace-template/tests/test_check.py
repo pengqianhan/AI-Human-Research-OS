@@ -237,8 +237,8 @@ class ExampleCheckTest(unittest.TestCase):
     def real(self):
         if not os.path.lexists(s.ROOT / ".git"):
             self.skipTest("the source is not a Git checkout")
-        if not (s.ROOT / s.IDEA).is_file():
-            self.skipTest(f"the source has no {s.IDEA}")
+        if not (s.ROOT / s.IDEA_SOURCE).is_file():
+            self.skipTest(f"the source has no {s.IDEA_SOURCE}")
 
     def bundled_source(self, base: Path) -> Path:
         """A plain-folder source with the check and the idea, and the bundle this checkout builds at the manifest's place."""
@@ -247,7 +247,7 @@ class ExampleCheckTest(unittest.TestCase):
             done = subprocess.run([sys.executable, "-I", "-B", str(s.ROOT / s.SCRIPT_REL), "--build-example-bundle", str(out), "--json"],
                                   capture_output=True, text=True, timeout=120)
             self.assertEqual(done.returncode, 0, done.stderr)
-        src = s.make_source(base, extra=(CHECK_REL, s.IDEA))
+        src = s.make_source(base, extra=(CHECK_REL, s.IDEA_SOURCE))
         shutil.copy2(out, src / s.manifest()["example"]["bundle"])
         return src
 

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join, posix, win32 } from "node:path";
 import { after, describe, test } from "node:test";
-import { BuildError, REPO, TEMPLATE, assemble, fromEmptyFolder, liesInside, pathProblem, pinnedPython, runCommand, tools, uvEnvironment, uvPython } from "../scripts/workspace-template.ts";
+import { BuildError, REPO, TEMPLATE, assemble, fromEmptyFolder, liesInside, pathProblem, pinnedPython, runCommand, templateSources, tools, uvEnvironment, uvPython } from "../scripts/workspace-template.ts";
 
 const roots: string[] = [];
 after(() => {
@@ -33,9 +33,21 @@ function source(copies: string[]): string {
   return box;
 }
 
-const manifest = (copies: string[]) => ({ copies: { files: copies }, stubs: { files: {} }, example: { name: "x", bundle: `${TEMPLATE}/x.bundle`, copies: [], stubs: {} } });
+const manifest = (copies: string[]) => ({ copies: { files: copies }, stubs: { files: {} }, example: { name: "x", bundle: `${TEMPLATE}/x.bundle`, copies: {}, stubs: {} } });
 
 describe("the assembler's path rules", () => {
+  test("an example's copy is assembled from its source in the template folder, not from its place in a workspace (PR 9)", () => {
+    const m = { ...manifest(["a.txt"]), example: { name: "x", bundle: `${TEMPLATE}/x.bundle`, copies: { "ideas/x-idea.md": "examples/x-idea.md" }, stubs: { "ideas/index.md": "stubs/example/ideas/index.md" } } };
+    const sources = templateSources(m);
+    assert.ok(sources.includes(`${TEMPLATE}/examples/x-idea.md`), sources.join(", "));
+    assert.ok(!sources.includes("ideas/x-idea.md"), sources.join(", "));
+    const box = source(["a.txt", `${TEMPLATE}/manifest.json`, `${TEMPLATE}/examples/x-idea.md`, `${TEMPLATE}/stubs/example/ideas/index.md`]);
+    const dest = join(dirname(box), "out", "workspace-template");
+    assert.deepEqual(assemble(box, dest, m), sources);
+    assert.equal(existsSync(join(dest, ...`${TEMPLATE}/examples/x-idea.md`.split("/"))), true);
+    assert.equal(existsSync(join(dest, "ideas")), false);
+  });
+
   test("a path that leaves the source is refused before anything is copied", () => {
     const box = source(["a.txt", "../m-outside.txt"]);
     const dest = join(dirname(box), "out", "workspace-template");

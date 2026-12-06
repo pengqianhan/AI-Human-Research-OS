@@ -474,6 +474,8 @@ def checks(argv: Optional[List[str]], report: Report) -> int:
                  + [f"unnamed folder {rel}" for rel in sorted(got_folders - want_folders)]
                  + [f"missing folder {rel}" for rel in sorted(want_folders - got_folders)])
     sources = {rel: rel for rel in copies} | stubs
+    if ex is not None:  # the example's copies have their sources in the template folder, not at their own paths
+        sources.update({dest: f"{TEMPLATE_REL}/{src}" for dest, src in ex.copies.items()})
     for link, target in manifest["links"]["files"].items():
         if link in copied_links:
             base = os.path.normpath(os.path.join(os.path.dirname(link), target)).replace(os.sep, "/")

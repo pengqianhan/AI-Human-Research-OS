@@ -37,7 +37,7 @@ export const TEMPLATE = "os-ui/workspace-template";
 interface Manifest {
   copies: { files: string[] };
   stubs: { files: Record<string, string> };
-  example: { name: string; bundle: string; copies: string[]; stubs: Record<string, string> };
+  example: { name: string; bundle: string; copies: Record<string, string>; stubs: Record<string, string> };
 }
 
 /** A build stops with one of these: one line, no stack. */
@@ -60,7 +60,7 @@ export function templateSources(manifest: Manifest): string[] {
       `${TEMPLATE}/manifest.json`,
       ...manifest.copies.files,
       ...Object.values(manifest.stubs.files).map(stub),
-      ...manifest.example.copies,
+      ...Object.values(manifest.example.copies).map(stub),
       ...Object.values(manifest.example.stubs).map(stub),
     ]),
   ].sort();

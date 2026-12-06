@@ -48,7 +48,7 @@ frontend's build and tests. In `os-ui/client`: `npm test` and
 | [os-harness/](os-harness/README.md) | Runs one Claude Code or Codex turn and records its result, for the app and for `project-dispatch` |
 | [research-skills-hub/open-paper-skills/](research-skills-hub/open-paper-skills/) | The five skills a workspace gets |
 | [projects-folder/templates/](projects-folder/templates/) | The project template |
-| [projects-folder/nanochat_cpu/](projects-folder/nanochat_cpu/index.md) | The example project |
+| [os-ui/workspace-template/examples/nanochat_cpu/](os-ui/workspace-template/examples/nanochat_cpu/index.md) | The example project |
 | [docs/adr/](docs/adr/) | ADR-0005 (the desktop client) and ADR-0006 (workspace, trunk, and plugins) |
 | [docs/brand/](docs/brand/README.md) | Logo, icon, and palette |
 | [CONTEXT.md](CONTEXT.md) | Shared vocabulary |

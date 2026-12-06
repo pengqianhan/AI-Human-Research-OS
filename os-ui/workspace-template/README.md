@@ -9,6 +9,7 @@ app.
 | [manifest.json](manifest.json) | Everything a new workspace gets: the copies (an explicit list of files), the files under the copied folders that are not copied and why, the stubs, the skill links, the generated `paper-wiki/viz.html`, and the example project with its pinned commit |
 | [stubs/](stubs/) | The new files a workspace starts with: `AGENTS.md`, `.gitignore` (kept as `stubs/gitignore`), and empty memory, ideas, inbox, paper wiki, and projects index. [stubs/example/](stubs/example/) holds the editions a workspace with the example gets instead of four of them |
 | [new_workspace.py](new_workspace.py) | Builds a workspace from the manifest, with or without the example, builds the example's bundle, and refreshes an existing workspace's copies. Standard library only, Python 3.12 |
+| [examples/](examples/) | The example project's source, [nanochat_cpu/](examples/nanochat_cpu/index.md), and beside it its idea file, [nanochat-cpu-baseline.md](examples/nanochat-cpu-baseline.md) ([The example](#the-example)) |
 | [check_workspace.py](check_workspace.py) | Builds a workspace into a folder and checks that it works, with or without the example; CI runs both |
 | [tests/](tests/) | Unit tests for the manifest, the stubs, the command, its Git, its renderer, the example, the refresh, and the check |
 
@@ -400,12 +401,15 @@ commit, whose id the manifest pins. The commit is made with no Git name or
 email of the user's and with no network, so every machine gets the same id
 for the same source. The manifest's `example` section names:
 
-- the folder in the source's committed tree (`source`);
+- the folder in the source's committed tree (`source`),
+  [examples/nanochat_cpu/](examples/nanochat_cpu/index.md) in this folder;
 - its place in the workspace (`path`);
 - where a source with no repository keeps the bundle (`bundle`);
 - the pinned `commit`, and the `author` (also the committer), `date`, and
   `message` it is made with, each one constant;
-- the idea file, a copy that goes with the example only (`copies`);
+- the idea file, a copy that goes with the example only (`copies`): its
+  place in the workspace, `ideas/nanochat-cpu-baseline.md`, and its source
+  in this folder, [examples/nanochat-cpu-baseline.md](examples/nanochat-cpu-baseline.md);
 - four stub editions (`stubs`), written in place of their stubs.
 
 **Where the commit comes from.**
@@ -548,7 +552,14 @@ write three things: the portfolio row in `memory/MEMORY.md`, the bullet in
   the bundle and `fsck` the clone, and asks it about the finished example
   too.
 
-**When the example changes.** Any commit that changes a file of the
+**When the example changes.** The example's folder is
+[examples/nanochat_cpu/](examples/nanochat_cpu/index.md), in this folder.
+This repository's own `projects-folder/nanochat_cpu/`, from which it was
+copied, is a project of the repository's owner; a commit there changes
+neither the example nor its pin. The idea file's source,
+[examples/nanochat-cpu-baseline.md](examples/nanochat-cpu-baseline.md), is
+not in the example's folder: a change to it changes no pin, only the
+workspaces built after it. Any commit that changes a file of the
 example's folder changes its committed tree, so its commit, and the build is
 refused with `example-commit`, giving `expected` and `got`. Then:
 
@@ -718,7 +729,7 @@ With `--example`, these change or are added:
   verify` reads only the header: it accepts a bundle whose pack is
   damaged.)
 - **tree:** the editions take the place of their stubs, and the idea's copy
-  is there. The example's files are there, each with the bytes and mode
+  is there with its source's bytes. The example's files are there, each with the bytes and mode
   100644 of the blob its commit lists: from the source's `HEAD` where the
   source is a checkout, else from the example's own repository.
 - **example-git:** with no state of the build's:
@@ -779,9 +790,9 @@ of the source. Git is found by `research-project-manager`'s rule in
 - Skips, each with its reason:
   - the tests that read the source's Git, where the source is not a Git
     checkout or no Git is found;
-  - the tests of the real example, where the source is not a Git checkout or
-    has no `ideas/nanochat-cpu-baseline.md` (the import kit's default export
-    has neither);
+  - the tests of the real example, where the source is not a Git checkout
+    (the import kit's export, until it is made a repository) or has no
+    `os-ui/workspace-template/examples/nanochat-cpu-baseline.md`;
   - the tests against the kit, where `os-build/import/` is absent;
   - the case-folding test, on a volume that tells names apart by case.
 - On Linux, `test_the_git_found_on_macos_is_never_the_shim` compares with
@@ -874,8 +885,9 @@ A build needs Git, so without one the build tests fail with `no-git`.
     remove.
 - **Copies are the working tree's bytes, not the committed ones.** An
   installer or a workspace built from a checkout with uncommitted edits
-  carries those edits. Nothing checks for it. The example's idea file is a
-  copy like the others; the example's own files are the committed ones.
+  carries those edits. Nothing checks for it. The example's idea file is
+  written from its source's working-tree bytes too; the example's own files
+  are the committed ones.
   - Line endings too: a Windows checkout with `core.autocrlf=true`, the
     default of GitHub's Windows images and of many Git for Windows installs,
     holds the copies with `\r\n`, and so does what is built from it. The

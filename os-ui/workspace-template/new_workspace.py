@@ -264,7 +264,7 @@ class Example:
     author: str
     date: str
     message: str
-    copies: List[str]
+    copies: Dict[str, str]  # workspace path -> its source, relative to the template folder
     editions: Dict[str, str]  # workspace path of a stub -> its edition, relative to the template folder
 
 
@@ -291,22 +291,23 @@ def _section(data: dict, name: str, key: str, kind: type):
 
 def read_example(data: dict) -> Example:
     """The manifest's example section, by its shape alone: its files are checked only when a command asks for the
-    example, so a source without them (an export with no idea file) still builds a workspace without it."""
+    example, so a source without them still builds a workspace without it."""
     section = data.get("example")
     keys = ("name", "source", "path", "bundle", "commit", "author", "date", "message")
     if (not isinstance(section, dict) or any(not isinstance(section.get(k), str) for k in keys)
-            or not isinstance(section.get("copies"), list) or not isinstance(section.get("stubs"), dict)):
+            or not isinstance(section.get("copies"), dict) or not isinstance(section.get("stubs"), dict)):
         raise Refused("bad-manifest", entry="example", rule="shape")
     if (not NAME.fullmatch(section["name"]) or not HEX40.fullmatch(section["commit"]) or not AUTHOR.fullmatch(section["author"])
             or not DATE.fullmatch(section["date"]) or "\0" in section["message"]):
         raise Refused("bad-manifest", entry="example", rule="shape")
-    paths = [section["source"], section["path"], section["bundle"], *section["copies"], *section["stubs"], *section["stubs"].values()]
+    paths = [section["source"], section["path"], section["bundle"], *section["copies"], *section["copies"].values(), *section["stubs"],
+             *section["stubs"].values()]
     for rel in paths:
         problem = path_problem(rel)
         if problem:
             raise Refused("bad-manifest", entry=rel if isinstance(rel, str) else "example", rule=problem)
     return Example(section["name"], section["source"], section["path"], section["bundle"], section["commit"],
-                   section["author"], section["date"], section["message"], list(section["copies"]), dict(section["stubs"]))
+                   section["author"], section["date"], section["message"], dict(section["copies"]), dict(section["stubs"]))
 
 
 def read_plan(script: Path, example: Optional[str] = None, bundle: bool = False) -> Plan:
@@ -357,13 +358,16 @@ def read_plan(script: Path, example: Optional[str] = None, bundle: bool = False)
         raise Refused("unknown-example")
     extra: List[str] = []
     if example is not None and not bundle:
-        for rel in ex.copies:
-            check_source(root, rel)
-        plan.copies += [rel for rel in ex.copies if rel not in plan.copies]
+        for src in ex.copies.values():
+            check_source(root, f"{template_rel}/{src}")
         for dest, src in ex.editions.items():
             if dest not in plan.stubs:
                 raise Refused("bad-manifest", entry=dest, rule="edition-not-a-stub")
             check_source(root, f"{template_rel}/{src}")
+            plan.stubs[dest] = f"{template_rel}/{src}"
+        for dest, src in ex.copies.items():  # written as a stub is, from its source in this folder
+            if dest in plan.stubs:
+                raise Refused("bad-manifest", entry=dest, rule="duplicate")
             plan.stubs[dest] = f"{template_rel}/{src}"
         extra = [ex.path]
     if example is not None or bundle:
