@@ -26,7 +26,7 @@ import type { AddressInfo } from "node:net";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { crc32, deflateSync } from "node:zlib";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { _electron as electron } from "playwright-core";
@@ -36,6 +36,7 @@ import type { CheckState, DoctorCheck, DoctorReport, NewWorkspaceBlocker } from 
 import { developerGit, isExecutableFile, lookupProgram, realPath, shimFor, withoutProgramChoosers } from "../../frontend/server/process.ts";
 import { programsPastTheShim } from "../../frontend/server/testkit.ts";
 import { PLUGIN_CSP } from "../src/main/protocol.ts";
+import { uvEnvironment } from "../src/main/newWorkspace.ts";
 import { choosePython } from "../src/main/python.ts";
 import { MARKERS } from "../src/main/workspace.ts";
 import { HIDDEN_RUNS, hiddenPdf, HOSTILE_TITLE, HOSTILE_URI, hostilePdf, IMAGE_PAGE, imagePdf, manyPagesPdf, nestedFormsPdf, noPagesPdf, notAPdf, oddSizesPdf, passwordPdf, REMAP, transparencyGroupsPdf } from "./pdfFixtures.ts";
@@ -137,6 +138,62 @@ function suiteGit(): string {
 /** The throwaway home of the last launch, where its global skill targets resolve. */
 let throwawayHome: string | null = null;
 
+/** The suite's answer for where uv keeps its own Pythons, once asked. */
+let suitePythonDir: { dir: string | null } | null = null;
+
+/**
+ * Where uv keeps its own Pythons, for every launch: UV_PYTHON_INSTALL_DIR when the suite's own environment names it,
+ * else what `uv python dir` answers in that environment (its real home, never a launch's throwaway one), asked once;
+ * it prints a folder and writes nothing. Null when there is no uv to ask.
+ */
+function uvPythonDir(): string | null {
+  if (suitePythonDir === null) {
+    const given = process.env.UV_PYTHON_INSTALL_DIR;
+    if (given) suitePythonDir = { dir: given };
+    else {
+      const probe = spawnSync("uv", ["python", "dir"], { encoding: "utf8" });
+      suitePythonDir = { dir: probe.status === 0 && probe.stdout.trim() !== "" ? probe.stdout.trim() : null };
+    }
+  }
+  return suitePythonDir.dir;
+}
+
+/** The template's pinned Python: the repository's .python-version, which the build copies into the template. */
+const PIN = readFileSync(join(REPO, ".python-version"), "utf8").trim();
+
+/** uv's own Python of the pin, once found for the Create cases. */
+let suiteManagedPython: string | null = null;
+
+/**
+ * For each case that Creates, called inside the case: uv's own Python of the pin in the suite's uv folder, asked as
+ * the app's find asks (`--managed-python`), with a PATH of one empty folder. With none there the case fails by name:
+ * it does not skip, and no Create case can pass on a Python found on PATH.
+ */
+function requireManagedPython(): string {
+  if (suiteManagedPython !== null) return suiteManagedPython;
+  const dir = uvPythonDir();
+  const uv = lookupProgram("uv", process.env).file;
+  if (dir === null || uv === null) {
+    throw new Error(`the first-run Create cases need uv and its own Python ${PIN}: ${uv === null ? "no uv on PATH" : "`uv python dir` answered nothing"}`);
+  }
+  const scratch = tempDir("os-client-uvfind-");
+  try {
+    const env: NodeJS.ProcessEnv = uvEnvironment(process.env);
+    for (const key of Object.keys(env)) if (/^path$/i.test(key)) delete env[key];
+    mkdirSync(join(scratch, "path"));
+    Object.assign(env, { PATH: join(scratch, "path"), UV_PYTHON_INSTALL_DIR: dir, UV_OFFLINE: "1", UV_CACHE_DIR: process.env.UV_CACHE_DIR || join(scratch, "cache") });
+    const probe = spawnSync(uv, ["python", "find", "--no-project", "--no-config", "--system", "--managed-python", PIN], { cwd: scratch, env, encoding: "utf8" });
+    const found = (probe.stdout ?? "").trim();
+    if (probe.status !== 0 || found === "") {
+      throw new Error(`the first-run Create cases need uv's own Python ${PIN} in ${dir}; \`uv python find --managed-python ${PIN}\` found none there: ${(probe.stderr ?? "").trim().split("\n")[0]}`);
+    }
+    suiteManagedPython = found;
+    return found;
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 function isolatedHome(): Record<string, string> {
   const home = tempDir("os-client-home-");
   throwawayHome = home;
@@ -144,18 +201,15 @@ function isolatedHome(): Record<string, string> {
   // looks for there, and no launch may read the developer's.
   const env: Record<string, string> = { HOME: home, XDG_CONFIG_HOME: join(home, ".config") };
   if (process.platform === "win32") env.USERPROFILE = home;
-  for (const [name, args] of [
-    ["UV_PYTHON_INSTALL_DIR", ["python", "dir"]],
-    ["UV_CACHE_DIR", ["cache", "dir"]],
-  ] as const) {
-    // Named by the suite's own environment: kept, and uv is not asked.
-    const given = process.env[name];
-    if (given) {
-      env[name] = given;
-      continue;
-    }
-    const probe = spawnSync("uv", [...args], { encoding: "utf8" });
-    if (probe.status === 0 && probe.stdout.trim() !== "") env[name] = process.env[name] ?? probe.stdout.trim();
+  // uv keeps its real Python folder, so a throwaway home hides none of its Pythons and nothing is downloaded.
+  const pythons = uvPythonDir();
+  if (pythons !== null) env.UV_PYTHON_INSTALL_DIR = pythons;
+  // And its real cache: named by the suite's own environment, kept, and uv is not asked.
+  const cache = process.env.UV_CACHE_DIR;
+  if (cache) env.UV_CACHE_DIR = cache;
+  else {
+    const probe = spawnSync("uv", ["cache", "dir"], { encoding: "utf8" });
+    if (probe.status === 0 && probe.stdout.trim() !== "") env.UV_CACHE_DIR = probe.stdout.trim();
   }
   return env;
 }
@@ -4480,10 +4534,21 @@ interface FirstRun {
   dirs: string[];
 }
 
-async function launchFirstRun(env: Record<string, string> = {}): Promise<FirstRun> {
+/**
+ * A launch with no workspace open. `creates`: a case that Creates, so first uv's own Python of the pin must be in the
+ * suite's uv folder (requireManagedPython, which fails the case by name), and that folder is given to the launch.
+ * `env` comes last: a case's own UV_PYTHON_INSTALL_DIR wins.
+ */
+async function launchFirstRun(options: { creates?: boolean; env?: Record<string, string> } = {}): Promise<FirstRun> {
+  const pythons: Record<string, string> = {};
+  if (options.creates) {
+    requireManagedPython();
+    pythons.UV_PYTHON_INSTALL_DIR = uvPythonDir()!;
+  }
   const gone = join(tempDir("os-client-gone-"), "my-workspace");
   const userData = tempDir("os-client-data-");
   const sessions = tempDir("os-client-sessions-");
+  const uvPath = tempDir("os-client-uvpath-");
   const { app, page, logs } = await launch({
     OS_CLIENT_WORKSPACE: gone,
     OS_CLIENT_USER_DATA: userData,
@@ -4493,12 +4558,29 @@ async function launchFirstRun(env: Record<string, string> = {}): Promise<FirstRu
     OS_HARNESS_CODEX: JSON.stringify([findPython(), join(REPO, "os-harness", "tests", "fake_codex.py")]),
     // uv downloads no Python for this launch: a run that would need one fails instead.
     UV_PYTHON_DOWNLOADS: "never",
-    ...env,
+    ...pythons,
+    ...(options.env ?? {}),
   });
   const home = throwawayHome!;
-  await refuseFetch(app);
+  await refuseFetch(app, uvPath);
   await page.getByTestId("desktop-welcome").waitFor({ timeout: 60_000 });
-  return { app, page, logs, home, dirs: [dirname(gone), userData, sessions, home] };
+  return { app, page, logs, home, dirs: [dirname(gone), userData, sessions, home, uvPath] };
+}
+
+/**
+ * The Python the launch's last Create ran, from the app's log ("Python <pin> from uv: …"): it must be uv's own, in
+ * the suite's uv folder. Printed for the run's log, which shows which Python each Create case ran.
+ */
+function ranUvPython(run: FirstRun): string {
+  const marker = `new workspace: Python ${PIN} from uv: `;
+  const line = run.logs.join("").split(/\r?\n/).reverse().find((l) => l.includes(marker));
+  assert.ok(line !== undefined, "the log names the Python uv found");
+  const python = line.slice(line.indexOf(marker) + marker.length).trim();
+  const folder = realpathSync.native(uvPythonDir()!);
+  const inside = relative(folder, realpathSync.native(python));
+  assert.ok(inside !== "" && !inside.startsWith("..") && !isAbsolute(inside), `${python} is uv's own, in ${folder}`);
+  console.log(`first-run Create ran ${python}`);
+  return python;
 }
 
 async function closeFirstRun(run: FirstRun | undefined, more: string[] = []): Promise<void> {
@@ -4512,9 +4594,10 @@ async function closeFirstRun(run: FirstRun | undefined, more: string[] = []): Pr
 /**
  * In the app's main process every `uv python install` is refused: a program that exits 3 runs in its place, and the
  * call is recorded (fetches()). So no case fetches or links a Python, as the client's real-build unit test refuses it.
+ * uv's find gets `uvPath`, an empty folder, as its whole PATH: it can look at no Python but its own.
  */
-async function refuseFetch(app: ElectronApplication): Promise<void> {
-  await app.evaluate(() => {
+async function refuseFetch(app: ElectronApplication, uvPath: string): Promise<void> {
+  await app.evaluate((_electron, emptyPath) => {
     const g = globalThis as { __fetches?: string[][]; __finds?: string[][]; __hold?: { script: string; flag: string } | null };
     if (g.__fetches !== undefined) return;
     g.__fetches = [];
@@ -4532,12 +4615,16 @@ async function refuseFetch(app: ElectronApplication): Promise<void> {
       }
       if (Array.isArray(args) && args[0] === "python" && args[1] === "find") {
         g.__finds!.push([String(a[0]), ...args.map(String)]);
+        const env: NodeJS.ProcessEnv = { ...(options.env ?? process.env) };
+        for (const key of Object.keys(env)) if (/^path$/i.test(key)) delete env[key];
+        env.PATH = emptyPath;
         // A held run: the find waits for the case's flag file, so the run stays going until the case releases it.
-        if (g.__hold) return real(process.execPath, [g.__hold.script, g.__hold.flag, String(a[0]), ...args.map(String)], asNode);
+        if (g.__hold) return real(process.execPath, [g.__hold.script, g.__hold.flag, String(a[0]), ...args.map(String)], { ...options, env: { ...env, ELECTRON_RUN_AS_NODE: "1" } });
+        return real(a[0], args, { ...options, env });
       }
       return real(...a);
     };
-  });
+  }, uvPath);
 }
 
 const fetches = (app: ElectronApplication) => app.evaluate(() => (globalThis as { __fetches?: string[][] }).__fetches ?? []);
@@ -4670,6 +4757,7 @@ async function createFromWelcome(run: FirstRun, target: string, example = false)
   const box = card.getByRole("checkbox");
   if ((await box.isChecked()) !== example) await box.click();
   await createAndWaitForHome(run.page, card);
+  ranUvPython(run);
 }
 
 /** A check's report before a workspace is open, every row ok but those given, with New workspace's blocker. */
@@ -4864,7 +4952,7 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
       let run: FirstRun | undefined;
       const place = tempDir("os-client-readonly-");
       try {
-        run = await launchFirstRun();
+        run = await launchFirstRun({ creates: true });
         const { app, page } = run;
         await app.evaluate(({ shell }) => {
           const g = globalThis as { __shown?: string[] };
@@ -4907,7 +4995,7 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
     let run: FirstRun | undefined;
     const place = tempDir("os-client-new-");
     try {
-      run = await launchFirstRun();
+      run = await launchFirstRun({ creates: true });
       const { app, page } = run;
       await countQuestions(app);
       const card = await toNewWorkspacePage(page);
@@ -4918,6 +5006,7 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
       await card.getByRole("checkbox").click();
       assert.equal(await card.getByRole("checkbox").isChecked(), false);
       await createAndWaitForHome(page, card);
+      ranUvPython(run);
       // S6: no project, and the sentence that says how to start one.
       await screen(page, "home").getByTestId("no-projects").filter({ hasText: "No projects yet. Ask the root agent to start one, for example: Start a project called …" }).waitFor();
       assert.deepEqual(await asked(app), [], "no trust question for the folder the app made");
@@ -4956,7 +5045,7 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
     let run: FirstRun | undefined;
     const place = tempDir("os-client-frame-");
     try {
-      run = await launchFirstRun();
+      run = await launchFirstRun({ creates: true });
       const { app, page } = run;
       await createFromWelcome(run, join(place, "workspace"));
       // The preload's trimming: whatever the page passes, the main process receives { example } alone.
@@ -5042,7 +5131,7 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
     const place = tempDir("os-client-dialog-");
     try {
       requireGit();
-      run = await launchFirstRun();
+      run = await launchFirstRun({ creates: true });
       const { app, page } = run;
       await countQuestions(app);
       await createFromWelcome(run, join(place, "first"));
@@ -5052,8 +5141,25 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
       await dialog.waitFor();
       await dialog.locator('[data-check="workspace"]').waitFor({ timeout: 120_000 });
       await firstRunShot(page, "s2-dialog-from-file-menu");
+      // The page behind the dialog is inert while it is open: after a click on the backdrop neither Tab nor Shift+Tab
+      // reaches it, and none of its buttons takes focus; once the dialog closes, they do again.
+      const focusBehind = () =>
+        page.evaluate(() => {
+          const box = document.querySelector('[data-testid="new-workspace-dialog"]');
+          const active = document.activeElement;
+          return active === null || active === document.body || (box !== null && box.contains(active)) ? null : (active.textContent || active.tagName);
+        });
+      for (const key of ["Tab", "Shift+Tab"]) {
+        await page.mouse.click(4, 4);
+        await page.keyboard.press(key);
+        assert.equal(await focusBehind(), null, `${key} after a click on the backdrop stays out of the page behind`);
+      }
+      const settingsTakesFocus = () => nav(page, "Settings").evaluate((el) => (el as HTMLElement).focus() ?? document.activeElement === el);
+      assert.equal(await settingsTakesFocus(), false, "a button behind the dialog takes no focus while it is open");
+      await dialog.getByRole("heading", { name: "New workspace", level: 1 }).focus();
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });
+      assert.equal(await settingsTakesFocus(), true, "closed, the page behind takes focus again");
       await clickMenu(app, "New Workspace…");
       await dialog.waitFor();
       const target = join(place, "with-example");
@@ -5077,6 +5183,7 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
       release();
       // The window reloads into the new workspace: Home shows the example's card.
       await homeOrFailure(page, dialog);
+      ranUvPython(run);
       await page.getByRole("button", { name: "Open workspace: nanochat_cpu" }).waitFor({ timeout: 60_000 });
       assert.deepEqual(await asked(app), [], "no trust question for either folder the app made");
       assert.deepEqual(await fetches(app), [], "no Python was fetched");
@@ -5102,6 +5209,154 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
       const done = chat.locator("li").filter({ hasText: /^(done|failed: )/ });
       await done.waitFor({ timeout: 90_000 });
       assert.equal(await done.locator('[data-git-line="end"]').textContent(), `ended on ${short} · clean`);
+    } finally {
+      await closeFirstRun(run, [place]);
+    }
+  });
+
+  test(
+    "S1 and S2 with a Git that will not say its version: New workspace… and Create are disabled, the Git row's own detail beside them, and Create is refused before it starts",
+    { ...SLOW, skip: process.platform === "win32" ? "the stand-in git is a POSIX shell script" : false },
+    async () => {
+      let run: FirstRun | undefined;
+      // A git first on the launch's PATH that answers every command with nothing, `--version` included; and a SHELL
+      // that prints no environment, so the app keeps that PATH as given instead of its login shell's, where the
+      // system's own git would come first.
+      const fake = tempDir("os-client-git-unreadable-");
+      writeFileSync(join(fake, "git"), "#!/bin/sh\nexit 0\n");
+      writeFileSync(join(fake, "no-login-shell"), "#!/bin/sh\nexit 1\n");
+      for (const name of ["git", "no-login-shell"]) chmodSync(join(fake, name), 0o755);
+      const detail = "needed for projects, runs, and new workspaces: version 2.45 or later";
+      try {
+        run = await launchFirstRun({ env: { PATH: `${fake}${delimiter}${process.env.PATH ?? ""}`, SHELL: join(fake, "no-login-shell") } });
+        const { app, page } = run;
+        const card = welcomeCard(page);
+        await page.locator('[data-check="git"][data-state="error"]').waitFor({ timeout: 120_000 });
+        const why = card.getByTestId("blocker");
+        await why.filter({ hasText: detail }).waitFor();
+        assert.equal(await why.textContent().then((t) => t?.includes(detail)), true, "the Git row's own detail");
+        assert.equal(await why.getByRole("link", { name: "How to install" }).getAttribute("href"), "https://git-scm.com/downloads");
+        assert.equal(await card.getByRole("button", { name: "New workspace…", exact: true }).isDisabled(), true, "S1: New workspace… is disabled");
+        assert.equal(await card.getByRole("button", { name: "Open a workspace…", exact: true }).isDisabled(), false);
+        await firstRunShot(page, "s1-blocked-git-unreadable");
+        // S2 from File → New Workspace…: the same detail, Create disabled with a folder chosen, and refused by the
+        // main process too, before anything starts.
+        await clickMenu(app, "New Workspace…");
+        await card.getByRole("heading", { name: "New workspace", level: 1 }).waitFor();
+        const target = join(run.dirs[0]!, "chosen");
+        await chooseFolder(app, card, target);
+        await card.getByTestId("blocker").filter({ hasText: detail }).waitFor();
+        assert.equal(await card.getByRole("button", { name: "Create", exact: true }).isDisabled(), true, "S2: Create is disabled");
+        const direct = (await page.evaluate(() => window.osDesktop!.createWorkspace({ example: false }))) as { ok: boolean; reason?: string; started?: boolean; problem?: string };
+        assert.deepEqual({ ok: direct.ok, reason: direct.reason, started: direct.started, problem: direct.problem }, { ok: false, reason: "git-unreadable", started: false, problem: detail });
+        assert.equal(existsSync(target), false, "nothing was made");
+        assert.deepEqual(await finds(app), [], "no Python was looked for");
+        await firstRunShot(page, "s2-blocked-git-unreadable");
+      } finally {
+        await closeFirstRun(run, [fake]);
+      }
+    },
+  );
+
+  test("S2: with no Python of uv's own and the fetch refused, Create says uv could not fetch it, with Show log; nothing is at the folder, and Create is offered again", SLOW, async () => {
+    let run: FirstRun | undefined;
+    const place = tempDir("os-client-nofetch-");
+    // An empty folder as uv's own Pythons for this launch: uv has none of the pin, and the suite's guard refuses the fetch.
+    const installs = tempDir("os-client-uvpython-");
+    try {
+      run = await launchFirstRun({ env: { UV_PYTHON_INSTALL_DIR: installs } });
+      const { app, page } = run;
+      const card = await toNewWorkspacePage(page);
+      const target = join(place, "workspace");
+      await chooseFolder(app, card, target);
+      await card.getByRole("button", { name: "Create", exact: true }).click();
+      const failure = card.getByTestId("new-workspace-failure");
+      await failure.waitFor({ timeout: 120_000 });
+      assert.equal(await failure.locator("span").first().textContent(), `uv could not fetch Python ${PIN}. Check your internet connection, then try again.`);
+      assert.equal(await failure.getByRole("button", { name: "Show log", exact: true }).count(), 1);
+      await firstRunShot(page, "s2-failed-fetch");
+      assert.deepEqual(readdirSync(place), [], "nothing at the chosen folder, and no build folder beside it");
+      assert.deepEqual(readdirSync(installs), [], "nothing fetched");
+      assert.deepEqual((await fetches(app)).map((f) => f.slice(1, 3)), [["python", "install"]], "one fetch, refused");
+      assert.equal((await finds(app)).length, 1, "no second find after a failed fetch");
+      assert.equal(await card.getByRole("button", { name: "Create", exact: true }).isDisabled(), false, "Create is offered again");
+      assert.equal(await card.getByRole("button", { name: "Choose…", exact: true }).isDisabled(), false);
+    } finally {
+      await closeFirstRun(run, [place, installs]);
+    }
+  });
+
+  test("a reload during a held run: Choose… and Create answer busy, the form shows the run as going, and shows how it ended", SLOW, async () => {
+    let run: FirstRun | undefined;
+    const place = tempDir("os-client-reload-");
+    const chooseChannel = "os-desktop:choose-new-workspace-folder";
+    try {
+      run = await launchFirstRun({ creates: true });
+      const { app, page } = run;
+      const target = join(place, "workspace");
+      const first = await toNewWorkspacePage(page);
+      await chooseFolder(app, first, target);
+      // The chooser's answer for the target, kept to give a later page the folder it would have chosen.
+      const answer = await page.evaluate(() => window.osDesktop!.chooseNewWorkspaceFolder());
+      assert.equal((answer as { canceled: boolean }).canceled, false);
+      const { release } = await holdRuns(app, place);
+      await first.getByRole("button", { name: "Create", exact: true }).click();
+      await first.getByTestId("new-workspace-progress").waitFor();
+      // Off during a run: the form's controls, as on the page that started it.
+      const controlsOff = async (form: Locator, when: string) => {
+        for (const name of ["Choose…", "Cancel", "Create"]) {
+          assert.equal(await form.getByRole("button", { name, exact: true }).isDisabled(), true, `${when}: ${name}`);
+        }
+        assert.equal(await form.getByRole("checkbox").isDisabled(), true, `${when}: the box`);
+        assert.equal(await form.getByTestId("new-workspace-failure").count(), 0, `${when}: no failure`);
+      };
+
+      // Reloaded: the form knows no run; Choose… answers busy (the chooser does not open), and the run shows as going.
+      await page.reload();
+      const second = await toNewWorkspacePage(page);
+      await chooserAnswers(app, join(place, "elsewhere"));
+      await second.getByRole("button", { name: "Choose…", exact: true }).click();
+      await second.getByTestId("new-workspace-progress").filter({ hasText: "Starting Python…" }).waitFor();
+      await controlsOff(second, "after Choose… answered busy");
+      assert.equal(await second.getByTestId("new-workspace-folder").textContent(), "No folder chosen yet.", "the chooser did not open");
+      await firstRunShot(page, "s2-reloaded-during-a-run");
+
+      // Reloaded again, with a folder the page can show (the chooser's earlier answer, given by a stand-in handler):
+      // Create answers busy, and the run shows as going.
+      await page.reload();
+      const third = await toNewWorkspacePage(page);
+      await app.evaluate(({ ipcMain }, [channel, given]) => {
+        const g = globalThis as { __chooseHandler?: unknown };
+        g.__chooseHandler = (ipcMain as unknown as { _invokeHandlers: Map<string, unknown> })._invokeHandlers.get(channel as string);
+        ipcMain.removeHandler(channel as string);
+        ipcMain.handle(channel as string, () => given);
+      }, [chooseChannel, answer] as const);
+      await third.getByRole("button", { name: "Choose…", exact: true }).click();
+      await third.getByTestId("new-workspace-folder").filter({ hasText: target }).waitFor();
+      await app.evaluate(({ ipcMain }, channel) => {
+        const g = globalThis as { __chooseHandler?: (...a: unknown[]) => unknown };
+        ipcMain.removeHandler(channel);
+        ipcMain.handle(channel, g.__chooseHandler as never);
+      }, chooseChannel);
+      await third.getByRole("button", { name: "Create", exact: true }).click();
+      await third.getByTestId("new-workspace-progress").waitFor();
+      await page.waitForTimeout(300);
+      await controlsOff(third, "after Create answered busy");
+
+      // The held run ends without a workspace (its folder was filled meanwhile): the page shows the command's own
+      // sentence, with Show log, and offers Create and Choose… again.
+      mkdirSync(target);
+      writeFileSync(join(target, "filled"), "");
+      release();
+      const failure = third.getByTestId("new-workspace-failure");
+      await failure.waitFor({ timeout: 120_000 });
+      assert.equal(await failure.locator("span").first().textContent(), "This folder is not empty. Choose an empty or new folder.");
+      assert.equal(await failure.getByRole("button", { name: "Show log", exact: true }).count(), 1);
+      assert.equal(await third.getByTestId("new-workspace-progress").count(), 0, "no longer going");
+      assert.equal(await third.getByRole("button", { name: "Choose…", exact: true }).isDisabled(), false);
+      assert.equal(await third.getByRole("button", { name: "Cancel", exact: true }).isDisabled(), false);
+      assert.deepEqual(await fetches(app), [], "no Python was fetched");
+      assert.deepEqual(readdirSync(target), ["filled"], "nothing written into the filled folder");
     } finally {
       await closeFirstRun(run, [place]);
     }
