@@ -12,7 +12,7 @@ import { isReady, newWorkspaceBlocker } from "./prerequisites.ts";
 
 export interface PythonSituation {
   uv: boolean;
-  /** uv has a Python of the pin of its own (`uv python find --managed-python` names one). */
+  /** uv has a Python of the pin of its own (one it installed, in its install folder). */
   managed: boolean;
   /** A Python 3.12 or later on PATH, as python3 or python. */
   pathPython: boolean;
@@ -44,13 +44,13 @@ export function situations(): PythonSituation[] {
 }
 
 /**
- * What shows each row: "run" where a real uv on this Mac did it whole (offline: the real-build test, with Homebrew's
- * python3.12 on PATH, and the end-to-end cases, whose uv sees an empty PATH); "test with the fake uv" where the unit
- * tests' fake uv (or its absence) did; "reasoned" where the row only repeats another, the network or uv's Python not
- * being used there.
+ * What shows each row: "run" where a real uv on this Mac showed it, offline (with uv's own Python: the real-build test
+ * and the end-to-end cases, whole; with none of its own and a Python on PATH: a scratch run of the find, whose answer
+ * is the file the app then starts, as the fake uv's tests show); "test with the fake uv" where the unit tests' fake uv
+ * (or its absence) did; "reasoned" where the row only repeats another, the network or uv's Python not being used there.
  */
 function evidence(s: PythonSituation): Evidence {
-  if (s.uv && s.managed) return s.network ? "reasoned" : "run";
+  if (s.uv && (s.managed || s.pathPython)) return s.network ? "reasoned" : "run";
   if (s.uv) return "test with the fake uv";
   return !s.managed && !s.network ? "test with the fake uv" : "reasoned";
 }
@@ -67,12 +67,16 @@ export function pythonOutcome(s: PythonSituation, pin = "3.12"): PythonOutcome {
     { id: "git", label: "Git", required: true, state: "ok", version: "2.47.1", detail: "", help: null },
   ];
   const blocker = newWorkspaceBlocker({ uv: s.uv, pythonVersion: s.uv ? null : python.version, git: true, gitVersion: "2.47.1", template: true });
+  // Without a switch (the Decisions row "macOS `/usr/bin` shim: uv"): with none of its own, uv's find runs the Pythons
+  // on PATH to ask what they are, and names one of the pin; nothing is fetched then.
   const create = s.uv
     ? s.managed
       ? `find names uv's own Python ${pin}; the build runs`
-      : s.network
-        ? `find: none of uv's own; uv python install fetches ${pin}; find names it; the build runs`
-        : `fetch-failed: "${WORDS.noFetch.replace("<pin>", pin)}"`
+      : s.pathPython
+        ? `find: none of uv's own, so it runs the Pythons on PATH to ask and names that one; no fetch; the app starts it if its checks accept it; the build runs`
+        : s.network
+          ? `find: no Python ${pin} anywhere; uv python install fetches ${pin}; find names it; the build runs`
+          : `fetch-failed: "${WORDS.noFetch.replace("<pin>", pin)}"`
     : s.pathPython
       ? "the app starts that Python itself (-I -B); the build runs"
       : "not offered; refused before start (no-python)";

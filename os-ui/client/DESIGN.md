@@ -609,42 +609,46 @@ Known limits of the channel, not yet handled:
     own writable folder elsewhere, or a shared or synced folder, gets no
     warning.
   - **The Python**, with uv: `uv python find --no-project --no-config
-    --system --managed-python <the template's .python-version>` names a
-    file, and the app starts that file itself with `-I -B`; a pin that is not
-    a version is refused. `--system` passes over every virtual environment: a
-    `.venv` in the start folder or any folder above it, which `uv run` (with
-    `--isolated` or `--managed-python` too) started in its place (seen with uv
-    0.12.13; the real-build test plants one). `--managed-python` keeps the
-    find to uv's own Pythons: without it, when uv had none of the pin, it ran
-    each `python3.12`, `python3`, and `python` on PATH to ask what it was, and
-    the file such a program named was the one started (fix round 2 of PR 8;
-    a real-uv unit test plants one). The file is refused if it is the macOS
+    --system <the template's .python-version>` names a file, and the app
+    starts that file itself with `-I -B`; a pin that is not a version is
+    refused. `--system` passes over every virtual environment: a `.venv` in
+    the start folder or any folder above it, which `uv run` (even with
+    `--isolated`) started in its place (seen with uv 0.12.13; the real-build
+    test plants one). The find carries no switch that keeps uv to the
+    Pythons it installed (the Decisions row "macOS `/usr/bin` shim: uv", "No
+    switch"; the record of the withdrawn switch is in §5): when uv has none
+    of the pin, it runs each `python3.12`, `python3`, and `python` on PATH to
+    ask what it is, `/usr/bin/python3`, the shim, included on a Mac, and the
+    file one names is started if it passes the app's checks. That is
+    conceded under the same row. The file is refused if it is the macOS
     shim, a virtual environment's (a `pyvenv.cfg` beside it or one folder
     up), or not one absolute executable file. Only when uv answers that it
-    has no Python of the pin ("No interpreter found") does
-    `uv python install --no-config --no-bin --no-registry <pin>` fetch it
-    (the wait line names the pin), then find asks again; a Python of the pin
-    that uv did not install is never used, so such a machine fetches once. A
-    fetch that fails starts nothing and has its own outcome (`fetch-failed`,
-    with the pin). An answer that is uv's usage error (a flag an older uv
-    does not know) is `did-not-start`, and the log says which command uv did
-    not know a flag of; uv 0.12.13 exits 2 for both, so only its stderr tells
-    them apart. Without uv, a system Python of 3.12 or later with `-I -B`.
-    Each starts in a new empty folder under `userData`, removed after, with
-    no `VIRTUAL_ENV` or `CONDA_PREFIX`; uv's find and fetch also get no
-    `UV_PYTHON_PREFERENCE`, which uv refuses beside the flag. **What still
-    steers the Python**, from the person's own environment (the login
-    shell's), as seen with uv 0.12.13: PATH (which uv runs; without uv, which
-    Python) and `UV_PYTHON_INSTALL_DIR` (where uv's own Pythons are, and
-    where a fetch puts one). `UV_CONFIG_FILE` is still read despite
-    `--no-config`, but its `python-preference` no longer steers the find;
-    `UV_NO_MANAGED_PYTHON` does not either (the flag wins). The fetch runs
-    `install_name_tool` by its bare name on a Mac (the shim, seen with uv
-    0.12.13). `UV_ENV_FILE` is moot: only `uv run` read it. `UV_PYTHON` does
-    not steer find when a version is given. The client README's New
-    workspace part has the table of which Python runs, by uv, uv's own
-    Python, a Python on PATH, and the network; a frontend test holds it to
-    `src/lib/newWorkspacePython.ts`.
+    found no Python of the pin ("No interpreter found for Python <pin> in
+    managed installations or search path", or the one place a preference
+    leaves) does `uv python install --no-config --no-bin --no-registry <pin>`
+    fetch it (the wait line names the pin), then find asks again. A fetch
+    that fails starts nothing and has its own outcome (`fetch-failed`, with
+    the pin). An answer that is uv's usage error (a flag an older uv does not
+    know) is `did-not-start`, and the log says which command uv did not know
+    a flag of; uv 0.12.13 exits 2 for both, so only its stderr tells them
+    apart. Without uv, a system Python of 3.12 or later with `-I -B`. Each
+    starts in a new empty folder under `userData`, removed after, with no
+    `VIRTUAL_ENV` or `CONDA_PREFIX`; uv's find and fetch get the rest of the
+    environment as it is. **What still steers the Python**, from the
+    person's own environment (the login shell's), as seen with uv 0.12.13 on
+    a PATH of scratch folders: PATH (which uv runs; without uv, which Python;
+    and, when uv has none of its own, the Pythons it asks);
+    `UV_PYTHON_INSTALL_DIR` (where uv's own Pythons are, and where a fetch
+    puts one); `UV_PYTHON_PREFERENCE` (`only-system` passes over uv's own
+    and asks each Python on PATH; `only-managed` asks none of them);
+    `UV_NO_MANAGED_PYTHON` (as `only-system`); and `UV_CONFIG_FILE` (read
+    despite `--no-config`; its `python-preference` as the variable). The
+    fetch runs `install_name_tool` by its bare name on a Mac (the shim, seen
+    with uv 0.12.13). `UV_ENV_FILE` is moot: only `uv run` read it.
+    `UV_PYTHON` does not steer find when a version is given. The client
+    README's New workspace part has the table of which Python runs, by uv,
+    uv's own Python, a Python on PATH, and the network; a frontend test holds
+    it to `src/lib/newWorkspacePython.ts`.
   - **The outcome** is the command's last `done` or `failed` event, read line
     by line (each line and all of stdout capped); its stderr goes to the log.
     A `done` counts only with exit status 0 and a target that is the chosen
@@ -731,6 +735,8 @@ Known limits of the channel, not yet handled:
   made an install happen on a Mac whose matching system Python came earlier
   on PATH and had needed neither the shim nor a download, and it made a run
   fail where no uv-installed Python matched and uv could not download one.
+  PR 8's fix round 2 added `--managed-python` to New workspace's find, and
+  its fix round 2b took it out again, for the same two reasons.
   Open: the install's lookup is by PATH, and a PATH changed for uv would
   reach the harness and the agents it starts.
 - **The macOS shim.** On macOS 78 files in `/usr/bin` (`git`, `python3`,
