@@ -315,10 +315,17 @@ that keeps uv to the Pythons it installed, so when uv has none of the pin it
 runs each `python3.12`, `python3`, and `python` on `PATH` to ask what it is
 (on a Mac that includes `/usr/bin/python3`, the shim), and the file one names
 is started if it passes the app's checks (not the shim, not a virtual
-environment's). That is conceded under the Decisions row "macOS `/usr/bin`
+environment's). On Windows it also looks in the registry (PEP 514; uv's own
+help for `uv python` says "On Windows, the registry is also searched for
+Python executables"), so a registered Python of the pin is named and nothing
+is fetched, whatever `PATH` holds; that is reasoned from uv's documentation,
+not run. That is conceded under the Decisions row "macOS `/usr/bin`
 shim: uv" in [HANDOFF.md](../../HANDOFF.md) ("No switch", on the Human
 Owner's word); [DESIGN.md](DESIGN.md) §5 records the switch that was built
-and withdrawn, and why. Only when uv answers "No interpreter found" does
+and withdrawn, and why. Only when uv answers "No interpreter found" (matched
+on uv's words with any terminal colour removed, since your `FORCE_COLOR` or
+`CLICOLOR_FORCE` colours uv's stderr even into a pipe; the log has it
+without colour) does
 `uv python install` fetch it at Create; a fetch that fails says "uv could not
 fetch Python 3.12. Check your internet connection, then try again.", and an
 older uv that does not know a flag ends as "did not start", with the reason
@@ -339,11 +346,28 @@ and is remembered in Open Recent, is that pinned parent joined with the name
 you chose, never the path the command printed. A folder renamed into place,
 at the name or at its parent, is still not seen.
 
+A run outlives a reload of the window. The main process keeps the last run's
+record until the next Create starts: going, with what its progress line is
+worded from (the example or not, uv with the pin, the last step), then its
+outcome; the bridge's `newWorkspaceRun()` (no arguments, the app's top frame
+only) returns it. A page that loads while a run is going shows New workspace
+by itself (the page after Welcome, or the dialog over an open workspace) and
+follows the run; one that loads after a run that failed shows that failure,
+with Show log, the first time by itself and later whenever New workspace is
+opened, until you choose another folder or Create again. While a run is
+going nothing else opens a workspace: File → Open Workspace…, Open Recent's
+items, and Welcome's Open a workspace… are disabled, and the main process
+refuses them, the bridge's `chooseWorkspace()`, and a second launch's folder
+(the log names each refusal).
+
 Which Python New workspace runs, by what is on the machine (Git and the app's
 files present; "shown by" says what shows each row: a real uv here, offline,
 in a whole Create or, for a Python on `PATH` with none of uv's own, in a
-scratch run of the find; the unit tests' fake uv; or reasoning from another
-row):
+scratch run of the find; the unit tests' fake uv; reasoning from another
+row; or, for Windows's registry, reasoning from uv's documentation alone).
+The last two rows are not among the sixteen combinations: a Python in the
+Windows registry, and your own `UV_PYTHON_PREFERENCE=only-system` (or
+`UV_NO_MANAGED_PYTHON`), which the app passes on as it is:
 
 | uv | uv's own Python 3.12 | Python 3.12+ on PATH | network | Python row | ready | blocker | Create | shown by |
 |---|---|---|---|---|---|---|---|---|
@@ -351,9 +375,9 @@ row):
 | present | there | there | down | ok · uv with Python 3.12 (.python-version) | yes | none | find names uv's own Python 3.12; the build runs | run |
 | present | there | not there | up | ok · uv with Python 3.12 (.python-version) | yes | none | find names uv's own Python 3.12; the build runs | reasoned |
 | present | there | not there | down | ok · uv with Python 3.12 (.python-version) | yes | none | find names uv's own Python 3.12; the build runs | run |
-| present | not there | there | up | ok · uv with Python 3.12 (.python-version) | yes | none | find: none of uv's own, so it runs the Pythons on PATH to ask and names that one; no fetch; the app starts it if its checks accept it; the build runs | reasoned |
-| present | not there | there | down | ok · uv with Python 3.12 (.python-version) | yes | none | find: none of uv's own, so it runs the Pythons on PATH to ask and names that one; no fetch; the app starts it if its checks accept it; the build runs | run |
-| present | not there | not there | up | ok · uv with Python 3.12 (.python-version) | yes | none | find: no Python 3.12 anywhere; uv python install fetches 3.12; find names it; the build runs | test with the fake uv |
+| present | not there | there | up | ok · uv with Python 3.12 (.python-version) | yes | none | find: none of uv's own, so it runs the Pythons on PATH (on Windows, those in the registry too) to ask and names one; no fetch; the app starts it if its checks accept it; the build runs | reasoned |
+| present | not there | there | down | ok · uv with Python 3.12 (.python-version) | yes | none | find: none of uv's own, so it runs the Pythons on PATH (on Windows, those in the registry too) to ask and names one; no fetch; the app starts it if its checks accept it; the build runs | run |
+| present | not there | not there | up | ok · uv with Python 3.12 (.python-version) | yes | none | find: no Python 3.12 anywhere (uv's "No interpreter found", matched with any colour removed); uv python install fetches 3.12; find names it; the build runs | test with the fake uv |
 | present | not there | not there | down | ok · uv with Python 3.12 (.python-version) | yes | none | fetch-failed: "uv could not fetch Python 3.12. Check your internet connection, then try again." | test with the fake uv |
 | absent | there | there | up | ok · /path/to/python3 (uv not found) | yes | none | the app starts that Python itself (-I -B); the build runs | reasoned |
 | absent | there | there | down | ok · /path/to/python3 (uv not found) | yes | none | the app starts that Python itself (-I -B); the build runs | reasoned |
@@ -363,6 +387,8 @@ row):
 | absent | not there | there | down | ok · /path/to/python3 (uv not found) | yes | none | the app starts that Python itself (-I -B); the build runs | test with the fake uv |
 | absent | not there | not there | up | missing · uv not found and no Python 3.11+ on PATH | no | no-python | not offered; refused before start (no-python) | reasoned |
 | absent | not there | not there | down | missing · uv not found and no Python 3.11+ on PATH | no | no-python | not offered; refused before start (no-python) | test with the fake uv |
+| present | not there | not there; a Python 3.12 in the Windows registry | up or down | ok · uv with Python 3.12 (.python-version) | yes | none | find: none of uv's own and none on PATH, but on Windows uv also looks in the registry (PEP 514) and names the registered one; no fetch; the app starts it if its checks accept it; the build runs | reasoned from uv's documentation, not run |
+| present | there or not | not there | up | ok · uv with Python 3.12 (.python-version) | yes | none | with your own UV_PYTHON_PREFERENCE=only-system (or UV_NO_MANAGED_PYTHON): find passes over uv's own and finds none on PATH; uv python install fetches 3.12; find passes over it again; did-not-start | test with the fake uv |
 
 "Not there" for a Python on `PATH` means none of 3.12 or later: with uv, an
 older one there is asked and passed over, as none; without uv, a Python 3.11
@@ -405,7 +431,12 @@ folder `uv python dir` names in the suite's environment (or
 `UV_PYTHON_INSTALL_DIR`); without it they fail by name rather than skip. The
 suite pins itself to uv's own Python, and gives the app's find a `PATH` of
 one empty folder, so that its cases do not depend on what a row has on
-`PATH`; these are the suite's own arrangements, not a switch in the app.
+`PATH`; these are the suite's own arrangements, not a switch in the app. Its
+case with no Python of uv's own (the refused fetch) also gives that launch
+`UV_PYTHON_PREFERENCE=only-managed`, on every row: an empty `PATH` does not
+keep uv's find from a Python in the Windows registry. The other cases that
+Create have uv's own Python of the pin, which uv's default preference names
+first.
 
 ## Check it on your machine
 

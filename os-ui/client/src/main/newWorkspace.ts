@@ -13,9 +13,11 @@
  *   plants one). No switch keeps the find to uv's own Pythons (the Decisions
  *   row "macOS `/usr/bin` shim: uv"): when uv has none of the pin, find runs
  *   each python3.12, python3, and python on PATH to ask what it is, the macOS
- *   shim included; the file it names is what starts, if it passes the checks
- *   here. The file is refused if it is the macOS shim or a virtual
- *   environment's (a `pyvenv.cfg` beside it or one folder up). Only when find
+ *   shim included, and on Windows looks in the registry too (uv's own help
+ *   for `uv python`; reasoned from it, not run); the file it names is what
+ *   starts, if it passes the checks here. The file is refused if it is the
+ *   macOS shim or a virtual environment's (a `pyvenv.cfg` beside it or one
+ *   folder up). Only when find
  *   answers "No interpreter found" (its words, matched with any colour
  *   removed) does `uv python install --no-config --no-bin --no-registry
  *   <pin>` fetch it (a failure is `fetch-failed`); a usage error from an

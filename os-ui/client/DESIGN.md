@@ -90,7 +90,7 @@ uses (TypeScript, plus the Python scripts it calls); Tauri would add Rust.
 │ newWorkspace.ts  New workspace: the template's new_workspace.py, run once (§4)    │
 │ menu.ts, windowState.ts, log.ts                                                   │
 └────────────────────────────────────────────────────────────────────────────────────┘
-        │ contextBridge (preload): window.osDesktop — ten calls and this launch's token
+        │ contextBridge (preload): window.osDesktop — eleven calls and this launch's token
 ┌────────── app://superresearch-os — os-ui/frontend production build ──────────┐
 │ LIVE = dev server OR window.osDesktop present                                │
 │ Settings page (desktop only); Paper wiki iframe → app://paper-wiki/viz.html   │
@@ -619,13 +619,19 @@ Known limits of the channel, not yet handled:
     switch"; the record of the withdrawn switch is in §5): when uv has none
     of the pin, it runs each `python3.12`, `python3`, and `python` on PATH to
     ask what it is, `/usr/bin/python3`, the shim, included on a Mac, and the
-    file one names is started if it passes the app's checks. That is
+    file one names is started if it passes the app's checks. On Windows it
+    also looks in the registry (PEP 514): uv's own help for `uv python` says
+    "On Windows, the registry is also searched for Python executables", so a
+    registered Python of the pin is named and nothing is fetched, whatever
+    PATH holds (reasoned from uv's documentation, not run). That is
     conceded under the same row. The file is refused if it is the macOS
     shim, a virtual environment's (a `pyvenv.cfg` beside it or one folder
     up), or not one absolute executable file. Only when uv answers that it
     found no Python of the pin ("No interpreter found for Python <pin> in
     managed installations or search path", or the one place a preference
-    leaves) does `uv python install --no-config --no-bin --no-registry <pin>`
+    leaves; matched on uv's words with any terminal colour removed, since a
+    person's `FORCE_COLOR` or `CLICOLOR_FORCE` colours uv's stderr even into
+    a pipe, and logged without it) does `uv python install --no-config --no-bin --no-registry <pin>`
     fetch it (the wait line names the pin), then find asks again. A fetch
     that fails starts nothing and has its own outcome (`fetch-failed`, with
     the pin). An answer that is uv's usage error (a flag an older uv does not
@@ -660,10 +666,31 @@ Known limits of the channel, not yet handled:
     folder renamed into the name or the parent after the command's own move
     is not seen (the template's README, "replaced afterwards"). No terminal
     event is `did-not-start`. A run that opens nothing sends its outcome last
-    as progress (`ended`): a page reloaded during the run, which Choose… or
-    Create answers `busy`, shows the run as going (the wait line, its
-    controls off), follows its progress, and shows that outcome when it
-    comes.
+    as progress (`ended`), for a page that follows it.
+  - **The run's record** is kept in the main process from a Create until the
+    next Create starts, however often it is read: going, with the facts the
+    page words its progress from (the example or not, uv with the pin or a
+    system Python, the last step, opening), then its outcome. The bridge's
+    `newWorkspaceRun()` (no arguments, the app's top frame only) returns it.
+    The form asks when it mounts, as a page and as a dialog: a run going is
+    followed, worded from its facts, with its controls off; a failure shows
+    with Show log while the run's folder is still the one chosen (once
+    another is chosen the answer is none, as Choose… clears the failure the
+    page showed). After a load the page shows the form by itself, S2 on the
+    first-run page and the dialog over an open workspace, when a run is going
+    or ended in a failure no page has been given: the main process marks a
+    failure given when it answers it, so a later reload shows Welcome (or the
+    workspace), and the failure shows again when the form is opened, until
+    another folder is chosen or the next Create. An answer marks it even if
+    the page that asked is replaced before it draws.
+  - **Nothing else opens a workspace during a run** (`openRoutes`,
+    `workspace.ts`): File → Open Workspace… and the bridge's
+    `chooseWorkspace()` (Welcome's Open a workspace…, the folder buttons)
+    answer canceled and `busy`, which every page shows as nothing, and look
+    again after the picker and the trust question; an Open Recent item and a
+    second launch's folder open nothing. The log names each refusal. Open
+    Workspace…, Open Recent's items, and Welcome's Open a workspace… are
+    disabled meanwhile; New Workspace… stays, and shows the run.
   - **One run at a time.** Quitting during a run is held, every quit and the
     last window's close alike, until the stop has ended: it waits 30 s for
     the run, then sends SIGTERM to the program (the Python itself, or uv's
@@ -913,7 +940,7 @@ use, and where the environment came from.
 interface DesktopBridge {
   readonly token: string;                             // this launch's endpoint token
   info(): Promise<DesktopInfo>;                       // versions, platform, folder, problem, Python, env source, last run
-  chooseWorkspace(): Promise<WorkspaceChoice>;        // native dialog, trust prompt, validate, switch
+  chooseWorkspace(): Promise<WorkspaceChoice>;        // native dialog, trust prompt, validate, switch; during a New workspace run, canceled and busy (§4)
   regenerate(): Promise<SnapshotEvent>;               // one generator run
   doctor(): Promise<DoctorReport>;                    // §8
   onSnapshot(cb: (e: SnapshotEvent) => void): () => void;
@@ -922,6 +949,7 @@ interface DesktopBridge {
   createWorkspace(request: { example: boolean }): Promise<CreateOutcome>;  // run new_workspace.py there; open what it made
   onCreateProgress(cb: (p: CreateProgress) => void): () => void;  // started, each step and note, opening; ended (a run that opened nothing, its outcome)
   showLog(): Promise<void>;                           // New workspace's Show log: as Help → Show Log File
+  newWorkspaceRun(): Promise<NewWorkspaceRun>;        // New workspace's record of its last run (§4): none, going with its facts, or ended with its outcome; no arguments
 }
 ```
 

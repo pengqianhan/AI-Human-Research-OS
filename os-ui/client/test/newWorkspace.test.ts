@@ -486,6 +486,20 @@ describe("New workspace: the command line and its environment", () => {
     for (const logs of [usage.logs, offline.logs]) assert.deepEqual(logs.filter((line) => line.includes("\u001b")), []);
   });
 
+  test("with the person's own UV_PYTHON_PREFERENCE=only-system or UV_NO_MANAGED_PYTHON and no system Python of the pin: find, fetch, find again, then did-not-start; the variable is passed on as it is", async () => {
+    // uv 0.12.13's words with either variable and no Python of the pin on PATH (a scratch run of the find).
+    const none: UvAnswer = { code: 2, stderr: "error: No interpreter found for Python 3.12 in search path\n" };
+    for (const own of [{ UV_PYTHON_PREFERENCE: "only-system" }, { UV_NO_MANAGED_PYTHON: "1" }] as Record<string, string>[]) {
+      const h = await harness({ env: () => ({ PATH: "/fake/bin", ...own }) }, { uv: (args) => (args[1] === "install" ? { code: 0 } : none) });
+      const outcome = failed(await h.nw.create({ example: false }, () => {}));
+      assert.equal(outcome.reason, "did-not-start", JSON.stringify(own));
+      assert.deepEqual(h.uv.map((u) => u.args), [FIND("3.12"), ["python", "install", "--no-config", "--no-bin", "--no-registry", "3.12"], FIND("3.12")]);
+      for (const u of h.uv) for (const [key, value] of Object.entries(own)) assert.equal(u.options.env?.[key], value, `${key} reaches uv ${u.args[1]}`);
+      assert.equal(h.spawned.length, 0, "nothing starts");
+      assert.ok(h.logs.includes("new workspace: uv python find failed after the fetch: error: No interpreter found for Python 3.12 in search path"), h.logs.join("\n"));
+    }
+  });
+
   test("uv's find and fetch get the person's UV_PYTHON_PREFERENCE as it is, with the rest of uv's own variables", async () => {
     let finds = 0;
     const person = { PATH: "/fake/bin", UV_PYTHON_PREFERENCE: "only-system", UV_NO_MANAGED_PYTHON: "1", UV_PYTHON_INSTALL_DIR: "/uvpy" };

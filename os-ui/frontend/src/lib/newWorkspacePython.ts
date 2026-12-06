@@ -4,7 +4,12 @@
  * there), and the network (up, down), what the Settings Python row shows before a workspace is open, what `ready` and
  * New workspace's `blocker` say (computed here with the doctor's own rules, isReady and newWorkspaceBlocker, Git and
  * the template present), and what Create does and answers (os-ui/client/src/main/newWorkspace.ts). The client README's
- * table, under "New workspace", is this function's rows; a test holds the two equal.
+ * table, under "New workspace", is this function's rows; a test holds the two equal. uv's answers are matched on its
+ * words with any terminal colour removed (a person's FORCE_COLOR or CLICOLOR_FORCE colours them even into a pipe).
+ * Two rows follow the sixteen: on Windows uv's find also looks in the registry (PEP 514; uv's own help for
+ * `uv python`: "On Windows, the registry is also searched for Python executables"), reasoned from that documentation
+ * and not run; and the person's own UV_PYTHON_PREFERENCE=only-system or UV_NO_MANAGED_PYTHON, which the app passes on
+ * as it is.
  */
 import type { DoctorCheck, NewWorkspaceBlocker } from "./desktop";
 import { WORDS } from "./newWorkspace.ts";
@@ -19,7 +24,7 @@ export interface PythonSituation {
   network: boolean;
 }
 
-export type Evidence = "run" | "test with the fake uv" | "reasoned";
+export type Evidence = "run" | "test with the fake uv" | "reasoned" | "reasoned from uv's documentation, not run";
 
 export interface PythonOutcome {
   /** The Python row before a workspace is open: its state and its detail. */
@@ -73,9 +78,9 @@ export function pythonOutcome(s: PythonSituation, pin = "3.12"): PythonOutcome {
     ? s.managed
       ? `find names uv's own Python ${pin}; the build runs`
       : s.pathPython
-        ? `find: none of uv's own, so it runs the Pythons on PATH to ask and names that one; no fetch; the app starts it if its checks accept it; the build runs`
+        ? `find: none of uv's own, so it runs the Pythons on PATH (on Windows, those in the registry too) to ask and names one; no fetch; the app starts it if its checks accept it; the build runs`
         : s.network
-          ? `find: no Python ${pin} anywhere; uv python install fetches ${pin}; find names it; the build runs`
+          ? `find: no Python ${pin} anywhere (uv's "No interpreter found", matched with any colour removed); uv python install fetches ${pin}; find names it; the build runs`
           : `fetch-failed: "${WORDS.noFetch.replace("<pin>", pin)}"`
     : s.pathPython
       ? "the app starts that Python itself (-I -B); the build runs"
@@ -85,12 +90,47 @@ export function pythonOutcome(s: PythonSituation, pin = "3.12"): PythonOutcome {
 
 export const TABLE_HEADER = "| uv | uv's own Python 3.12 | Python 3.12+ on PATH | network | Python row | ready | blocker | Create | shown by |";
 
-/** The README's table, line by line: the header, its rule, and one row per combination. */
+/** A row after the sixteen: its first four cells as written, and what follows from them. */
+export interface SpecialRow {
+  cells: [uv: string, managed: string, pathPython: string, network: string];
+  outcome: PythonOutcome;
+}
+
+/**
+ * The two rows after the sixteen. On Windows, uv with none of its own and none on PATH still names a Python of the pin
+ * registered in the registry, so nothing is fetched (reasoned from uv's documentation, not run: there is no Windows
+ * here). With the person's own UV_PYTHON_PREFERENCE=only-system (or UV_NO_MANAGED_PYTHON) and no system Python of the
+ * pin, uv's find passes over its own, uv fetches one, and its find passes over that too: did-not-start (uv 0.12.13's
+ * words for that find, "No interpreter found for Python 3.12 in search path", seen in a scratch run).
+ */
+export function specialRows(pin = "3.12"): SpecialRow[] {
+  const ok = { row: `ok · uv with Python ${pin} (.python-version)`, ready: true, blocker: null };
+  return [
+    {
+      cells: ["present", "not there", `not there; a Python ${pin} in the Windows registry`, "up or down"],
+      outcome: {
+        ...ok,
+        create: `find: none of uv's own and none on PATH, but on Windows uv also looks in the registry (PEP 514) and names the registered one; no fetch; the app starts it if its checks accept it; the build runs`,
+        evidence: "reasoned from uv's documentation, not run",
+      },
+    },
+    {
+      cells: ["present", "there or not", "not there", "up"],
+      outcome: {
+        ...ok,
+        create: `with your own UV_PYTHON_PREFERENCE=only-system (or UV_NO_MANAGED_PYTHON): find passes over uv's own and finds none on PATH; uv python install fetches ${pin}; find passes over it again; did-not-start`,
+        evidence: "test with the fake uv",
+      },
+    },
+  ];
+}
+
+/** The README's table, line by line: the header, its rule, one row per combination, then the special rows. */
 export function pythonTable(): string[] {
   const yes = (b: boolean, on: string, off: string) => (b ? on : off);
-  const rows = situations().map((s) => {
-    const o = pythonOutcome(s);
-    return `| ${yes(s.uv, "present", "absent")} | ${yes(s.managed, "there", "not there")} | ${yes(s.pathPython, "there", "not there")} | ${yes(s.network, "up", "down")} | ${o.row} | ${yes(o.ready, "yes", "no")} | ${o.blocker ?? "none"} | ${o.create} | ${o.evidence} |`;
-  });
-  return [TABLE_HEADER, "|---|---|---|---|---|---|---|---|---|", ...rows];
+  const line = (cells: string[], o: PythonOutcome) => `| ${cells.join(" | ")} | ${o.row} | ${yes(o.ready, "yes", "no")} | ${o.blocker ?? "none"} | ${o.create} | ${o.evidence} |`;
+  const rows = situations().map((s) =>
+    line([yes(s.uv, "present", "absent"), yes(s.managed, "there", "not there"), yes(s.pathPython, "there", "not there"), yes(s.network, "up", "down")], pythonOutcome(s)),
+  );
+  return [TABLE_HEADER, "|---|---|---|---|---|---|---|---|---|", ...rows, ...specialRows().map((r) => line(r.cells, r.outcome))];
 }
