@@ -132,10 +132,12 @@ export function NewWorkspaceForm({
   const [python, setPython] = useState<{ uv: boolean; pin: string | null }>({ uv: false, pin: null });
   const [failure, setFailure] = useState<string[] | null>(null);
   const running = useRef(false);
+  /** The run going is one this page follows but did not start: its end comes as the last progress, not as an answer. */
+  const following = useRef(false);
 
   useEffect(() => onBusyChange?.(creating), [creating, onBusyChange]);
 
-  // The run's progress, as the main process sends it; only while this form's own run is going.
+  // The run's progress, as the main process sends it; only while this form's own run, or the one it follows, is going.
   useEffect(
     () =>
       desktop?.onCreateProgress((progress) => {
@@ -143,6 +145,13 @@ export function NewWorkspaceForm({
         if (progress.kind === "started") setPython({ uv: progress.uv, pin: progress.pin });
         else if (progress.kind === "step") setStep(progress.step);
         else if (progress.kind === "opening") setOpening(true);
+        else if (progress.kind === "ended" && following.current) {
+          // The followed run ended without opening a workspace: its failure, as the page that started it would show it.
+          following.current = false;
+          running.current = false;
+          setCreating(false);
+          setFailure(outcomeLines(progress.outcome));
+        }
       }),
     [],
   );
@@ -151,10 +160,21 @@ export function NewWorkspaceForm({
   const lines = folderLines(folder);
   const git = gitLine(example, report);
 
+  /** A run this page did not start is going (the window was reloaded during it): show it as going, and follow it. */
+  function followRun() {
+    following.current = true;
+    running.current = true;
+    setCreating(true);
+    setFailure(null);
+  }
+
   async function choose() {
     if (!canChange(form) || desktop === null) return;
     const choice = await desktop.chooseNewWorkspaceFolder();
-    if (choice.canceled) return; // cancelled, or a run is going (busy): the folder stays as it was
+    if (choice.canceled) {
+      if (choice.busy) followRun();
+      return; // cancelled: the folder stays as it was
+    }
     setFolder(choice.folder);
     setFailure(null);
   }
@@ -172,6 +192,8 @@ export function NewWorkspaceForm({
       // Success: the main process has opened the new workspace and the window is reloading into it; the answer
       // may never arrive, and nothing more is shown here.
       if (outcome.ok) return;
+      // Another run is going (the window was reloaded during it): this page follows that one.
+      if (outcome.reason === "busy") return followRun();
       running.current = false;
       setCreating(false);
       setFailure(outcomeLines(outcome));

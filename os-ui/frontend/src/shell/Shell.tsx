@@ -61,6 +61,11 @@ export function Shell({ state }: { state: OsState }) {
   // The desktop client's menus: Help → System and Prerequisites opens Settings; File → New Workspace… opens New
   // workspace as a dialog over this workspace (design §6 S3).
   const [newWorkspaceOpen, setNewWorkspaceOpen] = useState(false);
+  // While the dialog is open the page behind it is inert: no click or key reaches it, even after a click on the backdrop.
+  const behind = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    behind.current?.toggleAttribute("inert", newWorkspaceOpen);
+  }, [newWorkspaceOpen]);
   useEffect(
     () =>
       desktop?.onCommand((command) => {
@@ -82,6 +87,7 @@ export function Shell({ state }: { state: OsState }) {
   return (
     <ToastProvider>
       <div
+        ref={behind}
         className="grid h-screen overflow-hidden transition-[grid-template-columns] duration-200"
         style={{ gridTemplateColumns: `${layout.sidebarCollapsed ? "var(--sbw-collapsed)" : "var(--sbw)"} minmax(0, 1fr)` }}
       >
