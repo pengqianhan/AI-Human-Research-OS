@@ -28,7 +28,7 @@ import {
   templateFolder,
 } from "../src/main/newWorkspace.ts";
 import type { NewWorkspaceDeps } from "../src/main/newWorkspace.ts";
-import { runnerProbe, which } from "../src/main/python.ts";
+import { runnerProbe } from "../src/main/python.ts";
 import { MARKERS } from "../src/main/workspace.ts";
 import { tempTree, WORKSPACE_FILES } from "./helpers.ts";
 
@@ -118,8 +118,11 @@ const FAKE_PYTHON = "/fake/py/bin/python3.12";
 /** How the fake uv answers one of its commands: an exit code and stdout, or `hold` (the test ends it). */
 type UvAnswer = { code: number | null; stdout?: string; stderr?: string } | "hold";
 const uvHasThePin = (args: string[]): UvAnswer => (args[1] === "find" ? { code: 0, stdout: `${FAKE_PYTHON}\n` } : { code: 0 });
-/** uv 0.12.13's answer when it has no Python of the pin of its own (`--managed-python`). */
-const noSuchPython = (pin: string): UvAnswer => ({ code: 2, stderr: `error: No interpreter found for Python ${pin} in managed installations\n` });
+/** uv 0.12.13's answer when it finds no Python of the pin, of its own or on PATH. */
+const noSuchPython = (pin: string): UvAnswer => ({ code: 2, stderr: `error: No interpreter found for Python ${pin} in managed installations or search path\n` });
+
+/** The find's argument list after the program: no switch of any spelling (the Decisions row "macOS `/usr/bin` shim: uv"). */
+const FIND = (pin: string) => ["python", "find", "--no-project", "--no-config", "--system", pin];
 
 /** The chosen folder as the app opens it: its parent's real path (pinned when chosen) joined with its name. */
 const pinned = (target: string): string => join(realpathSync.native(dirname(target)), basename(target));
@@ -400,10 +403,10 @@ describe("New workspace: refused before anything starts", () => {
 });
 
 describe("New workspace: the command line and its environment", () => {
-  test("with uv: `uv python find --system --managed-python` with the template's pin names the Python, and the app starts that file with -I -B", async () => {
+  test("with uv: `uv python find --system` with the template's pin names the Python, and the app starts that file with -I -B", async () => {
     const h = await harness();
     const { outcome, child } = await started(h, true);
-    assert.deepEqual(h.uv.map((u) => [u.command, ...u.args]), [["/fake/bin/uv", "python", "find", "--no-project", "--no-config", "--system", "--managed-python", "3.12"]]);
+    assert.deepEqual(h.uv.map((u) => [u.command, ...u.args]), [["/fake/bin/uv", ...FIND("3.12")]]);
     assert.equal(dirname(String(h.uv[0]!.options.cwd)), h.userData, "found from the start folder");
     const run = h.spawned[0]!;
     assert.equal(run.command, FAKE_PYTHON);
@@ -420,9 +423,9 @@ describe("New workspace: the command line and its environment", () => {
     const h = await harness({}, { pin: "3.13", uv: (args) => (args[1] === "install" ? { code: 0 } : ++finds === 1 ? noSuchPython("3.13") : { code: 0, stdout: `${FAKE_PYTHON}\n` }) });
     const { outcome, child } = await started(h);
     assert.deepEqual(h.uv.map((u) => u.args), [
-      ["python", "find", "--no-project", "--no-config", "--system", "--managed-python", "3.13"],
+      FIND("3.13"),
       ["python", "install", "--no-config", "--no-bin", "--no-registry", "3.13"],
-      ["python", "find", "--no-project", "--no-config", "--system", "--managed-python", "3.13"],
+      FIND("3.13"),
     ]);
     assert.equal(h.spawned[0]!.command, FAKE_PYTHON);
     await child.end(1);
@@ -440,7 +443,7 @@ describe("New workspace: the command line and its environment", () => {
   test("only uv's \"No interpreter found\" makes a fetch; a usage error of the find or the fetch (a flag an older uv does not know) is did-not-start, and the log says so", async () => {
     const usage = (flag: string, sub: string): UvAnswer => ({ code: 2, stderr: `error: unexpected argument '${flag}' found\n\nUsage: uv python ${sub} [OPTIONS] [REQUEST]\n\nFor more information, try '--help'.\n` });
     const cases: [string, (args: string[]) => UvAnswer, number][] = [
-      ["the find does not know --managed-python", (args) => (args[1] === "find" ? usage("--managed-python", "find") : { code: 0 }), 1],
+      ["the find does not know --no-project", (args) => (args[1] === "find" ? usage("--no-project", "find") : { code: 0 }), 1],
       ["the find fails some other way", (args) => (args[1] === "find" ? { code: 2, stderr: "error: something else went wrong\n" } : { code: 0 }), 1],
       ["the fetch does not know --no-bin", (args) => (args[1] === "find" ? noSuchPython("3.12") : usage("--no-bin", "install")), 2],
     ];
@@ -454,13 +457,30 @@ describe("New workspace: the command line and its environment", () => {
     }
   });
 
-  test("uv's find and fetch get no UV_PYTHON_PREFERENCE, which uv refuses beside --managed-python; the command keeps the rest", async () => {
-    const h = await harness({ env: () => ({ PATH: "/fake/bin", UV_PYTHON_PREFERENCE: "only-system", uv_python_preference: "only-system", UV_PYTHON_INSTALL_DIR: "/uvpy" }) });
+  test("uv's find and fetch get the person's UV_PYTHON_PREFERENCE as it is, with the rest of uv's own variables", async () => {
+    let finds = 0;
+    const person = { PATH: "/fake/bin", UV_PYTHON_PREFERENCE: "only-system", UV_NO_MANAGED_PYTHON: "1", UV_PYTHON_INSTALL_DIR: "/uvpy" };
+    const h = await harness({ env: () => person }, { uv: (args) => (args[1] === "install" ? { code: 0 } : ++finds === 1 ? noSuchPython("3.12") : { code: 0, stdout: `${FAKE_PYTHON}\n` }) });
     const { outcome, child } = await started(h);
-    const uvEnv = h.uv[0]!.options.env!;
-    assert.equal(uvEnv.UV_PYTHON_PREFERENCE, undefined);
-    assert.equal(uvEnv.uv_python_preference, undefined);
-    assert.equal(uvEnv.UV_PYTHON_INSTALL_DIR, "/uvpy");
+    assert.equal(h.uv.length, 3, "find, fetch, find");
+    for (const call of h.uv) {
+      const env = call.options.env!;
+      assert.deepEqual([env.UV_PYTHON_PREFERENCE, env.UV_NO_MANAGED_PYTHON, env.UV_PYTHON_INSTALL_DIR], ["only-system", "1", "/uvpy"], call.args.join(" "));
+    }
+    await child.end(1);
+    await outcome;
+  });
+
+  test("the find carries no switch that keeps uv to its own Pythons, as an argument or as a variable the app sets", async () => {
+    const h = await harness({ env: () => ({ PATH: "/fake/bin", UV_PYTHON_INSTALL_DIR: "/uvpy" }) });
+    const { outcome, child } = await started(h);
+    const find = h.uv[0]!;
+    assert.deepEqual(find.args, FIND("3.12"));
+    for (const spelling of ["--managed-python", "--no-managed-python", "--python-preference", "--python-downloads"]) {
+      assert.ok(!find.args.some((arg) => arg === spelling || arg.startsWith(`${spelling}=`)), spelling);
+    }
+    const added = Object.keys(find.options.env!).filter((key) => /^uv_/i.test(key) && !["UV_PYTHON_INSTALL_DIR"].includes(key));
+    assert.deepEqual(added, [], "no UV_* variable the person did not set");
     await child.end(1);
     await outcome;
   });
@@ -995,8 +1015,11 @@ describe("New workspace: one real build into the test's own folder", () => {
     assemble(REPO, template, readManifest(REPO)); // what new_workspace.py opens, without the example's bundle
     const git = await findGit({ env: process.env, probe: runnerProbe(processRunner(process.env), root) });
     assert.ok(git, "this test needs Git 2.45 or later on PATH (never the macOS shim)");
-    // The children's environment, a real Git's folder first: the app's lookup and the command's both search it.
-    const env = { ...process.env, PATH: [dirname(git), process.env.PATH ?? ""].join(delimiter) };
+    // The children's environment, a real Git's folder first: the app's lookup and the command's both search it. With
+    // UV_PYTHON_PREFERENCE=only-managed, for this test's children only (the app sets no such switch), uv's find never
+    // runs a Python on PATH to ask what it is: this PATH is not the test's own, and on a Mac it holds the
+    // /usr/bin/python3 shim.
+    const env = { ...process.env, PATH: [dirname(git), process.env.PATH ?? ""].join(delimiter), UV_PYTHON_PREFERENCE: "only-managed" };
     const target = join(root, "made", "workspace");
     mkdirSync(dirname(target));
     // A `.venv` in the fourth folder above the start folders, whose interpreter leaves a mark when anything runs it (on
@@ -1048,7 +1071,7 @@ describe("New workspace: one real build into the test's own folder", () => {
     t.diagnostic(`the program that ran new_workspace.py: ${real}`);
     assert.doesNotMatch(basename(real), /^uv(\.exe)?$/i, "started directly, not through uv");
     const find = ran.find((r) => r.args[0] === "python" && r.args[1] === "find");
-    if (find !== undefined) assert.ok(find.args.includes("--managed-python"), `uv's find asks only uv's own Pythons: ${find.args.join(" ")}`);
+    if (find !== undefined) assert.deepEqual(find.args, FIND(readFileSync(join(template, ".python-version"), "utf8").trim()), "the app's find carries no switch");
     assert.ok(!real.startsWith(realpathSync(venv) + sep), `not the planted .venv's: ${real}`);
     assert.equal(ran.filter((r) => r.args[1] === "install").length, 0, "the pinned Python was found, not fetched");
     assert.equal(outcome.ok, true, `needs uv with the pinned Python (or Python 3.12) and Git 2.45 or later: ${JSON.stringify(outcome)}\n${logs.join("\n")}`);
@@ -1061,57 +1084,6 @@ describe("New workspace: one real build into the test's own folder", () => {
     assert.equal(progress.at(0)?.kind, "started");
     assert.deepEqual(progress.at(-1), { kind: "opening" });
   });
-});
-
-describe("New workspace: the real uv's find, with a Python planted on PATH", () => {
-  // Fix round 2, part 2: without --managed-python, uv ran each python3.12, python3, and python on PATH to ask what it
-  // was, when it had none of its own. uv here sees a PATH of this test's folders only, and an empty install folder.
-  test(
-    "uv has no Python of its own: the planted PATH Python is never run, and the outcome is the fetch's failure (the fetch refused here)",
-    { skip: process.platform === "win32" ? "a planted interpreter on Windows must be an .exe; none is made honestly here" : false, timeout: 60_000 },
-    async () => {
-      const uv = which("uv", process.env.PATH ?? "", process.platform);
-      assert.ok(uv, "this test needs uv on PATH");
-      const root = tempTree({ "template/os-ui/workspace-template/new_workspace.py": "# the command\n", "template/.python-version": "3.12\n" });
-      const bin = join(root, "bin");
-      const installs = join(root, "installs");
-      const marker = join(root, "planted-python-ran");
-      for (const dir of [bin, installs, join(root, "made")]) mkdirSync(dir, { recursive: true });
-      symlinkSync(uv, join(bin, "uv"));
-      for (const name of ["python3.12", "python3", "python"]) {
-        writeFileSync(join(bin, name), `#!/bin/sh\necho "$0" >> '${marker}'\nexit 1\n`);
-        chmodSync(join(bin, name), 0o755);
-      }
-      const env: NodeJS.ProcessEnv = { PATH: bin, HOME: process.env.HOME ?? root, UV_PYTHON_INSTALL_DIR: installs, UV_CACHE_DIR: join(root, "uvcache"), UV_OFFLINE: "1" };
-      const calls: string[][] = [];
-      const logs: string[] = [];
-      const target = join(root, "made", "workspace");
-      const nw = new NewWorkspace({
-        platform: process.platform,
-        template: join(root, "template"),
-        userData: join(root, "userData"),
-        env: () => env,
-        chooseFolder: async () => target,
-        open: async () => null,
-        log: (line) => logs.push(line),
-        findGit: async () => "/fake/git",
-        gitVersion: async () => "git version 2.47.1",
-        spawn: ((command: string, args: readonly string[], options: SpawnOptions) => {
-          calls.push([...args]);
-          // Never a fetch here: a program that exits 3 stands in for it.
-          if (args[0] === "python" && args[1] === "install") return nodeSpawn(process.execPath, ["-e", "process.exit(3)"], { ...options, env: { ...options.env, ELECTRON_RUN_AS_NODE: "1" } });
-          return nodeSpawn(command, [...args], options);
-        }) as NewWorkspaceDeps["spawn"],
-      });
-      await nw.choose();
-      const outcome = failed(await nw.create({ example: false }, () => {}));
-      assert.equal(existsSync(marker) ? readFileSync(marker, "utf8") : "", "", "a Python on PATH was run");
-      assert.deepEqual({ reason: outcome.reason, pin: outcome.fields.pin }, { reason: "fetch-failed", pin: "3.12" }, logs.join("\n"));
-      assert.deepEqual(calls.map((c) => c.slice(0, 2).join(" ")), ["python find", "python install"]);
-      assert.ok(calls[0]!.includes("--managed-python"));
-      assert.equal(existsSync(target), false, "nothing at the chosen folder");
-    },
-  );
 });
 
 /**
@@ -1133,7 +1105,16 @@ test(
     assemble(REPO, template, readManifest(REPO));
     const git = await findGit({ env: process.env, probe: runnerProbe(processRunner(process.env), root) });
     assert.ok(git, "this test needs Git 2.45 or later on PATH (never the macOS shim)");
-    const env: NodeJS.ProcessEnv = { ...process.env, PATH: [dirname(git), process.env.PATH ?? ""].join(delimiter), UV_PYTHON_INSTALL_DIR: installs, UV_PYTHON_BIN_DIR: bins };
+    // UV_PYTHON_PREFERENCE=only-managed, for this test's children only (the app sets no switch): a runner's Python on
+    // PATH would otherwise answer the find, and the fetch would never run. With it and an empty install folder, the find
+    // answers "No interpreter found" (seen with uv 0.12.13, a Python planted on a scratch PATH never run).
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      PATH: [dirname(git), process.env.PATH ?? ""].join(delimiter),
+      UV_PYTHON_INSTALL_DIR: installs,
+      UV_PYTHON_BIN_DIR: bins,
+      UV_PYTHON_PREFERENCE: "only-managed",
+    };
     // The two settings that would refuse the download itself, should the runner carry them.
     delete env.UV_OFFLINE;
     delete env.UV_PYTHON_DOWNLOADS;

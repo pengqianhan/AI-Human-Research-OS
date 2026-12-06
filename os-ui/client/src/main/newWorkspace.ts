@@ -7,18 +7,20 @@
  * - The template is the installer's `workspace-template/` beside app.asar, or
  *   `out/workspace-template/` in a development run (scripts/build.mjs).
  * - The Python, with uv: `uv python find --no-project --no-config --system
- *   --managed-python <pin>` names a file and the app starts that file itself
- *   with `-I -B`. `--system` passes over every virtual environment, so a
- *   `.venv` in the start folder or any folder above it does not choose it (a
- *   real-build test plants one); `--managed-python` asks only uv's own
- *   Pythons, so no Python on PATH is run to ask what it is (a real-uv test
- *   plants one). The file is refused if it is the macOS shim or a virtual
+ *   <pin>` names a file and the app starts that file itself with `-I -B`.
+ *   `--system` passes over every virtual environment, so a `.venv` in the
+ *   start folder or any folder above it does not choose it (a real-build test
+ *   plants one). No switch keeps the find to uv's own Pythons (the Decisions
+ *   row "macOS `/usr/bin` shim: uv"): when uv has none of the pin, find runs
+ *   each python3.12, python3, and python on PATH to ask what it is, the macOS
+ *   shim included, and the file one names is what starts, if it passes the
+ *   checks here. The file is refused if it is the macOS shim or a virtual
  *   environment's (a `pyvenv.cfg` beside it or one folder up). Only when find
- *   answers that uv has none of the pin does `uv python install --no-config
+ *   answers "No interpreter found" does `uv python install --no-config
  *   --no-bin --no-registry <pin>` fetch it (a failure is `fetch-failed`); a
  *   usage error from an older uv is `did-not-start`. uv's find and fetch get
- *   the children's environment without UV_PYTHON_PREFERENCE, which uv refuses
- *   beside the flag. Without uv, a system Python of 3.12 or later. It starts
+ *   the children's environment as it is. Without uv, a system Python of 3.12
+ *   or later. It starts
  *   in a new empty folder under the app's own `userData`, never inside a
  *   workspace, the checkout, or the system's temporary folder, with no
  *   `VIRTUAL_ENV` or `CONDA_PREFIX` in its environment. What still steers it:
@@ -423,18 +425,12 @@ export function uvUsageError(stderr: string): boolean {
   return /^error: unexpected argument '/m.test(stderr) || /^Usage: uv /m.test(stderr);
 }
 
-/** uv's find answered that it has no Python of the request (and, with --managed-python, none of its own). */
+/**
+ * uv's find answered that it has no Python of the request, in whatever places it looked ("in managed installations or
+ * search path", or one of the two when a preference narrows it; uv 0.12.13).
+ */
 export function uvHasNoSuchPython(stderr: string): boolean {
   return /^error: No interpreter found for Python /m.test(stderr);
-}
-
-/**
- * The environment of uv's own find and fetch: the children's, without UV_PYTHON_PREFERENCE, which uv refuses beside
- * --managed-python ("the argument `--managed-python` cannot be used with `--python-preference`", uv 0.12.13); the flag
- * decides what the variable would.
- */
-export function uvEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return Object.fromEntries(Object.entries(env).filter(([key]) => key.toUpperCase() !== "UV_PYTHON_PREFERENCE"));
 }
 
 type Timers = { setTimeout: (fn: () => void, ms: number) => unknown; clearTimeout: (handle: unknown) => void };
@@ -652,25 +648,24 @@ export class NewWorkspace {
   /**
    * With uv: the pinned Python as a file the app starts itself, with -I -B. `uv python find --system` passes over
    * every virtual environment, the `.venv` of the start folder and of every folder above it included (seen with uv
-   * 0.12.13: `uv run`, with `--isolated` or `--managed-python` too, started such a `.venv`'s interpreter); and
-   * `--managed-python` asks only uv's own Pythons, so no Python on PATH is run to ask what it is (without it, uv ran
-   * each python3.12 on PATH when it had none of its own). Only when find answers that uv has no Python of the pin does
+   * 0.12.13: `uv run`, even with `--isolated`, started such a `.venv`'s interpreter). It carries no switch that keeps
+   * it to uv's own Pythons: when uv has none of the pin, it runs the Pythons on PATH to ask what they are (conceded
+   * under the Decisions row "macOS `/usr/bin` shim: uv"). Only when find answers that uv has no Python of the pin does
    * `uv python install` fetch one, and find ask again; a fetch that fails is `fetch-failed`. A usage error (a flag this
    * uv does not know) or any other answer is `did-not-start`. Each is the run's child while it runs, so a quit stops
    * it too.
    */
   private async uvPython(uv: string, pin: string, cwd: string, env: NodeJS.ProcessEnv, state: RunState): Promise<PythonAnswer> {
-    const uvEnv = uvEnvironment(env);
-    const find = [uv, "python", "find", "--no-project", "--no-config", "--system", "--managed-python", pin];
-    let found = await this.uvCommand(find, cwd, uvEnv);
+    const find = [uv, "python", "find", "--no-project", "--no-config", "--system", pin];
+    let found = await this.uvCommand(find, cwd, env);
     if (found.code !== 0) {
       if (state.quitting) return { reason: "stopped" };
       if (!uvHasNoSuchPython(found.stderr)) {
         this.deps.log(`new workspace: ${uvUsageError(found.stderr) ? "uv did not know a flag of `uv python find`" : "uv python find failed"}: ${firstLine(found.stderr)}`);
         return { reason: "did-not-start" };
       }
-      this.deps.log(`new workspace: uv has no Python ${pin} of its own; fetching it`);
-      const fetched = await this.uvCommand([uv, "python", "install", "--no-config", "--no-bin", "--no-registry", pin], cwd, uvEnv);
+      this.deps.log(`new workspace: uv found no Python ${pin}; fetching it`);
+      const fetched = await this.uvCommand([uv, "python", "install", "--no-config", "--no-bin", "--no-registry", pin], cwd, env);
       if (state.quitting) return { reason: "stopped" };
       if (fetched.code !== 0) {
         if (uvUsageError(fetched.stderr)) {
@@ -680,7 +675,7 @@ export class NewWorkspace {
         this.deps.log(`new workspace: uv could not fetch Python ${pin} (exit ${fetched.code}): ${firstLine(fetched.stderr)}`);
         return { reason: "fetch-failed" };
       }
-      found = await this.uvCommand(find, cwd, uvEnv);
+      found = await this.uvCommand(find, cwd, env);
     }
     if (found.code !== 0) {
       this.deps.log(`new workspace: uv python find failed after the fetch: ${firstLine(found.stderr)}`);
