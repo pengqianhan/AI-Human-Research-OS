@@ -9,7 +9,7 @@
  * the main process's chooser returned, Create carries `{ example }` alone, and
  * only the main process opens what it made (the window then reloads into it).
  */
-import type { CreateFailure, CreateOutcome, CreateRequest, DoctorReport, FolderFacts } from "./desktop";
+import type { CreateFailure, CreateOutcome, CreateRequest, DoctorReport, FolderFacts, NewWorkspaceRun } from "./desktop";
 import { failureLines, ruleLines, SILENT, WORDS } from "./newWorkspace.ts";
 
 /** A sentence with its install link (a row's own `help`), or none. */
@@ -57,12 +57,13 @@ export function blockerLine(report: DoctorReport | null): BlockLine | null {
  * S1's two buttons. New workspace… needs the check's answer and no blocker;
  * Open a workspace… is disabled only when the Python row is `missing` (a
  * workspace opens on Python 3.11, so an old Python, an old Git, or a missing
- * template leaves it enabled).
+ * template leaves it enabled), or while a New workspace run is going
+ * (`runGoing`), when the main process refuses it.
  */
-export function welcomeButtons(report: DoctorReport | null): { newDisabled: boolean; openDisabled: boolean } {
+export function welcomeButtons(report: DoctorReport | null, runGoing = false): { newDisabled: boolean; openDisabled: boolean } {
   return {
     newDisabled: report === null || report.newWorkspace.blocker !== null,
-    openDisabled: report !== null && report.checks.some((c) => c.id === "python" && c.state === "missing"),
+    openDisabled: runGoing || (report !== null && report.checks.some((c) => c.id === "python" && c.state === "missing")),
   };
 }
 
@@ -150,6 +151,50 @@ export function outcomeLines(outcome: CreateOutcome): string[] | null {
   if (outcome.ok) return null;
   if (SILENT.has(outcome.reason)) return null;
   return failureLines(outcome);
+}
+
+/**
+ * Whether a page that has just loaded shows New workspace by itself (S2 on the first-run page, the dialog over an open
+ * workspace), so that a person need not click to find out: a run is going, or one ended in a failure, with sentences,
+ * that no page has been given yet. A made workspace that opened shows nothing.
+ */
+export function opensByItself(run: NewWorkspaceRun | null): boolean {
+  if (run === null || run.state === "none") return false;
+  if (run.state === "going") return true;
+  return !run.given && outcomeLines(run.outcome) !== null;
+}
+
+/** What the form shows of a run it did not start, every part from the run's own record. */
+export interface FormFromRun {
+  /** The folder Create uses now, as the chooser's facts. */
+  folder: FolderFacts | null;
+  example: boolean;
+  python: { uv: boolean; pin: string | null };
+  step: string | null;
+  opening: boolean;
+  /** Going: the form shows its progress and follows it; else `failure` holds the outcome's sentences. */
+  going: boolean;
+  failure: string[] | null;
+}
+
+/**
+ * The form's state from the main process's record of the last run, when the form opens (or a Create or Choose… answers
+ * busy): going, worded from the run's facts and never from the form's defaults; or ended in a failure, shown with Show
+ * log as the page that started it showed it. Null when there is nothing to show (no run, or a made workspace that
+ * opened), and the form keeps its own state.
+ */
+export function formFromRun(run: NewWorkspaceRun | null): FormFromRun | null {
+  if (run === null || run.state === "none") return null;
+  const base = {
+    folder: run.folder,
+    example: run.facts.example,
+    python: run.facts.python ?? { uv: false, pin: null },
+    step: run.facts.step,
+    opening: run.facts.opening,
+  };
+  if (run.state === "going") return { ...base, going: true, failure: null };
+  const failure = outcomeLines(run.outcome);
+  return failure === null ? null : { ...base, going: false, failure };
 }
 
 /** Home's line when the workspace has no project and nothing unregistered (S6). */

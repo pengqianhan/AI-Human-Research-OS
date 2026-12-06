@@ -49,8 +49,16 @@
  * - What opens, and then joins Open Recent so its trust question is skipped
  *   (design §5.8 f), is this process's own string for it, the pinned parent
  *   joined with the chosen name, never the command's. A run that opens
- *   nothing sends its outcome last as progress (`ended`), for a page reloaded
- *   during the run, which follows it without having asked for it.
+ *   nothing sends its outcome last as progress (`ended`), for a page that
+ *   follows it.
+ * - The run's record (runRecord) is kept here from its Create until the next
+ *   Create starts, however often it is read: going, with the facts a page
+ *   words its progress from (the example or not, uv with the pin or a system
+ *   Python, the last step), then its outcome, and whether a page was given
+ *   that. A page asks for it when it loads, so a reload during a run follows
+ *   the run, and one after it shows the outcome; a failure only while its
+ *   folder is still the one chosen. While a run is `going`, index.ts refuses
+ *   every other way of opening a workspace.
  * - On quit during a run, the quit is held (holdQuit) until stop() resolves:
  *   wait for the run, then SIGTERM, then wait more than the command's Git
  *   deadline before SIGKILL (the template's README, "Git"). That run opens
@@ -76,6 +84,8 @@ import type {
   FolderChoice,
   FolderFacts,
   FolderRule,
+  NewWorkspaceRun,
+  RunFacts,
 } from "../../../frontend/src/lib/desktop.ts";
 import { WORDS as PREREQ_WORDS } from "../../../frontend/src/lib/prerequisites.ts";
 import { findGit } from "./codeView.ts";
@@ -463,6 +473,8 @@ export interface NewWorkspaceDeps {
   /** Opens a workspace without the trust question; null when it opened, else the problem. */
   open: (dir: string) => Promise<string | null>;
   log: (line: string) => void;
+  /** Called when a run starts and when it ends (the menu's Open items follow `going`). */
+  changed?: () => void;
   /** Overrides for tests. */
   spawn?: Spawn;
   findGit?: (env: NodeJS.ProcessEnv, probe: Probe) => Promise<string | null>;
@@ -500,17 +512,31 @@ interface RunState {
   released: boolean;
 }
 
-/** The folder the chooser returned, and the real path of its parent taken then (the pinned parent), or null. */
+/** The folder the chooser returned, the real path of its parent taken then (the pinned parent) or null, and the facts the page was shown. */
 interface Chosen {
   path: string;
   pinnedParent: string | null;
+  facts: FolderFacts;
 }
 
-/** New workspace for one window: the chosen folder, one run at a time, the stop on quit. */
+/**
+ * The last run, kept until the next Create starts: the choice it used, its facts, its outcome once it has one, and
+ * whether a page was given that.
+ */
+interface LastRun {
+  chosen: Chosen;
+  facts: RunFacts;
+  outcome: CreateOutcome | null;
+  given: boolean;
+}
+
+/** New workspace for one window: the chosen folder, one run at a time and its record, the stop on quit. */
 export class NewWorkspace {
   private chosen: Chosen | null = null;
   private active: ActiveRun | null = null;
   private busy = false;
+  /** The last run's record (runRecord), from its Create until the next Create starts: not cleared by being read. */
+  private last: LastRun | null = null;
   /** The run in progress, from its first check to its outcome: stop() waits for it. */
   private work: Promise<CreateOutcome> | null = null;
   /** That run's state, while it is going. */
@@ -534,9 +560,35 @@ export class NewWorkspace {
     if (this.busy) return { canceled: true, busy: true };
     if (picked === null || picked === "" || !isAbsolute(picked) || picked.includes("\0")) return { canceled: true };
     // The parent's real path, pinned now with the facts the page shows: Create and the open hold to it.
-    this.chosen = { path: picked, pinnedParent: realOrNull(dirname(picked)) };
     const places: Places = { tempRoots: temporaryRoots(this.deps.env(), this.deps.platform), platform: this.deps.platform };
-    return { canceled: false, folder: lookAtFolder(picked, places).facts };
+    const facts = lookAtFolder(picked, places).facts;
+    this.chosen = { path: picked, pinnedParent: realOrNull(dirname(picked)), facts };
+    return { canceled: false, folder: facts };
+  }
+
+  /** Whether a run is going, from Create's first check to its outcome: every other way of opening a workspace waits for it. */
+  get going(): boolean {
+    return this.busy;
+  }
+
+  /**
+   * The last run's record, for a page that has just loaded (or opened the form): none; going, with the facts its
+   * progress is worded from; or ended, with its outcome. It lasts until the next Create starts, however often it is
+   * read. `folder` is the chooser's facts for the run's folder. A failure is answered only while that choice is still
+   * the one Create would use: once the person chooses again (the form's Choose… clears the failure it showed), the
+   * answer is none, so no failure shows beside a folder it was not about. An answer that carries a failure gives it:
+   * `given` says whether one had before.
+   */
+  runRecord(): NewWorkspaceRun {
+    const last = this.last;
+    if (last === null) return { state: "none" };
+    const facts: RunFacts = { ...last.facts, python: last.facts.python === null ? null : { ...last.facts.python } };
+    const folder = last.chosen.facts;
+    if (last.outcome === null) return { state: "going", facts, folder };
+    if (!last.outcome.ok && this.chosen !== last.chosen) return { state: "none" };
+    const given = last.given;
+    if (!last.outcome.ok) last.given = true;
+    return { state: "ended", facts, folder, outcome: last.outcome, given };
   }
 
   /** Makes a workspace in the chosen folder and opens it. `request` is the renderer's, checked here. */
@@ -549,18 +601,39 @@ export class NewWorkspace {
     this.busy = true;
     const state: RunState = { quitting: false, stopping: null, released: false };
     this.current = state;
-    const work = this.make(chosen, request.example, progress, state);
+    // The run's own record, in place of the last one: its facts as they come, before any page hears them.
+    const last: LastRun = { chosen, facts: { example: request.example, python: null, step: null, opening: false }, outcome: null, given: false };
+    this.last = last;
+    const tell = (event: CreateProgress) => {
+      if (event.kind === "started") last.facts.python = { uv: event.uv, pin: event.pin };
+      else if (event.kind === "step") last.facts.step = event.step;
+      else if (event.kind === "opening") last.facts.opening = true;
+      progress(event);
+    };
+    this.deps.changed?.();
+    const work = this.make(chosen, request.example, tell, state);
     this.work = work;
     try {
-      const outcome = await work;
-      // A run that ends without opening a workspace says so last, with its outcome: a page reloaded during the run
-      // follows it without having asked for it, and has no other way to learn that it ended.
+      let outcome: CreateOutcome;
+      try {
+        outcome = await work;
+      } catch (error) {
+        // The run's own code threw: its caller gets the error, and the page that started it says to look at the
+        // folder first. The record, and a page following the run, get the outcome that says the same.
+        last.outcome = failure("stopped", platform, { started: true });
+        progress({ kind: "ended", outcome: last.outcome });
+        throw error;
+      }
+      last.outcome = outcome;
+      // A run that ends without opening a workspace says so last, with its outcome: a page that follows the run (it
+      // asked for the record after a reload, and the run was going) learns of its end this way.
       if (!outcome.ok) progress({ kind: "ended", outcome });
       return outcome;
     } finally {
       this.work = null;
       this.current = null;
       this.busy = false;
+      this.deps.changed?.();
     }
   }
 

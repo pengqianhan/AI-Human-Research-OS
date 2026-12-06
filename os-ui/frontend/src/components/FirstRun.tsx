@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { desktop } from "../lib/desktop";
-import type { DoctorReport, FolderFacts } from "../lib/desktop";
-import { blockerLine, canChange, canCreate, createRequest, folderLines, gitLine, outcomeLines, welcomeButtons, willBeWritten } from "../lib/firstRun";
+import type { DoctorReport, FolderFacts, NewWorkspaceRun } from "../lib/desktop";
+import { blockerLine, canChange, canCreate, createRequest, folderLines, formFromRun, gitLine, outcomeLines, welcomeButtons, willBeWritten } from "../lib/firstRun";
 import type { BlockLine } from "../lib/firstRun";
 import { progressLine, WORDS } from "../lib/newWorkspace";
 import { PrerequisiteGrid, usePrerequisites } from "./DesktopStatus";
@@ -46,7 +46,10 @@ function Title({ id, children }: { id?: string; children: ReactNode }) {
   );
 }
 
-/** "Open a workspace…": the app's folder picker, with its trust question for a folder not opened before. */
+/**
+ * "Open a workspace…": the app's folder picker, with its trust question for a folder not opened before. Disabled while
+ * a New workspace run is going, as the main process refuses it then (its answer, canceled and busy, shows nothing).
+ */
 function OpenButton({ disabled }: { disabled: boolean }) {
   const [error, setError] = useState<string | null>(null);
   return (
@@ -69,21 +72,26 @@ function OpenButton({ disabled }: { disabled: boolean }) {
   );
 }
 
-/** S1: the Welcome page's card contents. `problem` is the saved folder's, when it is not usable. */
+/**
+ * S1: the Welcome page's card contents. `problem` is the saved folder's, when it is not usable; `runGoing`, a New
+ * workspace run is going (Open a workspace… is disabled then).
+ */
 export function WelcomeStep({
   problem,
   report,
   checking,
   onRecheck,
   onNew,
+  runGoing = false,
 }: {
   problem: string | null;
   report: DoctorReport | null;
   checking: boolean;
   onRecheck: () => void;
   onNew: () => void;
+  runGoing?: boolean;
 }) {
-  const buttons = welcomeButtons(report);
+  const buttons = welcomeButtons(report, runGoing);
   return (
     <>
       <Title>{WORDS.s1Title}</Title>
@@ -135,7 +143,52 @@ export function NewWorkspaceForm({
   /** The run going is one this page follows but did not start: its end comes as the last progress, not as an answer. */
   const following = useRef(false);
 
-  useEffect(() => onBusyChange?.(creating), [creating, onBusyChange]);
+  /**
+   * A run going, or not, as this form shows it: its controls, and its dialog's own mark (Escape and Cancel), change in
+   * one update, so there is no moment when the progress shows and the dialog would still close.
+   */
+  function setGoing(going: boolean) {
+    setCreating(going);
+    onBusyChange?.(going);
+  }
+
+  /** The outcome shown is given: the main process's record of the run says so from now on (its answer is not needed). */
+  function given() {
+    void desktop?.newWorkspaceRun();
+  }
+
+  /**
+   * The main process's record of the last run, taken by the form: going, it is followed, worded from the run's facts;
+   * ended in a failure, that is shown with Show log. False when there is nothing to show.
+   */
+  function adopt(run: NewWorkspaceRun): boolean {
+    const taken = formFromRun(run);
+    if (taken === null) return false;
+    setFolder(taken.folder);
+    setExample(taken.example);
+    setPython(taken.python);
+    setStep(taken.step);
+    setOpening(taken.opening);
+    following.current = taken.going;
+    running.current = taken.going;
+    setFailure(taken.failure);
+    setGoing(taken.going);
+    return true;
+  }
+
+  // When the form opens, the last run's record: a run going is followed, and a failure is shown, until the next Create.
+  useEffect(() => {
+    if (desktop === null) return;
+    let live = true;
+    void desktop.newWorkspaceRun().then((run) => {
+      if (live && !running.current) adopt(run);
+    });
+    return () => {
+      live = false;
+    };
+    // The record is asked for once, when the form opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // The run's progress, as the main process sends it; only while this form's own run, or the one it follows, is going.
   useEffect(
@@ -149,10 +202,14 @@ export function NewWorkspaceForm({
           // The followed run ended without opening a workspace: its failure, as the page that started it would show it.
           following.current = false;
           running.current = false;
-          setCreating(false);
-          setFailure(outcomeLines(progress.outcome));
+          const lines = outcomeLines(progress.outcome);
+          setFailure(lines);
+          setGoing(false);
+          if (lines !== null) given();
         }
       }),
+    // The listener is added once; setGoing reads the dialog's mark from the first render's props, which do not change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
 
@@ -160,12 +217,20 @@ export function NewWorkspaceForm({
   const lines = folderLines(folder);
   const git = gitLine(example, report);
 
-  /** A run this page did not start is going (the window was reloaded during it): show it as going, and follow it. */
+  /** A run this page did not start is going (a Create or Choose… answered busy): show it as going, then as its record says. */
   function followRun() {
     following.current = true;
     running.current = true;
-    setCreating(true);
     setFailure(null);
+    setGoing(true);
+    void desktop?.newWorkspaceRun().then((run) => {
+      if (!following.current) return; // its end came first
+      if (!adopt(run)) {
+        following.current = false;
+        running.current = false;
+        setGoing(false);
+      }
+    });
   }
 
   async function choose() {
@@ -182,27 +247,31 @@ export function NewWorkspaceForm({
   async function create() {
     if (!canCreate(form) || desktop === null) return;
     running.current = true;
-    setCreating(true);
+    following.current = false;
     setFailure(null);
     setStep(null);
     setOpening(false);
     setPython({ uv: false, pin: null });
+    setGoing(true);
     try {
       const outcome = await desktop.createWorkspace(createRequest(example));
       // Success: the main process has opened the new workspace and the window is reloading into it; the answer
       // may never arrive, and nothing more is shown here.
       if (outcome.ok) return;
-      // Another run is going (the window was reloaded during it): this page follows that one.
+      // Another run is going (one this page did not start): this page follows that one.
       if (outcome.reason === "busy") return followRun();
       running.current = false;
-      setCreating(false);
-      setFailure(outcomeLines(outcome));
+      const lines = outcomeLines(outcome);
+      setFailure(lines);
+      setGoing(false);
+      if (lines !== null) given();
     } catch {
       // No answer to read (the call itself failed): the run may have begun, or made the workspace, so the page says
       // to look first, never that nothing was written.
       running.current = false;
-      setCreating(false);
       setFailure([WORDS.endedEarly]);
+      setGoing(false);
+      given();
     }
   }
 

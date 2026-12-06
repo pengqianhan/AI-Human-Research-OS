@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { CheckState, CreateFailure, DoctorCheck, DoctorReport, FolderFacts, NewWorkspaceBlocker } from "./desktop.ts";
-import { blockerLine, canChange, canCreate, createRequest, folderLines, gitLine, noProjectsLine, outcomeLines, welcomeButtons, willBeWritten } from "./firstRun.ts";
-import { WORDS } from "./newWorkspace.ts";
+import type { CheckState, CreateFailure, CreateOutcome, DoctorCheck, DoctorReport, FolderFacts, NewWorkspaceBlocker, NewWorkspaceRun, RunFacts } from "./desktop.ts";
+import { blockerLine, canChange, canCreate, createRequest, folderLines, formFromRun, gitLine, noProjectsLine, opensByItself, outcomeLines, welcomeButtons, willBeWritten } from "./firstRun.ts";
+import { progressLine, WORDS } from "./newWorkspace.ts";
 
 const HELP = { uv: "https://uv.example/install", git: "https://git.example/downloads" };
 
@@ -100,6 +100,13 @@ describe("S1: the two buttons", () => {
     }
     assert.equal(welcomeButtons(null).openDisabled, false, "not checked yet: Open stays offered");
   });
+
+  test("while a New workspace run is going, Open a workspace… is disabled whatever the check says (the main process refuses it then)", () => {
+    for (const r of [null, report(null), report("no-git", { git: "missing" })]) {
+      assert.equal(welcomeButtons(r, true).openDisabled, true);
+      assert.equal(welcomeButtons(r, false).openDisabled, false);
+    }
+  });
 });
 
 describe("S2: Create, Choose…, and the folder's sentences", () => {
@@ -183,6 +190,60 @@ describe("S2: Create's answer", () => {
       "SuperResearch OS cannot write to this folder: Permission denied.",
       "A folder named .new-workspace-0a1b was left beside the one you chose; you can delete it.",
     ]);
+  });
+});
+
+describe("S2 after a load: the main process's record of the last run", () => {
+  const going = (facts: Partial<RunFacts> = {}): NewWorkspaceRun => ({
+    state: "going",
+    facts: { example: false, python: { uv: true, pin: "3.12" }, step: "check-target", opening: false, ...facts },
+    folder: facts_,
+  });
+  const ended = (outcome: CreateOutcome, given = false): NewWorkspaceRun => ({
+    state: "ended",
+    facts: { example: true, python: { uv: false, pin: null }, step: "copy-files", opening: false },
+    folder: facts_,
+    outcome,
+    given,
+  });
+  const facts_ = facts();
+
+  test("the form shows by itself for a run going, or one that ended in a failure no page was given; never for none, a made workspace, or a silent code", () => {
+    assert.equal(opensByItself(null), false);
+    assert.equal(opensByItself({ state: "none" }), false);
+    assert.equal(opensByItself(going()), true);
+    assert.equal(opensByItself(ended(failure("not-empty"))), true);
+    assert.equal(opensByItself(ended(failure("not-empty"), true)), false, "given: it shows when the form is opened, not by itself");
+    assert.equal(opensByItself(ended({ ok: true, workspace: "/w", example: null })), false, "the made workspace opened");
+    assert.equal(opensByItself(ended(failure("made-while-quitting"))), false, "a code that shows nothing");
+  });
+
+  test("a run going is followed, worded from its own facts (without the example, uv with the pin, the last step), never the form's defaults", () => {
+    const taken = formFromRun(going())!;
+    assert.deepEqual(taken, { folder: facts_, example: false, python: { uv: true, pin: "3.12" }, step: "check-target", opening: false, going: true, failure: null });
+    assert.equal(progressLine(taken.step, taken.example, taken.opening, taken.python), WORDS.copyingFiles, "no line about the example's repository");
+    assert.equal(willBeWritten(taken.example).includes("the example"), false);
+    const early = formFromRun(going({ step: null, python: null }))!;
+    assert.deepEqual(early.python, { uv: false, pin: null }, "before it says which Python, the wait without the pin");
+    assert.equal(progressLine(early.step, early.example, early.opening, early.python), WORDS.waitNoUv);
+    const started = formFromRun(going({ step: null }))!;
+    assert.equal(progressLine(started.step, started.example, started.opening, started.python), WORDS.wait.replace("<v>", "3.12"));
+    assert.equal(formFromRun(going({ opening: true }))!.opening, true);
+  });
+
+  test("a run that ended in a failure shows its sentences, given or not, until the next Create; a made workspace or no run shows nothing", () => {
+    const outcome = failure("not-empty");
+    for (const given of [false, true]) {
+      const taken = formFromRun(ended(outcome, given))!;
+      assert.equal(taken.going, false);
+      assert.deepEqual(taken.failure, outcomeLines(outcome));
+      assert.equal(taken.example, true);
+      assert.deepEqual(taken.folder, facts_);
+    }
+    assert.equal(formFromRun(ended({ ok: true, workspace: "/w", example: null })), null);
+    assert.equal(formFromRun(ended(failure("busy"))), null);
+    assert.equal(formFromRun({ state: "none" }), null);
+    assert.equal(formFromRun(null), null);
   });
 });
 

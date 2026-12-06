@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { canonical, checkoutOf, describeProblem, initialWorkspace, missingMarkers, workspaceArgument } from "../src/main/workspace.ts";
+import { canonical, checkoutOf, describeProblem, initialWorkspace, missingMarkers, openRoutes, workspaceArgument } from "../src/main/workspace.ts";
+import type { OpenRouteDeps } from "../src/main/workspace.ts";
 import { tempTree, WORKSPACE_FILES } from "./helpers.ts";
 
 describe("workspace detection", () => {
@@ -86,5 +87,65 @@ describe("initial workspace", () => {
   test("a relative argument resolves against the launch directory", () => {
     const r = initialWorkspace({ ...base, argv: ["app", "--workspace", "."], cwd: ws });
     assert.equal(r.dir, ws);
+  });
+});
+
+describe("the routes that open a workspace, while New workspace makes one", () => {
+  const ws = tempTree(WORKSPACE_FILES);
+  /** The routes with a run going or not (`going` is read at each look), and what each dependency was asked. */
+  function routes(options: { going: () => boolean; picked?: string | null; trust?: boolean }) {
+    const calls: string[] = [];
+    const deps: OpenRouteDeps = {
+      going: options.going,
+      pickFolder: async () => {
+        calls.push("pick");
+        return options.picked === undefined ? ws : options.picked;
+      },
+      trust: async (dir) => {
+        calls.push(`trust ${dir}`);
+        return options.trust ?? true;
+      },
+      switchTo: async (dir) => {
+        calls.push(`open ${dir}`);
+        return null;
+      },
+      log: (line) => calls.push(`log ${line}`),
+    };
+    return { calls, ...openRoutes(deps) };
+  }
+
+  test("during a run the picker (Open Workspace…, the bridge's chooseWorkspace) does not open, and answers canceled and busy, which pages show as nothing", async () => {
+    const r = routes({ going: () => true });
+    assert.deepEqual(await r.choose(), { ok: false, canceled: true, busy: true });
+    assert.deepEqual(r.calls, ["log open workspace: refused while New workspace is making a workspace"]);
+  });
+
+  test("a run that begins while the picker or the trust question waits is looked for again: nothing opens", async () => {
+    for (const after of [1, 2]) {
+      let looks = 0;
+      const r = routes({ going: () => ++looks > after });
+      assert.deepEqual(await r.choose(), { ok: false, canceled: true, busy: true }, `a run begun after look ${after}`);
+      assert.equal(r.calls.some((c) => c.startsWith("open ")), false, `look ${after}: nothing opened`);
+    }
+  });
+
+  test("an Open Recent item and a second launch's folder open nothing during a run, and say nothing", async () => {
+    const r = routes({ going: () => true });
+    assert.equal(await r.open(ws, "open recent"), null);
+    assert.equal(await r.open(ws, "second launch"), null);
+    assert.deepEqual(r.calls, ["log open recent: refused while New workspace is making a workspace", "log second launch: refused while New workspace is making a workspace"]);
+  });
+
+  test("with no run going each route opens as before: the picker asks the trust question, and the others open the folder", async () => {
+    const r = routes({ going: () => false });
+    assert.deepEqual(await r.choose(), { ok: true, workspace: ws });
+    assert.equal(await r.open(ws, "open recent"), null);
+    assert.equal(await r.open(ws, "second launch"), null);
+    assert.deepEqual(r.calls, ["pick", `trust ${ws}`, `open ${ws}`, `open ${ws}`, `open ${ws}`]);
+    const cancelled = routes({ going: () => false, picked: null });
+    assert.deepEqual(await cancelled.choose(), { ok: false, canceled: true });
+    const distrusted = routes({ going: () => false, trust: false });
+    assert.deepEqual(await distrusted.choose(), { ok: false, canceled: true });
+    assert.equal(distrusted.calls.some((c) => c.startsWith("open ")), false);
   });
 });

@@ -3,6 +3,7 @@ import { DESKTOP } from "../lib/mode";
 import { desktop } from "../lib/desktop";
 import { ChooseFolderButton, PrerequisiteGrid, SnapshotLine, useDesktopInfo, usePrerequisites } from "./DesktopStatus";
 import { NewWorkspaceForm, WelcomeStep } from "./FirstRun";
+import { opensByItself } from "../lib/firstRun";
 
 /**
  * Full-page empty state shown when /state.json is missing (404) or the
@@ -43,6 +44,7 @@ function DesktopWelcome() {
   const [info] = useDesktopInfo();
   const [report, checking, recheck] = usePrerequisites();
   const [step, setStep] = useState<"welcome" | "new">("welcome");
+  const [runGoing, setRunGoing] = useState(false);
   const noFolder = info !== null && info.workspace === null;
 
   useEffect(
@@ -52,6 +54,17 @@ function DesktopWelcome() {
       }),
     [],
   );
+  // After a load, New workspace shows by itself when a run is going, or ended in a failure no page has been given; and
+  // Welcome's Open a workspace… is disabled while a run is going. Every answer is acted on: the first one to carry a
+  // failure is the one that says it was not given yet.
+  useEffect(() => {
+    if (desktop === null) return;
+    void desktop.newWorkspaceRun().then((run) => {
+      setRunGoing(run.state === "going");
+      if (opensByItself(run)) setStep("new");
+    });
+    return desktop.onCreateProgress((progress) => setRunGoing(progress.kind !== "ended"));
+  }, []);
 
   if (step === "new" || noFolder) {
     return (
@@ -60,7 +73,7 @@ function DesktopWelcome() {
           {step === "new" ? (
             <NewWorkspaceForm context="page" report={report} checking={checking} onRecheck={recheck} onCancel={() => setStep("welcome")} />
           ) : (
-            <WelcomeStep problem={info?.workspaceProblem ?? null} report={report} checking={checking} onRecheck={recheck} onNew={() => setStep("new")} />
+            <WelcomeStep problem={info?.workspaceProblem ?? null} report={report} checking={checking} onRecheck={recheck} onNew={() => setStep("new")} runGoing={runGoing} />
           )}
         </section>
       </div>

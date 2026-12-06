@@ -1,5 +1,6 @@
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
+import type { WorkspaceChoice } from "../../../frontend/src/lib/desktop.ts";
 
 /** What makes a folder a Research OS workspace the client can drive. */
 export const MARKERS = ["AGENTS.md", "os-harness/harness.py", "os-ui/generator/generate.py"];
@@ -93,4 +94,57 @@ export function initialWorkspace(options: {
   }
   const checkout = checkoutOf(options.appPath);
   return { dir: checkout === null ? null : canonical(checkout), source: checkout === null ? null : "checkout", problem: null };
+}
+
+/** What the routes that open a workspace need from the app: index.ts gives them Electron's dialogs and its opener. */
+export interface OpenRouteDeps {
+  /** Whether a New workspace run is going (newWorkspace.ts): then every route here is refused. */
+  going: () => boolean;
+  /** The folder picker: a path, or null when it was cancelled. */
+  pickFolder: () => Promise<string | null>;
+  /** The trust question for a folder not opened before: true to open it. */
+  trust: (dir: string) => Promise<boolean>;
+  /** Opens `dir` and reloads the window onto it; the problem when it is not a workspace, else null. */
+  switchTo: (dir: string) => Promise<string | null>;
+  log: (line: string) => void;
+}
+
+/**
+ * Every way of opening a workspace but New workspace's own open of the one it made: the folder picker (File → Open
+ * Workspace…, the bridge's chooseWorkspace, which Welcome's "Open a workspace…" and the folder buttons call), an Open
+ * Recent item, and a second launch's `--workspace`. While a New workspace run is going each is refused, with no
+ * sentence: the picker answers canceled and `busy`, which every page shows as nothing, and the others open nothing.
+ * The picker looks again after each question it asks, since a run may have begun while it waited.
+ */
+export function openRoutes(deps: OpenRouteDeps): {
+  choose: () => Promise<WorkspaceChoice>;
+  open: (dir: string, route: string) => Promise<string | null>;
+} {
+  const refused = (route: string): boolean => {
+    if (!deps.going()) return false;
+    deps.log(`${route}: refused while New workspace is making a workspace`);
+    return true;
+  };
+  const busy: WorkspaceChoice = { ok: false, canceled: true, busy: true };
+  return {
+    async choose() {
+      if (refused("open workspace")) return busy;
+      const dir = await deps.pickFolder();
+      if (dir === null) return { ok: false, canceled: true };
+      if (refused("open workspace")) return busy;
+      if (describeProblem(dir, missingMarkers(dir)) === null && !(await deps.trust(dir))) return { ok: false, canceled: true };
+      if (refused("open workspace")) return busy;
+      const error = await deps.switchTo(dir);
+      if (error !== null) {
+        deps.log(`not a workspace: ${error}`);
+        return { ok: false, canceled: false, error };
+      }
+      return { ok: true, workspace: dir };
+    },
+    /** An Open Recent item or a second launch's folder: the problem when it is not a workspace, else null (opened, or refused). */
+    async open(dir, route) {
+      if (refused(route)) return null;
+      return deps.switchTo(dir);
+    },
+  };
 }

@@ -67,9 +67,10 @@ export interface DesktopInfo {
   snapshot: SnapshotEvent | null;
 }
 
+/** The folder chooser's answer. While a New workspace run is going it does not open: canceled, `busy`. */
 export type WorkspaceChoice =
   | { ok: true; workspace: string }
-  | { ok: false; canceled: true }
+  | { ok: false; canceled: true; busy?: boolean }
   | { ok: false; canceled: false; error: string };
 
 /** A menu item's command to the renderer: Help → System and Prerequisites, and File → New Workspace…. */
@@ -142,10 +143,34 @@ export type CreateProgress =
   | { kind: "opening" }
   /**
    * The run ended without opening a workspace, with its outcome: sent last, for a page that follows a run it did not
-   * start (the window was reloaded during it). A run that opens its workspace sends none; a Create refused as `busy`
-   * or `no-folder` started no run and sends none.
+   * start (it asked for the run's record after a reload, and the run was going). A run that opens its workspace sends
+   * none; a Create refused as `busy` or `no-folder` started no run and sends none.
    */
   | { kind: "ended"; outcome: CreateFailure };
+
+/** What a run is made from, as a page words its progress: the main process's own facts, not a form's. */
+export interface RunFacts {
+  /** Whether the example is added. */
+  example: boolean;
+  /** How the Python is found, once the checks passed (as `started` carries it): uv with the pin, or a system Python. Null before. */
+  python: { uv: boolean; pin: string | null } | null;
+  /** The command's last step, or null before its first. */
+  step: string | null;
+  /** The workspace is made and being opened. */
+  opening: boolean;
+}
+
+/**
+ * New workspace's last run, as the main process keeps it until the next Create starts: none; going, with its facts; or
+ * ended, with its outcome. `folder`: the chooser's facts for the run's folder, the one Create used. A failure is
+ * answered only while that folder is still the one chosen: once another is chosen (as the form's Choose… clears the
+ * failure it showed), the answer is none. `given`: whether a page had been given this outcome before this answer; an
+ * answer with a failure gives it.
+ */
+export type NewWorkspaceRun =
+  | { state: "none" }
+  | { state: "going"; facts: RunFacts; folder: FolderFacts }
+  | { state: "ended"; facts: RunFacts; folder: FolderFacts; outcome: CreateOutcome; given: boolean };
 
 export interface CreateSuccess {
   ok: true;
@@ -207,6 +232,8 @@ export interface DesktopBridge {
   onCreateProgress(callback: (progress: CreateProgress) => void): () => void;
   /** New workspace's Show log: shows the app's log file as Help → Show Log File does. */
   showLog(): Promise<void>;
+  /** New workspace: the main process's record of the last run (no arguments), which a page asks for when it loads. */
+  newWorkspaceRun(): Promise<NewWorkspaceRun>;
 }
 
 declare global {

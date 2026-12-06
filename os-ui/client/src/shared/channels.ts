@@ -10,4 +10,5 @@ export const CHANNELS = {
   createWorkspace: "os-desktop:create-workspace",
   createProgress: "os-desktop:create-progress",
   showLog: "os-desktop:show-log",
+  newWorkspaceRun: "os-desktop:new-workspace-run",
 } as const;

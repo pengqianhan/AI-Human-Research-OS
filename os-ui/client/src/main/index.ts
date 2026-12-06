@@ -19,7 +19,7 @@ import { processRunner } from "../../../frontend/server/process.ts";
 import { loadPlugins } from "../../../frontend/server/registry.ts";
 import type { Registry } from "../../../frontend/server/registry.ts";
 import type { ApiContext } from "../../../frontend/server/types.ts";
-import type { DesktopInfo, SnapshotEvent, WorkspaceChoice } from "../../../frontend/src/lib/desktop.ts";
+import type { DesktopInfo, SnapshotEvent } from "../../../frontend/src/lib/desktop.ts";
 import { CHANNELS } from "../shared/channels.ts";
 import { desktopHandlers, findGit, rememberGit } from "./codeView.ts";
 import { runDoctor } from "./doctor.ts";
@@ -29,14 +29,14 @@ import { createLog } from "./log.ts";
 import { menuTemplate } from "./menu.ts";
 import { describeTurn, TurnWatcher } from "./notifier.ts";
 import type { TurnEnd } from "./notifier.ts";
-import { allowedNavigation, createHandler, HOME_URL, ORIGIN, pluginSites, SCHEME, workspaceRegistry } from "./protocol.ts";
+import { allowedNavigation, createHandler, HOME_URL, ORIGIN, pluginSites, SCHEME, topFrameOnly, workspaceRegistry } from "./protocol.ts";
 import { choosePython, runnerProbe, which } from "./python.ts";
 import type { Probe, PythonChoice } from "./python.ts";
 import { loadSettings, rememberWorkspace, saveSettings } from "./settings.ts";
 import type { Settings } from "./settings.ts";
 import { resolveEnv } from "./shellEnv.ts";
 import type { ResolvedEnv } from "./shellEnv.ts";
-import { canonical, describeProblem, initialWorkspace, missingMarkers, workspaceArgument } from "./workspace.ts";
+import { canonical, describeProblem, initialWorkspace, missingMarkers, openRoutes, workspaceArgument } from "./workspace.ts";
 import { MIN_SIZE, restoreBounds } from "./windowState.ts";
 import { NewWorkspace, readTemplate, templateFolder } from "./newWorkspace.ts";
 import { WORDS as NEW_WORKSPACE_WORDS } from "../../../frontend/src/lib/newWorkspace.ts";
@@ -121,6 +121,30 @@ const newWorkspace = new NewWorkspace({
     return picked.canceled ? null : (picked.filePaths[0] ?? null);
   },
   open: (dir) => switchWorkspace(dir),
+  log,
+  // A run's start and end: the menu's Open items are disabled while it is going.
+  changed: () => buildMenu(),
+});
+
+/**
+ * Every other way of opening a workspace (workspace.ts, openRoutes): the folder picker behind File → Open Workspace…
+ * and the bridge's chooseWorkspace, an Open Recent item, and a second launch's folder. Each is refused while a New
+ * workspace run is going, so nothing opens another workspace, or reloads the window into one, during a run.
+ */
+const routes = openRoutes({
+  going: () => newWorkspace.going,
+  pickFolder: async () => {
+    const options: Electron.OpenDialogOptions = {
+      title: "Open a Research OS folder",
+      buttonLabel: "Open",
+      properties: ["openDirectory"],
+    };
+    const picked = win !== null ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
+    const dir = picked.filePaths[0];
+    return picked.canceled || dir === undefined ? null : dir;
+  },
+  trust: (dir) => trustFolder(dir),
+  switchTo: (dir) => switchWorkspace(dir),
   log,
 });
 
@@ -236,25 +260,6 @@ async function switchWorkspace(raw: string): Promise<string | null> {
   return null;
 }
 
-async function chooseWorkspace(): Promise<WorkspaceChoice> {
-  const options: Electron.OpenDialogOptions = {
-    title: "Open a Research OS folder",
-    buttonLabel: "Open",
-    properties: ["openDirectory"],
-  };
-  const picked = win !== null ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
-  const dir = picked.filePaths[0];
-  if (picked.canceled || dir === undefined) return { ok: false, canceled: true };
-  const problem = describeProblem(dir, missingMarkers(dir));
-  if (problem === null && !(await trustFolder(dir))) return { ok: false, canceled: true };
-  const error = await switchWorkspace(dir);
-  if (error !== null) {
-    log(`not a workspace: ${error}`);
-    return { ok: false, canceled: false, error };
-  }
-  return { ok: true, workspace: dir };
-}
-
 /**
  * Opening a folder runs its own scripts (the generator at once; the harness and
  * skill scripts on request) with the user's rights. A folder opened for the
@@ -305,15 +310,16 @@ function buildMenu(): void {
     recent: settings.recentWorkspaces,
     hasWorkspace: current !== null,
     notifications: settings.notifications,
+    running: newWorkspace.going,
     actions: {
       // The page decides how S2 shows: as a dialog over an open workspace, or as the page after Welcome.
       newWorkspace: () => {
         showWindow();
         sendToRenderer(CHANNELS.command, "new-workspace");
       },
-      openWorkspace: () => void chooseWorkspace().then((r) => !r.ok && !r.canceled && dialog.showErrorBox("Not a Research OS folder", r.error)),
+      openWorkspace: () => void routes.choose().then((r) => !r.ok && !r.canceled && dialog.showErrorBox("Not a Research OS folder", r.error)),
       openRecent: (dir) =>
-        void switchWorkspace(dir).then((error) => error !== null && dialog.showErrorBox("Not a Research OS folder", error)),
+        void routes.open(dir, "open recent").then((error) => error !== null && dialog.showErrorBox("Not a Research OS folder", error)),
       revealWorkspace: () => current !== null && void shell.openPath(current.dir),
       regenerate: () => current !== null && void current.generator.request(),
       showSystem: () => {
@@ -442,13 +448,10 @@ function trusted(event: IpcMainInvokeEvent): boolean {
 }
 
 function registerIpc(): void {
-  const handle = <T>(channel: string, fn: () => T | Promise<T>) =>
-    ipcMain.handle(channel, (event) => {
-      if (!trusted(event)) throw new Error("untrusted sender");
-      return fn();
-    });
+  // Every call with no arguments: the app's top frame only (protocol.ts, topFrameOnly), and nothing it sends is read.
+  const handle = <T>(channel: string, fn: () => T | Promise<T>) => ipcMain.handle(channel, topFrameOnly(fn));
   handle(CHANNELS.info, info);
-  handle(CHANNELS.chooseWorkspace, chooseWorkspace);
+  handle(CHANNELS.chooseWorkspace, routes.choose);
   handle(CHANNELS.regenerate, () => (current === null ? noWorkspaceEvent() : current.generator.request()));
   handle(CHANNELS.doctor, async () => {
     const cwd = current?.dir ?? app.getPath("home");
@@ -478,6 +481,8 @@ function registerIpc(): void {
   });
   // New workspace's Show log: the same action as Help → Show Log File, and nothing from the renderer reaches it.
   handle(CHANNELS.showLog, showLog);
+  // New workspace's record of its last run, for a page that has just loaded: no arguments are read.
+  handle(CHANNELS.newWorkspaceRun, () => newWorkspace.runRecord());
 }
 
 async function start(): Promise<void> {
@@ -555,7 +560,7 @@ if (!app.requestSingleInstanceLock({ workspace: requestedWorkspace === null ? nu
     void started.then(() => {
       const requested = (data as { workspace?: string | null } | undefined)?.workspace ?? null;
       if (requested !== null) {
-        void switchWorkspace(requested).then((error) => error !== null && dialog.showErrorBox("Not a Research OS folder", error));
+        void routes.open(requested, "second launch").then((error) => error !== null && dialog.showErrorBox("Not a Research OS folder", error));
       }
       showWindow();
     });

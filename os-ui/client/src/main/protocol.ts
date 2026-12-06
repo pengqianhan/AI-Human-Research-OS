@@ -193,6 +193,25 @@ export function allowedNavigation(url: string, isMainFrame: boolean, hosts: read
   return from.frame.startsWith(`${SCHEME}://${host}/`);
 }
 
+/** The frame an IPC call comes from, as Electron's WebFrameMain has it: its parent (null for a top frame) and its URL. */
+export interface SenderFrame {
+  parent: unknown;
+  url: string;
+}
+
+/**
+ * An IPC handler with no arguments, answered only for the app's own top frame (the preload exists only there): a
+ * plugin's frame, a frame of another origin, or no frame gets "untrusted sender". Whatever else the call carries is
+ * never read.
+ */
+export function topFrameOnly<T>(fn: () => T): (event: { senderFrame: SenderFrame | null }) => T {
+  return (event) => {
+    const frame = event.senderFrame;
+    if (frame === null || frame === undefined || frame.parent !== null || !frame.url.startsWith(`${ORIGIN}/`)) throw new Error("untrusted sender");
+    return fn();
+  };
+}
+
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",

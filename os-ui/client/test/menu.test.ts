@@ -79,6 +79,18 @@ test("the File menu begins with New Workspace… and its shortcut, with or witho
   }
 });
 
+test("while a New workspace run is going, Open Workspace… and every Open Recent item are disabled; New Workspace… is not; all are enabled again after", () => {
+  for (const running of [true, false]) {
+    const items = menuTemplate({ platform: "darwin", appName: "x", recent: ["/a", "/b"], hasWorkspace: true, notifications: true, running, actions: actions([]) });
+    assert.equal(find(items, "Open Workspace…")?.enabled, !running, `Open Workspace…, running: ${running}`);
+    assert.equal(find(items, "/a")?.enabled, !running, `/a, running: ${running}`);
+    assert.equal(find(items, "/b")?.enabled, !running, `/b, running: ${running}`);
+    assert.notEqual(find(items, "New Workspace…")?.enabled, false, "New Workspace… shows the run");
+  }
+  const before = menuTemplate({ platform: "darwin", appName: "x", recent: ["/a"], hasWorkspace: true, notifications: true, actions: actions([]) });
+  assert.equal(find(before, "Open Workspace…")?.enabled, true, "no run given: enabled");
+});
+
 test("without a folder, folder actions are disabled and Open Recent says it is empty", () => {
   const items = menuTemplate({ platform: "linux", appName: "x", recent: [], hasWorkspace: false, notifications: true, actions: actions([]) });
   assert.equal(find(items, "Regenerate Snapshot")?.enabled, false);

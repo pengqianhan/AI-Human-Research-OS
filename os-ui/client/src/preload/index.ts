@@ -1,10 +1,10 @@
 /**
- * The bridge between the sandboxed renderer and the main process: ten calls
- * and this launch's endpoint token on `window.osDesktop`, no Node objects.
- * The renderer detects the client by this object's presence
+ * The bridge between the sandboxed renderer and the main process: eleven
+ * calls and this launch's endpoint token on `window.osDesktop`, no Node
+ * objects. The renderer detects the client by this object's presence
  * (os-ui/frontend/src/lib/mode.ts). New workspace's calls send no path: Create
- * carries `{ example }` alone, and the main process uses the folder its own
- * chooser returned.
+ * carries `{ example }` alone, the main process uses the folder its own
+ * chooser returned, and the run's record is asked for with no arguments.
  */
 import { contextBridge, ipcRenderer } from "electron";
 import type { IpcRendererEvent } from "electron";
@@ -35,6 +35,8 @@ const bridge: DesktopBridge = {
   createWorkspace: (request: CreateRequest) => ipcRenderer.invoke(CHANNELS.createWorkspace, { example: request?.example }),
   onCreateProgress: (callback) => subscribe<CreateProgress>(CHANNELS.createProgress, callback),
   showLog: () => ipcRenderer.invoke(CHANNELS.showLog),
+  // No arguments cross, whatever the caller passed.
+  newWorkspaceRun: () => ipcRenderer.invoke(CHANNELS.newWorkspaceRun),
 };
 
 contextBridge.exposeInMainWorld("osDesktop", bridge);

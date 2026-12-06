@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { OsState } from "../types";
 import { desktop } from "../lib/desktop";
 import { NewWorkspaceDialog } from "../components/FirstRun";
+import { opensByItself } from "../lib/firstRun";
 import { HomePage } from "../pages/HomePage";
 import { ProjectsPage } from "../pages/ProjectsPage";
 import { WorkspacePage } from "../pages/WorkspacePage";
@@ -74,6 +75,12 @@ export function Shell({ state }: { state: OsState }) {
       }),
     [navigate],
   );
+  // After a load, New workspace's dialog opens by itself when a run is going, or ended in a failure no page has been given.
+  useEffect(() => {
+    void desktop?.newWorkspaceRun().then((run) => {
+      if (opensByItself(run)) setNewWorkspaceOpen(true);
+    });
+  }, []);
 
   useEffect(() => {
     if (!focusTitle.current) return;

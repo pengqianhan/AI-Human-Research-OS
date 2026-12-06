@@ -9,7 +9,7 @@ import { PassThrough } from "node:stream";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { processRunner } from "../../frontend/server/process.ts";
-import type { CreateFailure, CreateOutcome, CreateProgress } from "../../frontend/src/lib/desktop.ts";
+import type { CreateFailure, CreateOutcome, CreateProgress, FolderFacts, NewWorkspaceRun } from "../../frontend/src/lib/desktop.ts";
 import { WORDS as PREREQ_WORDS } from "../../frontend/src/lib/prerequisites.ts";
 import { assemble, readManifest } from "../scripts/workspace-template.ts";
 import { findGit } from "../src/main/codeView.ts";
@@ -758,6 +758,122 @@ describe("New workspace: what the command says", () => {
     assert.deepEqual(child.signals, ["SIGTERM"]);
     await child.end(null);
     assert.equal(failed(await outcome).reason, "output-too-long");
+  });
+});
+
+describe("New workspace: the run's record, for a page that loads during or after a run", () => {
+  /** The chooser's facts for the harness's folder, as a page was given them. */
+  async function chosenFacts(h: Harness): Promise<FolderFacts> {
+    const choice = await h.nw.choose();
+    assert.equal(choice.canceled, false);
+    return (choice as { folder: FolderFacts }).folder;
+  }
+  const ended = (run: NewWorkspaceRun) => {
+    assert.equal(run.state, "ended", JSON.stringify(run));
+    return run as Extract<NewWorkspaceRun, { state: "ended" }>;
+  };
+
+  test("none before a Create; going from its start, with the facts as they come; ended with its outcome, still there however often it is read; `going` and `changed` follow the run", async () => {
+    let changes = 0;
+    const h = await harness({ changed: () => changes++ });
+    const folder = await chosenFacts(h);
+    assert.deepEqual(h.nw.runRecord(), { state: "none" });
+    assert.equal(h.nw.going, false);
+    const { outcome, child } = await started(h, false);
+    assert.equal(h.nw.going, true);
+    assert.equal(changes, 1, "told at the start");
+    // Told "started" before its find: uv, with the pin; no step yet.
+    assert.deepEqual(h.nw.runRecord(), { state: "going", facts: { example: false, python: { uv: true, pin: "3.12" }, step: null, opening: false }, folder });
+    child.say({ event: "step", step: "read-manifest" }, { event: "step", step: "check-target" });
+    for (let i = 0; i < 50 && h.progress.length < 3; i++) await flush();
+    assert.deepEqual(h.nw.runRecord(), { state: "going", facts: { example: false, python: { uv: true, pin: "3.12" }, step: "check-target", opening: false }, folder });
+    child.say({ event: "failed", reason: "not-empty", step: "check-target" });
+    await child.end(1);
+    const result = failed(await outcome);
+    assert.equal(h.nw.going, false);
+    assert.equal(changes, 2, "told at the end");
+    const first = h.nw.runRecord();
+    assert.deepEqual(first, { state: "ended", facts: { example: false, python: { uv: true, pin: "3.12" }, step: "check-target", opening: false }, folder, outcome: result, given: false });
+    // Read again (a second reload): still there, the same outcome; the first answer gave it.
+    assert.deepEqual(h.nw.runRecord(), { ...first, given: true });
+    assert.deepEqual(h.nw.runRecord(), { ...first, given: true });
+    // The record's facts are a copy: an answer changed by its reader changes nothing kept.
+    (ended(h.nw.runRecord()).facts.python as { uv: boolean }).uv = false;
+    assert.deepEqual(ended(h.nw.runRecord()).facts.python, { uv: true, pin: "3.12" });
+  });
+
+  test("the record lasts until the next Create starts: a Create refused as busy or with no folder leaves it; the next run replaces it with its own facts", async () => {
+    const none = await harness({}, { choose: false });
+    assert.equal(failed(await none.nw.create({ example: true }, () => {})).reason, "no-folder");
+    assert.deepEqual(none.nw.runRecord(), { state: "none" }, "a Create refused before it starts is no run");
+    const h = await harness();
+    const folder = await chosenFacts(h);
+    const first = await started(h, true);
+    assert.equal(failed(await h.nw.create({ example: false }, () => {})).reason, "busy");
+    assert.deepEqual(h.nw.runRecord(), { state: "going", facts: { example: true, python: { uv: true, pin: "3.12" }, step: null, opening: false }, folder }, "the busy Create left the run's record");
+    first.child.say({ event: "failed", reason: "not-empty", step: "check-target" });
+    await first.child.end(1);
+    const result = failed(await first.outcome);
+    assert.deepEqual(ended(h.nw.runRecord()).outcome, result);
+    const next = h.nw.create({ example: false }, () => {});
+    for (let i = 0; i < 200 && h.spawned.length < 2; i++) await flush();
+    assert.deepEqual(h.nw.runRecord(), { state: "going", facts: { example: false, python: { uv: true, pin: "3.12" }, step: null, opening: false }, folder }, "the next Create's own record");
+    h.spawned[1]!.child.say({ event: "failed", reason: "not-empty", step: "check-target" });
+    await h.spawned[1]!.child.end(1);
+    const nextOutcome = failed(await next);
+    const second = ended(h.nw.runRecord());
+    assert.deepEqual(second.outcome, nextOutcome);
+    assert.equal(second.given, false, "a new outcome, not given yet");
+  });
+
+  test("a failure is answered only while its folder is still the one chosen: a cancelled choice keeps it, another choice answers none", async () => {
+    let answer: string | null = null;
+    const h = await harness({ chooseFolder: async () => answer }, { choose: false });
+    answer = h.target;
+    const folder = await chosenFacts(h);
+    const { outcome, child } = await started(h, false);
+    child.say({ event: "failed", reason: "not-empty", step: "check-target" });
+    await child.end(1);
+    const result = failed(await outcome);
+    answer = null; // the chooser cancelled
+    assert.deepEqual(await h.nw.choose(), { canceled: true });
+    assert.deepEqual(h.nw.runRecord(), { state: "ended", facts: { example: false, python: { uv: true, pin: "3.12" }, step: null, opening: false }, folder, outcome: result, given: false });
+    answer = join(h.root, "made", "another");
+    await h.nw.choose();
+    assert.deepEqual(h.nw.runRecord(), { state: "none" }, "the failure was about the folder chosen before");
+  });
+
+  test("a made workspace that opened is ended ok, with its opening; there is nothing to give", async () => {
+    const h = await harness();
+    const { outcome, child } = await started(h, false);
+    mkdirSync(h.target);
+    child.say({ event: "step", step: "move-into-place" }, { event: "done", target: h.target, linked: [], copied: [], notes: [] });
+    await child.end(0);
+    const result = await outcome;
+    assert.equal(result.ok, true);
+    const record = ended(h.nw.runRecord());
+    assert.deepEqual(record.outcome, result);
+    assert.equal(record.facts.opening, true);
+    assert.equal(record.facts.step, "move-into-place");
+    assert.equal(ended(h.nw.runRecord()).given, false, "only a failure is given");
+  });
+
+  test("a run whose own code throws ends as stopped, for the record and a page that follows it; the caller still gets the error", async () => {
+    const h = await harness({
+      open: async () => {
+        throw new Error("refused on purpose by the test");
+      },
+    });
+    const { outcome, child } = await started(h, false);
+    mkdirSync(h.target);
+    child.say({ event: "done", target: h.target, linked: [], copied: [], notes: [] });
+    await child.end(0);
+    await assert.rejects(outcome, /refused on purpose by the test/);
+    const record = ended(h.nw.runRecord());
+    assert.equal(failed(record.outcome).reason, "stopped");
+    assert.equal(record.outcome.ok === false && record.outcome.started, true);
+    assert.deepEqual(h.progress.at(-1), { kind: "ended", outcome: record.outcome });
+    assert.equal(h.nw.going, false);
   });
 });
 
