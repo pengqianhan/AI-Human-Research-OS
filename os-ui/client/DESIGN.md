@@ -673,10 +673,11 @@ Known limits of the channel, not yet handled:
     page words its progress from (the example or not, uv with the pin or a
     system Python, the last step, opening), then its outcome. The bridge's
     `newWorkspaceRun()` (no arguments, the app's top frame only) returns it.
-    A form a person opens asks when it mounts, as a page and as a dialog: a
-    run going is followed, worded from its facts, with its controls off; a
-    failure shows with Show log while the run's folder is still the one
-    chosen (once another is chosen the answer is none, as Choose… clears the
+    A form a person opens asks when it mounts, as a page and as a dialog,
+    and shows nothing from the record, its controls on, until the answer
+    comes: then a run going is followed, worded from its facts, with its
+    controls off; a failure shows with Show log while the run's folder is
+    still the one chosen (once another is chosen the answer is none, as Choose… clears the
     failure the page showed). After a load the page shows the form by
     itself, S2 on the first-run page and the dialog over an open workspace,
     when a run is going or ended in a failure no page has been given: the
