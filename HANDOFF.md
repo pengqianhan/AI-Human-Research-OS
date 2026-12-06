@@ -552,14 +552,16 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       workspace; a failed fetch has its own outcome; the reader runs in a
       new empty folder under the user-data folder and removes control
       characters; a `desktop.yml` step runs the real fetch on the six rows.
-      **To be withdrawn before anything else:** that round also put
-      `--managed-python` on New workspace's find, by the directing agent's
-      decision, against the Decisions row "macOS `/usr/bin` shim: uv" (no
-      switch); with no new evidence against that row's two reasons, the
-      flag comes out again and "uv asks the Pythons on `PATH`" stays a
-      conceded limit under that row. **Next for PR 8:** withdraw the flag;
-      then a third attack pass, on the screens and fix round 2; the pull
-      request
+      Read from the logs at `f08938b`: that step passed on all six rows,
+      the first time the fetch at Create was seen to work. **Withdrawn in
+      fix round 2b:** fix round 2 had also put `--managed-python` on New
+      workspace's find, by the directing agent's decision, against the
+      Decisions row "macOS `/usr/bin` shim: uv" (no switch); the finding
+      brought no evidence against that row's two reasons, so the flag is
+      out again, and "when uv has no Python of the pin it asks the Pythons
+      on `PATH`" is a conceded limit under that row (client DESIGN §4 and
+      §5). **Next for PR 8:** a third attack pass, on the screens and the
+      two fix rounds; the pull request
       stays a draft until then. **Waiting on the Human Owner from PR 8:**
       six sentences the mockup has none for (a workspace made but not
       confirmed, or made somewhere else than chosen; a run that stopped
