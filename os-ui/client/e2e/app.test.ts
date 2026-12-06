@@ -4661,9 +4661,12 @@ async function holdRuns(app: ElectronApplication, dir: string): Promise<{ releas
  * The page's asks for the run's record (os-desktop:new-workspace-run), from now on: the first is answered at once, and
  * every later one waits until release(), then reads the record as it is then. The fourth attack pass's arrangement:
  * after a reload, the ask of the page that opens New workspace by itself answers, and the form's own does not yet.
- * `asks()`: how many have come since. A case that holds them releases them in its `finally` too.
+ * `asks()`: how many have come since. `rearm()`: the next ask is answered at once again, and those held stay held. A
+ * case that holds them releases them in its `finally` too.
  */
-async function holdRecordAfterFirst(app: ElectronApplication): Promise<{ asks: () => Promise<number>; release: () => Promise<void> }> {
+async function holdRecordAfterFirst(
+  app: ElectronApplication,
+): Promise<{ asks: () => Promise<number>; rearm: () => Promise<void>; release: () => Promise<void> }> {
   await app.evaluate(({ ipcMain }) => {
     type Handler = (...args: unknown[]) => unknown;
     const g = globalThis as { __recordHandler?: Handler; __recordAsks?: number; __recordHeld?: (() => void)[] | null };
@@ -4681,6 +4684,10 @@ async function holdRecordAfterFirst(app: ElectronApplication): Promise<{ asks: (
   });
   return {
     asks: () => app.evaluate(() => (globalThis as { __recordAsks?: number }).__recordAsks ?? 0),
+    rearm: () =>
+      app.evaluate(() => {
+        (globalThis as { __recordAsks?: number }).__recordAsks = 0;
+      }),
     release: () =>
       app.evaluate(() => {
         const g = globalThis as { __recordHeld?: (() => void)[] | null };
@@ -5598,7 +5605,7 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
     }
   });
 
-  test("over an open workspace, a reload during a held run with the form's own ask for the record held: the dialog shows the run from its first draw, and Cancel, Escape and a click outside leave it open; the run's failure shows before that answer, and not by itself again", SLOW, async () => {
+  test("over an open workspace, with the form's own ask for the record held after a reload: a run going shows from the dialog's first draw, and Cancel, Escape and a click outside leave it open; its failure shows before that answer; a failure no page was given shows from the first draw with no second ask, then not by itself again", SLOW, async () => {
     let run: FirstRun | undefined;
     let held: { release: () => void; flag: string } | undefined;
     let record: Awaited<ReturnType<typeof holdRecordAfterFirst>> | undefined;
@@ -5645,15 +5652,25 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
       assert.equal(await failure.getByRole("button", { name: "Show log", exact: true }).count(), 1);
       assert.equal(await progress.count(), 0, "no longer going");
       assert.equal(await cancel.isDisabled(), false, "Cancel, once the run ended");
-      // The held answers come late: the failure stays as drawn. Then Escape closes the dialog.
-      await record.release();
+
+      // That page's asks are still held (the form's, and the one that would mark the failure given), so no page has
+      // been given it. Reloaded again: the shell's ask answers it, which marks it given, and the dialog shows it from its
+      // first draw with no ask of its own.
+      await record.rearm();
+      await page.reload();
+      await waitOrExplain(run, dialog, 60_000);
+      assert.equal(await failure.count(), 1, "the failure, from the dialog's first draw");
+      assert.equal(await failure.locator("span").first().textContent(), "This folder is not empty. Choose an empty or new folder.");
+      assert.equal(await failure.getByRole("button", { name: "Show log", exact: true }).count(), 1);
+      assert.equal(await dialog.getByTestId("new-workspace-folder").textContent(), target, "the run's folder");
       await page.waitForTimeout(300);
-      assert.equal(await failure.count(), 1, "a late answer does not take the failure away");
+      assert.equal(await record.asks(), 1, "no second ask: the shell's ask gave the failure, and the dialog's first draw shows it");
       await dialog.getByRole("heading", { name: "New workspace", level: 1 }).focus();
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });
 
-      // The failure was drawn, so it was given: after another reload the dialog does not open by itself.
+      // Given by that ask: after another reload the dialog does not open by itself.
+      await record.release();
       const before = await record.asks();
       await page.reload();
       await waitForHome(page);
