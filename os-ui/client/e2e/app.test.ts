@@ -4702,9 +4702,16 @@ async function menuEnabled(app: ElectronApplication, label: string): Promise<boo
   return enabled!;
 }
 
-/** The app's own log, its last lines (stderr and the page's console), for a case that fails while a run may be going. */
+/**
+ * The app's own log (stderr and the page's console), for a case that fails while a run may be going: every line New
+ * workspace logged (what uv's find named, the command, the outcome; a bounded count), then the last lines.
+ */
 function logTail(run: FirstRun, lines = 60): string {
-  return `--- the app's log, last ${lines} lines ---\n${run.logs.join("").split(/\r?\n/).slice(-lines).join("\n")}`;
+  const all = run.logs.join("").split(/\r?\n/);
+  return (
+    `--- the app's New workspace lines ---\n${all.filter((l) => l.includes("new workspace: ")).join("\n")}\n` +
+    `--- the app's log, last ${lines} lines ---\n${all.slice(-lines).join("\n")}`
+  );
 }
 
 /** Waits for `locator`; when it does not come, the case fails with what settles why: `more()`, then the app's log tail. */
@@ -5237,12 +5244,19 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
       if (atProgress !== "open") console.log(`${await state()}\n${logTail(run)}`);
       assert.equal(atProgress, "open", "Escape at the moment the progress shows does not close the dialog");
       await waitOrExplain(run, dialog.getByTestId("new-workspace-progress"), 30_000, state);
-      for (const name of ["Choose…", "Cancel", "Create"]) {
-        assert.equal(await dialog.getByRole("button", { name, exact: true }).isDisabled(), true, `${name} during a run`);
+      // A dialog gone before Escape (the page reloaded, or the dialog replaced) fails one of these steps: it says so too.
+      let before: string;
+      try {
+        for (const name of ["Choose…", "Cancel", "Create"]) {
+          assert.equal(await dialog.getByRole("button", { name, exact: true }).isDisabled(), true, `${name} during a run`);
+        }
+        assert.equal(await dialog.getByRole("checkbox").isDisabled(), true, "the box during a run");
+        await dialog.getByRole("heading", { name: "New workspace", level: 1 }).focus();
+        before = await state();
+      } catch (error) {
+        console.log(`before Escape: ${await state().catch((e) => String(e))}\n${logTail(run)}`);
+        throw error;
       }
-      assert.equal(await dialog.getByRole("checkbox").isDisabled(), true, "the box during a run");
-      await dialog.getByRole("heading", { name: "New workspace", level: 1 }).focus();
-      const before = await state();
       await page.keyboard.press("Escape");
       await page.waitForTimeout(300);
       if ((await dialog.count()) !== 1) console.log(`before Escape: ${before}\nafter Escape: ${await state()}\n${logTail(run)}`);
@@ -5338,7 +5352,9 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
       // uv is kept to its own Pythons for this launch, on every platform, so that its find has none of the pin to
       // name. The empty PATH the suite gives the find is not enough on Windows, where uv also looks in the registry
       // (PEP 514; uv's `python` help: "On Windows, the registry is also searched for Python executables"), and a
-      // runner's registered Python 3.12 would be found, so that nothing is fetched (the client README's table).
+      // runner's registered Python 3.12 would be found, so that nothing is fetched (the client README's table). On the
+      // Windows row the workflow's own `uv python install` registers one: only `--no-registry` says "Do not register
+      // the Python installation in the Windows registry" (its help).
       run = await launchFirstRun({ env: { UV_PYTHON_INSTALL_DIR: installs, UV_PYTHON_PREFERENCE: "only-managed" } });
       const { app, page } = run;
       const card = await toNewWorkspacePage(page);
