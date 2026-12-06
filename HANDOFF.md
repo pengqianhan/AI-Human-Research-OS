@@ -543,17 +543,23 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       rules in [`src/lib/firstRun.ts`](os-ui/frontend/src/lib/firstRun.ts)),
       with seven end-to-end cases, one of them the top-frame check on the
       new calls, and a tenth bridge call, `showLog()`, for "Show log".
-      **The second attack pass (at `bba1a72`) is open:** the name and email
-      reader held, and five findings wait for fix round 2 (pull request
-      #84's description, "Attacked again"): a link at the chosen folder's
-      parent still opens another folder; with no Python of the pin under
-      uv's care, the find runs every Python on `PATH`; the quit latch
-      outlives a quit that did not happen; "ready" can disagree with
-      Create (a Git that prints no version; no network for the fetch);
-      control characters reach the name and email row, and a `.git` in
-      the user-data folder is read. **Next for PR 8:** fix round 2, with a
-      `desktop.yml` step that runs the real fetch on the six rows; then a
-      third attack pass, on the screens and those fixes; the pull request
+      **The second attack pass (at `bba1a72`)** found the name and email
+      reader sound and five other things (pull request #84's description,
+      "Attacked again"). **Fix round 2 is built** for them: the chosen
+      folder's parent is pinned by real path when the folder is chosen, and
+      only that parent plus the name is opened; the quit mark belongs to
+      the run that was held; a Git that prints no version blocks New
+      workspace; a failed fetch has its own outcome; the reader runs in a
+      new empty folder under the user-data folder and removes control
+      characters; a `desktop.yml` step runs the real fetch on the six rows.
+      **To be withdrawn before anything else:** that round also put
+      `--managed-python` on New workspace's find, by the directing agent's
+      decision, against the Decisions row "macOS `/usr/bin` shim: uv" (no
+      switch); with no new evidence against that row's two reasons, the
+      flag comes out again and "uv asks the Pythons on `PATH`" stays a
+      conceded limit under that row. **Next for PR 8:** withdraw the flag;
+      then a third attack pass, on the screens and fix round 2; the pull
+      request
       stays a draft until then. **Waiting on the Human Owner from PR 8:**
       six sentences the mockup has none for (a workspace made but not
       confirmed, or made somewhere else than chosen; a run that stopped
