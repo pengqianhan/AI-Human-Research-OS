@@ -31,7 +31,7 @@ describe("New workspace: which Python runs, by what is on the machine (the clien
       assert.equal(o.row, "ok · uv with Python 3.12 (.python-version)");
       if (s.managed) assert.match(o.create, /^find names uv's own Python 3\.12/);
       else if (s.pathPython) assert.match(o.create, /runs the Pythons on PATH \(on Windows, those in the registry too\) to ask and names one; no fetch/);
-      else if (s.network) assert.match(o.create, /uv's "No interpreter found", matched with any colour removed\); uv python install fetches 3\.12/);
+      else if (s.network) assert.match(o.create, /uv's "No interpreter found", matched with uv's colour removed\); uv python install fetches 3\.12/);
       else assert.equal(o.create, 'fetch-failed: "uv could not fetch Python 3.12. Check your internet connection, then try again."');
     }
   });

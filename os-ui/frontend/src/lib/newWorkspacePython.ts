@@ -5,7 +5,7 @@
  * New workspace's `blocker` say (computed here with the doctor's own rules, isReady and newWorkspaceBlocker, Git and
  * the template present), and what Create does and answers (os-ui/client/src/main/newWorkspace.ts). The client README's
  * table, under "New workspace", is this function's rows; a test holds the two equal. uv's answers are matched on its
- * words with any terminal colour removed (a person's FORCE_COLOR or CLICOLOR_FORCE colours them even into a pipe).
+ * words with uv's colour removed (a person's FORCE_COLOR or CLICOLOR_FORCE colours them even into a pipe).
  * Two rows follow the sixteen: on Windows uv's find also looks in the registry (PEP 514; uv's own help for
  * `uv python`: "On Windows, the registry is also searched for Python executables"), reasoned from that documentation
  * and not run; and the person's own UV_PYTHON_PREFERENCE=only-system or UV_NO_MANAGED_PYTHON, which the app passes on
@@ -80,7 +80,7 @@ export function pythonOutcome(s: PythonSituation, pin = "3.12"): PythonOutcome {
       : s.pathPython
         ? `find: none of uv's own, so it runs the Pythons on PATH (on Windows, those in the registry too) to ask and names one; no fetch; the app starts it if its checks accept it; the build runs`
         : s.network
-          ? `find: no Python ${pin} anywhere (uv's "No interpreter found", matched with any colour removed); uv python install fetches ${pin}; find names it; the build runs`
+          ? `find: no Python ${pin} anywhere (uv's "No interpreter found", matched with uv's colour removed); uv python install fetches ${pin}; find names it; the build runs`
           : `fetch-failed: "${WORDS.noFetch.replace("<pin>", pin)}"`
     : s.pathPython
       ? "the app starts that Python itself (-I -B); the build runs"

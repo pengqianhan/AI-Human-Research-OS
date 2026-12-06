@@ -18,7 +18,7 @@
  *   starts, if it passes the checks here. The file is refused if it is the
  *   macOS shim or a virtual environment's (a `pyvenv.cfg` beside it or one
  *   folder up). Only when find
- *   answers "No interpreter found" (its words, matched with any colour
+ *   answers "No interpreter found" (its words, matched with uv's colour
  *   removed) does `uv python install --no-config --no-bin --no-registry
  *   <pin>` fetch it (a failure is `fetch-failed`); a usage error from an
  *   older uv is `did-not-start`. uv's find and fetch get the children's
@@ -434,14 +434,15 @@ export function madeAtChosen(made: string, pinnedParent: string, name: string): 
 }
 
 /**
- * Terminal escape sequences: CSI (ESC [, then parameters, ending in one final byte: colours, and the cursor and line
- * moves of a progress bar) and OSC (ESC ], ended by BEL or ESC \: a link). uv colours its stderr into a pipe when the
- * person's environment has FORCE_COLOR or CLICOLOR_FORCE (seen with uv 0.12.13: SGR, `ESC[1m ESC[31m error ESC[39m
- * ESC[0m ...`); its program holds CSI and OSC sequences of both kinds.
+ * What uv writes when it colours: uv colours its stderr into a pipe when the person's environment has FORCE_COLOR or
+ * CLICOLOR_FORCE (seen with uv 0.12.13: SGR, `ESC[1m ESC[31m error ESC[39m ESC[0m ...`), and a link is an OSC 8. So
+ * this removes 7-bit CSI sequences (ESC [, parameters, one final byte: colour among them) and OSC sequences ended by
+ * BEL or ESC \. It is not every escape code: it leaves 8-bit CSI, other ESC sequences (ESC ( B, ESC 7), and a sequence
+ * cut off; an OSC with no end of its own runs to the next BEL, taking the text between.
  */
 const ESCAPES = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g;
 
-/** A program's text with its terminal escape sequences removed: what is matched and what is logged. */
+/** A program's text with uv's colour and links removed (ESCAPES): what is matched and what is logged. */
 export function withoutEscapes(text: string): string {
   return text.replace(ESCAPES, "");
 }
@@ -453,7 +454,7 @@ export function uvUsageError(stderr: string): boolean {
 
 /**
  * uv's find answered that it has no Python of the request, in whatever places it looked ("in managed installations or
- * search path", or one of the two when a preference narrows it; uv 0.12.13). `stderr` is without escape sequences.
+ * search path", or one of the two when a preference narrows it; uv 0.12.13). `stderr` is without uv's colour.
  */
 export function uvHasNoSuchPython(stderr: string): boolean {
   return /^error: No interpreter found for Python /m.test(stderr);
@@ -792,7 +793,7 @@ export class NewWorkspace {
 
   /**
    * One of uv's own commands, with its stdout and stderr (each capped); the exit code, or null when it could not start.
-   * Its stderr comes back without escape sequences, so a coloured answer is matched by its words.
+   * Its stderr comes back without uv's colour, so a coloured answer is matched by its words.
    */
   private async uvCommand(argv: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<{ code: number | null; stdout: string; stderr: string }> {
     const raw = { text: "", err: "" };
@@ -848,7 +849,7 @@ export class NewWorkspace {
     };
     let stderrLines = 0;
     let stderrPending = "";
-    // A whole line at a time, without its escape sequences (none spans a line).
+    // A whole line at a time, without uv's colour (uv's colour and links do not span a line).
     const logStderr = (line: string) => {
       if (stderrLines < STDERR_LINES) this.deps.log(`new workspace: stderr: ${withoutEscapes(line).slice(0, STDERR_LINE_CAP)}`);
       else if (stderrLines === STDERR_LINES) this.deps.log("new workspace: stderr: (the rest is not logged)");

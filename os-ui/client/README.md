@@ -323,9 +323,9 @@ not run. That is conceded under the Decisions row "macOS `/usr/bin`
 shim: uv" in [HANDOFF.md](../../HANDOFF.md) ("No switch", on the Human
 Owner's word); [DESIGN.md](DESIGN.md) §5 records the switch that was built
 and withdrawn, and why. Only when uv answers "No interpreter found" (matched
-on uv's words with any terminal colour removed, since your `FORCE_COLOR` or
+on uv's words with uv's colour removed, since your `FORCE_COLOR` or
 `CLICOLOR_FORCE` colours uv's stderr even into a pipe; the log has it
-without colour) does
+without uv's colour; not every terminal escape code is removed) does
 `uv python install` fetch it at Create; a fetch that fails says "uv could not
 fetch Python 3.12. Check your internet connection, then try again.", and an
 older uv that does not know a flag ends as "did not start", with the reason
@@ -377,7 +377,7 @@ Windows registry, and your own `UV_PYTHON_PREFERENCE=only-system` (or
 | present | there | not there | down | ok · uv with Python 3.12 (.python-version) | yes | none | find names uv's own Python 3.12; the build runs | run |
 | present | not there | there | up | ok · uv with Python 3.12 (.python-version) | yes | none | find: none of uv's own, so it runs the Pythons on PATH (on Windows, those in the registry too) to ask and names one; no fetch; the app starts it if its checks accept it; the build runs | reasoned |
 | present | not there | there | down | ok · uv with Python 3.12 (.python-version) | yes | none | find: none of uv's own, so it runs the Pythons on PATH (on Windows, those in the registry too) to ask and names one; no fetch; the app starts it if its checks accept it; the build runs | run |
-| present | not there | not there | up | ok · uv with Python 3.12 (.python-version) | yes | none | find: no Python 3.12 anywhere (uv's "No interpreter found", matched with any colour removed); uv python install fetches 3.12; find names it; the build runs | test with the fake uv |
+| present | not there | not there | up | ok · uv with Python 3.12 (.python-version) | yes | none | find: no Python 3.12 anywhere (uv's "No interpreter found", matched with uv's colour removed); uv python install fetches 3.12; find names it; the build runs | test with the fake uv |
 | present | not there | not there | down | ok · uv with Python 3.12 (.python-version) | yes | none | fetch-failed: "uv could not fetch Python 3.12. Check your internet connection, then try again." | test with the fake uv |
 | absent | there | there | up | ok · /path/to/python3 (uv not found) | yes | none | the app starts that Python itself (-I -B); the build runs | reasoned |
 | absent | there | there | down | ok · /path/to/python3 (uv not found) | yes | none | the app starts that Python itself (-I -B); the build runs | reasoned |

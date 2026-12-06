@@ -629,9 +629,10 @@ Known limits of the channel, not yet handled:
     up), or not one absolute executable file. Only when uv answers that it
     found no Python of the pin ("No interpreter found for Python <pin> in
     managed installations or search path", or the one place a preference
-    leaves; matched on uv's words with any terminal colour removed, since a
+    leaves; matched on uv's words with uv's colour removed, since a
     person's `FORCE_COLOR` or `CLICOLOR_FORCE` colours uv's stderr even into
-    a pipe, and logged without it) does `uv python install --no-config --no-bin --no-registry <pin>`
+    a pipe, and logged without it: 7-bit CSI and ended OSC sequences, not
+    every escape code) does `uv python install --no-config --no-bin --no-registry <pin>`
     fetch it (the wait line names the pin), then find asks again. A fetch
     that fails starts nothing and has its own outcome (`fetch-failed`, with
     the pin). An answer that is uv's usage error (a flag an older uv does not

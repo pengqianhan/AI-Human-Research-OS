@@ -457,7 +457,7 @@ describe("New workspace: the command line and its environment", () => {
     }
   });
 
-  test("uv's stderr coloured by the person's FORCE_COLOR or CLICOLOR_FORCE is matched by its words: the fetch runs, and the log has no escape code", async () => {
+  test("uv's colour (the person's FORCE_COLOR or CLICOLOR_FORCE) and its link sequences are removed before the match and the log: the fetch runs, and the logged lines carry none of them", async () => {
     // uv 0.12.13's stderr into a pipe with FORCE_COLOR=1 or CLICOLOR_FORCE=1, byte for byte as a scratch run of its find
     // showed it (the two are the same).
     const coloured = (words: string) => `\u001b[1m\u001b[31merror\u001b[39m\u001b[0m\u001b[1m:\u001b[0m ${words}\n`;
@@ -469,11 +469,11 @@ describe("New workspace: the command line and its environment", () => {
     const { outcome, child } = await started(h);
     assert.deepEqual(h.uv.map((u) => u.args[1]), ["find", "install", "find"], "the fetch ran");
     assert.ok(h.logs.includes("new workspace: stderr: error: No interpreter found for Python 3.12 in managed installations or search path"), h.logs.join(" | "));
-    assert.deepEqual(h.logs.filter((line) => line.includes("\u001b")), [], "no escape code in the log");
+    assert.deepEqual(h.logs.filter((line) => line.includes("\u001b")), [], "uv's colour is not in the log");
     await child.end(1);
     await outcome;
     // A coloured usage error is still a usage error, and a coloured failed fetch, with a link (OSC 8), is fetch-failed;
-    // neither leaves an escape code in the log.
+    // neither leaves uv's colour or the link's sequences in the log.
     const link = "\u001b]8;;https://example.invalid/x\u001b\\https://example.invalid/x\u001b]8;;\u001b\\";
     const usage = await harness({}, { uv: (args) => (args[1] === "find" ? { code: 2, stderr: coloured("unexpected argument '--no-project' found") } : { code: 0 }) });
     assert.equal(failed(await usage.nw.create({ example: false }, () => {})).reason, "did-not-start");
@@ -483,7 +483,7 @@ describe("New workspace: the command line and its environment", () => {
     });
     assert.equal(failed(await offline.nw.create({ example: false }, () => {})).reason, "fetch-failed");
     assert.ok(offline.logs.includes("new workspace: uv could not fetch Python 3.12 (exit 1): error: Failed to download https://example.invalid/x"), offline.logs.join(" | "));
-    for (const logs of [usage.logs, offline.logs]) assert.deepEqual(logs.filter((line) => line.includes("\u001b")), []);
+    for (const logs of [usage.logs, offline.logs]) assert.deepEqual(logs.filter((line) => line.includes("\u001b")), [], "uv's colour and the link's sequences are not in the log");
   });
 
   test("with the person's own UV_PYTHON_PREFERENCE=only-system or UV_NO_MANAGED_PYTHON and no system Python of the pin: find, fetch, find again, then did-not-start; the variable is passed on as it is", async () => {
