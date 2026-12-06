@@ -466,7 +466,7 @@ function registerIpc(): void {
       gitPath: await findGit({ env: childEnv, dir: current?.dir, probe: probe(cwd) }),
       exec: processRunner(childEnv),
       template: pinned !== null,
-      // The name and email are read in the app's own folder, which no repository holds.
+      // The name and email are read in a new empty folder made inside the app's own folder, Git's ceiling (doctor.ts).
       identityCwd: userData,
     });
   });

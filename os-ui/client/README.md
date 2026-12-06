@@ -354,6 +354,8 @@ tests' fake uv, or reasoning from another row):
 | absent | not there | not there | up | missing · uv not found and no Python 3.11+ on PATH | no | no-python | not offered; refused before start (no-python) | reasoned |
 | absent | not there | not there | down | missing · uv not found and no Python 3.11+ on PATH | no | no-python | not offered; refused before start (no-python) | test with the fake uv |
 
+"Not there" for a Python on `PATH` means none at all; without uv, a Python
+3.11 there is `old-python` instead, and a 3.10 or older counts as none.
 The check before Create downloads nothing and runs no find, so with uv it
 says ready even when Create will have to fetch. A uv on `PATH` is asked only
 for the pinned Python of its own; a fetch's first real run is CI's

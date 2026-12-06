@@ -149,7 +149,10 @@ export type CreateProgress =
 
 export interface CreateSuccess {
   ok: true;
-  /** The workspace the app opened: the command's `done` target, which is the chosen folder. */
+  /**
+   * The workspace the app opened: the chosen folder by the app's own string, the real path of its parent taken when
+   * it was chosen joined with its name (the command's `done` target must be that folder; its string is not used).
+   */
   workspace: string;
   /** The example, when it was added. */
   example: { name: string; commit: string } | null;
