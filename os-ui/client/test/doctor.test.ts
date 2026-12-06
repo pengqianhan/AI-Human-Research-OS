@@ -1,16 +1,21 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { describe, test } from "node:test";
 import { processRunner } from "../../frontend/server/process.ts";
 import type { DoctorCheck } from "../../frontend/src/lib/desktop.ts";
 import { WORDS } from "../../frontend/src/lib/prerequisites.ts";
 import { findGit } from "../src/main/codeView.ts";
-import { IDENTITY_OUTPUT_CAP, parseHarnessCheck, parseVersion, runDoctor } from "../src/main/doctor.ts";
+import { IDENTITY_FOLDER_PREFIX, IDENTITY_OUTPUT_CAP, parseHarnessCheck, parseVersion, runDoctor } from "../src/main/doctor.ts";
 import type { Exec } from "../src/main/doctor.ts";
 import { runnerProbe } from "../src/main/python.ts";
 import type { PythonChoice } from "../src/main/python.ts";
 import { tempTree } from "./helpers.ts";
+
+/** The app's own folder for the reads: a real one, since the read makes its folder inside it (real path). */
+const USER_DATA = tempTree();
+/** What the read leaves in the app's folder: nothing of its own. */
+const leftovers = () => readdirSync(USER_DATA).filter((name) => name.startsWith(IDENTITY_FOLDER_PREFIX));
 
 const UV_PYTHON: PythonChoice = { kind: "uv", prefix: ["/bin/uv", "run", "--", "python"], detail: "uv with Python 3.12" };
 const SYSTEM_PYTHON: PythonChoice = { kind: "python", prefix: ["/usr/local/bin/python3"], detail: "/usr/local/bin/python3 (uv not found)" };
@@ -76,7 +81,7 @@ describe("runDoctor", () => {
     uvPath: "/bin/uv",
     gitPath: "/usr/bin/git",
     template: true,
-    identityCwd: "/app/userData",
+    identityCwd: USER_DATA,
     now: () => new Date("2026-10-10T00:00:00Z"),
   };
 
@@ -173,7 +178,7 @@ describe("runDoctor", () => {
 });
 
 describe("runDoctor: Git, required from 2.45", () => {
-  const base = { workspace: "/w", workspaceProblem: null, python: UV_PYTHON, uvPath: "/bin/uv", gitPath: "/usr/bin/git", template: true, identityCwd: "/app/userData" };
+  const base = { workspace: "/w", workspaceProblem: null, python: UV_PYTHON, uvPath: "/bin/uv", gitPath: "/usr/bin/git", template: true, identityCwd: USER_DATA };
 
   test("Git is required: without it the row is missing, says what Git is needed for, and nothing is ready", async () => {
     const before = await runDoctor({ ...base, workspace: null, gitPath: null, exec: exec(HEALTHY) });
@@ -197,7 +202,7 @@ describe("runDoctor: Git, required from 2.45", () => {
 });
 
 describe("runDoctor: the Git name and email, read and never written", () => {
-  const base = { workspace: "/w", workspaceProblem: null, python: UV_PYTHON, uvPath: "/bin/uv", gitPath: "/usr/bin/git", template: true, identityCwd: "/app/userData" };
+  const base = { workspace: "/w", workspaceProblem: null, python: UV_PYTHON, uvPath: "/bin/uv", gitPath: "/usr/bin/git", template: true, identityCwd: USER_DATA };
   const ident = async (answers: Record<string, { code: number; stdout?: string; stderr?: string }>, more: Partial<Parameters<typeof runDoctor>[0]> = {}) => {
     const e = exec({ ...HEALTHY, ...answers });
     const report = await runDoctor({ ...base, ...more, exec: e });
@@ -242,24 +247,44 @@ describe("runDoctor: the Git name and email, read and never written", () => {
     ]);
   });
 
-  test("a read that fails is an error with Git's own words", async () => {
+  test("a read that fails, or times out, is an error with Git's own words, and leaves no folder of its own", async () => {
     const { row } = await ident({ [NAME]: { code: 128, stderr: "fatal: bad config line 3 in file ~/.gitconfig\n" } });
     assert.equal(row.state, "error");
     assert.match(row.detail, /bad config line/);
+    assert.deepEqual(leftovers(), []);
+    const timedOut = await ident({ [EMAIL]: { code: -1, stderr: "\n[timed out after 10 s]" } });
+    assert.equal(timedOut.row.state, "error");
+    assert.deepEqual(leftovers(), []);
   });
 
-  test("the command: --no-pager, no scope, in the app's own folder, with no GIT_* of the person's, no system configuration, trace2 off, no repository above", async () => {
-    const seen: { command: string; cwd: string | undefined; env: NodeJS.ProcessEnv | undefined }[] = [];
+  test("controls in a value are removed before it leaves the main process; a value of controls alone is not set", async () => {
+    // One value per class: C0 controls; DEL and C1 controls; the bidirectional controls.
+    const c0 = await ident({ [NAME]: { code: 0, stdout: "A\u0000l\u0001i\u001bc\u001fe\n" }, [EMAIL]: { code: 0, stdout: "a\u0007@example.invalid\n" } });
+    assert.equal(c0.row.detail, "Alice\na@example.invalid");
+    const c1 = await ident({ [NAME]: { code: 0, stdout: "B\u007fo\u0080b\u0085b\u009fy\n" } });
+    assert.equal(c1.row.detail, "Bobby\nyou@example.com");
+    const bidi = await ident({ [NAME]: { code: 0, stdout: "\u202eE\u061cv\u200ea\u200fl\u202a\u202b\u202c\u202d\u2066\u2067\u2068\u2069\n" } });
+    assert.equal(bidi.row.detail, "Eval\nyou@example.com");
+    const only = await ident({ [NAME]: { code: 0, stdout: "\u202e\u0007\u0085\n" } });
+    assert.equal(only.row.state, "notset", "nothing but controls is no name");
+  });
+
+  test("the command: --no-pager, no scope, in a new empty folder inside the app's own folder, removed after, with no GIT_* of the person's, no system configuration, trace2 off, and the app's folder as Git's ceiling", async () => {
+    const seen: { command: string; cwd: string | undefined; env: NodeJS.ProcessEnv | undefined; there: string[] }[] = [];
     const inherited = { PATH: "/bin", HOME: "/h", XDG_CONFIG_HOME: "/h/.config", GIT_CONFIG_GLOBAL: "/elsewhere", GIT_CONFIG_PARAMETERS: "'core.pager=x'", GIT_EXEC_PATH: "/x", DYLD_INSERT_LIBRARIES: "/x.dylib" };
     const answers = exec(HEALTHY);
     const recording: Exec = (command, options) => {
-      if (command.includes("config")) seen.push({ command: command.join(" "), cwd: options.cwd, env: options.env ? options.env(inherited) : undefined });
+      if (command.includes("config")) {
+        seen.push({ command: command.join(" "), cwd: options.cwd, env: options.env ? options.env(inherited) : undefined, there: options.cwd ? readdirSync(options.cwd) : ["?"] });
+      }
       return answers(command, options);
     };
     await runDoctor({ ...base, exec: recording });
     assert.deepEqual(seen.map((s) => s.command).sort(), [EMAIL, NAME]);
-    for (const { cwd, env } of seen) {
-      assert.equal(cwd, "/app/userData");
+    for (const { cwd, env, there } of seen) {
+      assert.equal(dirname(cwd!), USER_DATA, "a folder directly inside the app's own folder");
+      assert.ok(basename(cwd!).startsWith(IDENTITY_FOLDER_PREFIX));
+      assert.deepEqual(there, [], "an empty folder");
       assert.deepEqual(env, {
         PATH: "/bin",
         HOME: "/h",
@@ -268,9 +293,32 @@ describe("runDoctor: the Git name and email, read and never written", () => {
         GIT_TRACE2: "0",
         GIT_TRACE2_EVENT: "0",
         GIT_TRACE2_PERF: "0",
-        GIT_CEILING_DIRECTORIES: "/app",
+        GIT_CEILING_DIRECTORIES: USER_DATA,
       });
     }
+    assert.equal(seen[0]!.cwd, seen[1]!.cwd, "one folder for the two reads");
+    assert.deepEqual(leftovers(), [], "removed after the read");
+  });
+
+  test("a real Git does not read a repository planted in the app's own folder", { timeout: 60_000 }, async () => {
+    const root = tempTree();
+    const home = join(root, "home");
+    const appData = join(root, "userData");
+    mkdirSync(home);
+    writeFileSync(join(home, ".gitconfig"), "[user]\n\tname = Test Name\n\temail = test@example.invalid\n");
+    // A repository in the app's folder itself (as files: no Git command writes it), with a name and email of its own.
+    for (const dir of ["objects", "refs/heads"]) mkdirSync(join(appData, ".git", dir), { recursive: true });
+    writeFileSync(join(appData, ".git", "HEAD"), "ref: refs/heads/main\n");
+    writeFileSync(join(appData, ".git", "config"), "[core]\n\trepositoryformatversion = 0\n\tbare = false\n[user]\n\tname = Planted Name\n\temail = planted@example.invalid\n");
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, ".config") };
+    const git = await findGit({ env, probe: runnerProbe(processRunner(env), root) });
+    assert.ok(git, "this test needs Git on PATH (never the macOS shim)");
+    const real = processRunner(env);
+    const fakes = exec(HEALTHY);
+    const report = await runDoctor({ ...base, gitPath: git, identityCwd: appData, exec: (command, options) => (command[0] === git ? real(command, options) : fakes(command, options)) });
+    const row = byId(report.checks).ident!;
+    assert.deepEqual({ state: row.state, detail: row.detail }, { state: "ok", detail: "Test Name\ntest@example.invalid" }, "the person's own, not the planted repository's");
+    assert.deepEqual(readdirSync(appData).filter((name) => name.startsWith(IDENTITY_FOLDER_PREFIX)), [], "the read's folder is gone");
   });
 
   test("a real Git reads them from a throwaway home; a hostile configuration there runs nothing and writes no trace", { timeout: 60_000 }, async () => {
@@ -329,7 +377,7 @@ describe("runDoctor: the Git name and email, read and never written", () => {
 });
 
 describe("runDoctor: ready to make a new workspace", () => {
-  const base = { workspace: null, workspaceProblem: null, python: UV_PYTHON, uvPath: "/bin/uv", gitPath: "/usr/bin/git", template: true, identityCwd: "/app/userData" };
+  const base = { workspace: null, workspaceProblem: null, python: UV_PYTHON, uvPath: "/bin/uv", gitPath: "/usr/bin/git", template: true, identityCwd: USER_DATA };
 
   test("uv, Git 2.45 or later, and the template: ready, with nothing run against the pin", async () => {
     const report = await runDoctor({ ...base, exec: exec(HEALTHY) });
@@ -358,6 +406,15 @@ describe("runDoctor: ready to make a new workspace", () => {
     const none = await runDoctor({ ...base, gitPath: null, exec: exec(HEALTHY) });
     assert.equal(none.ready, false);
     assert.equal(none.newWorkspace.blocker, "no-git");
+  });
+
+  test("a Git that will not say its version: its row is an error, and New workspace is not offered (git-unreadable)", async () => {
+    for (const answer of [{ code: 0, stdout: "no version here\n" }, { code: 1, stderr: "fatal: broken\n" }]) {
+      const report = await runDoctor({ ...base, exec: exec({ ...HEALTHY, "/usr/bin/git --version": answer }) });
+      assert.equal(byId(report.checks).git!.state, "error");
+      assert.equal(report.ready, false);
+      assert.deepEqual(report.newWorkspace, { ready: false, blocker: "git-unreadable", gitVersion: null });
+    }
   });
 
   test("no uv and no Python blocks both (no-python), and that comes first", async () => {

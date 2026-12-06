@@ -1,4 +1,5 @@
-import { dirname } from "node:path";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import type { CheckState, DoctorCheck, DoctorReport } from "../../../frontend/src/lib/desktop.ts";
 import { gitEnv } from "../../../frontend/server/codeGit.ts";
 import { choosesTheProgram } from "../../../frontend/server/process.ts";
@@ -67,10 +68,11 @@ function check(id: DoctorCheck["id"], label: string, required: boolean, state: C
  * gets it), so the person's own global configuration is read where Git keeps
  * it (HOME, XDG_CONFIG_HOME); no system configuration; Git's trace2 targets,
  * which a global configuration can name, switched off (the variables win over
- * the configuration); and no repository found above `cwd`, so no repository's
- * configuration is read either.
+ * the configuration); and `ceiling` (the app's own folder, by real path) as
+ * Git's ceiling, so the read, which runs in a new empty folder made inside it,
+ * finds no repository: not one in the app's folder itself, nor above it.
  */
-export function identityEnv(cwd: string): (base: NodeJS.ProcessEnv) => NodeJS.ProcessEnv {
+export function identityEnv(ceiling: string): (base: NodeJS.ProcessEnv) => NodeJS.ProcessEnv {
   return (base) => {
     const env: NodeJS.ProcessEnv = {};
     for (const [key, value] of Object.entries(base)) {
@@ -80,14 +82,23 @@ export function identityEnv(cwd: string): (base: NodeJS.ProcessEnv) => NodeJS.Pr
     env.GIT_TRACE2 = "0";
     env.GIT_TRACE2_EVENT = "0";
     env.GIT_TRACE2_PERF = "0";
-    env.GIT_CEILING_DIRECTORIES = dirname(cwd);
+    env.GIT_CEILING_DIRECTORIES = ceiling;
     return env;
   };
 }
 
-/** A value Git printed, as one short line; "" when it printed nothing. */
-function oneLine(text: string): string {
-  return Array.from(text.trim(), (c) => (c < " " || c === "\u007f" ? " " : c)).join("").slice(0, IDENTITY_CAP);
+/** The read's own folder, made inside the app's folder for it and removed after it (`git-identity-<random>`). */
+export const IDENTITY_FOLDER_PREFIX = "git-identity-";
+
+/**
+ * C0 and C1 controls (U+0000 to U+001F, U+007F to U+009F) and the bidirectional controls (U+061C, U+200E, U+200F,
+ * U+202A to U+202E, U+2066 to U+2069): removed from a value before it leaves this process.
+ */
+const CONTROLS = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+/** A value Git printed, as one short line without controls; "" when nothing else is left. */
+export function oneLine(text: string): string {
+  return text.replace(CONTROLS, "").trim().slice(0, IDENTITY_CAP);
 }
 
 /** Every prerequisite the client and the scripts it runs depend on, probed in parallel. */
@@ -152,15 +163,31 @@ export async function runDoctor(deps: {
   // The Git name and email: read from the global configuration, never written (the app never sets them).
   const identCheck = (async () => {
     if (deps.gitPath === null) return check("ident", WORDS.identLabel, false, "needsgit", null, WORDS.identNeedsGit, null);
+    // A new empty folder inside the app's own folder, for this read alone, with the app's folder as Git's ceiling: no
+    // repository is found, not even one in the app's folder itself. Removed afterwards, whatever the read did.
+    let folder: string;
+    let ceiling: string;
+    try {
+      ceiling = realpathSync.native(deps.identityCwd);
+      folder = mkdtempSync(join(ceiling, IDENTITY_FOLDER_PREFIX));
+    } catch (error) {
+      return check("ident", WORDS.identLabel, false, "error", null, String((error as Error).message ?? error).slice(-300), null);
+    }
     const read = (key: string) =>
       exec([deps.gitPath!, "--no-pager", "config", "--get", key], {
-        cwd: deps.identityCwd,
+        cwd: folder,
         timeoutMs: IDENTITY_TIMEOUT_MS,
         maxOutputBytes: IDENTITY_OUTPUT_CAP,
         maxErrorBytes: IDENTITY_OUTPUT_CAP,
-        env: identityEnv(deps.identityCwd),
+        env: identityEnv(ceiling),
       });
-    const [name, email] = await Promise.all([read("user.name"), read("user.email")]);
+    let name: RunResult;
+    let email: RunResult;
+    try {
+      [name, email] = await Promise.all([read("user.name"), read("user.email")]);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
     // Exit 0 with the value; exit 1 when the key is not set; a value past the cap is cut, the read stopped;
     // anything else is a failed read.
     for (const result of [name, email]) {
