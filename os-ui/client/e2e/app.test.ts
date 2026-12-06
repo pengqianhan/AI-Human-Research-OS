@@ -4984,6 +4984,7 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
         assert.equal(await card.getByRole("button", { name: "Create", exact: true }).isDisabled(), false, "offered again");
         assert.equal(await card.getByRole("button", { name: "Choose…", exact: true }).isDisabled(), false);
         assert.deepEqual(await fetches(app), [], "no Python was fetched");
+        ranUvPython(run);
       } finally {
         chmodSync(place, 0o755);
         await closeFirstRun(run, [place]);
@@ -5357,6 +5358,7 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
       assert.equal(await third.getByRole("button", { name: "Cancel", exact: true }).isDisabled(), false);
       assert.deepEqual(await fetches(app), [], "no Python was fetched");
       assert.deepEqual(readdirSync(target), ["filled"], "nothing written into the filled folder");
+      ranUvPython(run);
     } finally {
       await closeFirstRun(run, [place]);
     }
