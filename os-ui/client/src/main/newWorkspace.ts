@@ -475,7 +475,7 @@ export interface NewWorkspaceDeps {
   /** Opens a workspace without the trust question; null when it opened, else the problem. */
   open: (dir: string) => Promise<string | null>;
   log: (line: string) => void;
-  /** Called when a run starts and when it ends (the menu's Open items follow `going`). */
+  /** Called when a run starts and when it ends (the menu's Open items follow `going`); a throw from it is logged and goes no further. */
   changed?: () => void;
   /** Overrides for tests. */
   spawn?: Spawn;
@@ -612,7 +612,9 @@ export class NewWorkspace {
       else if (event.kind === "opening") last.facts.opening = true;
       progress(event);
     };
-    this.deps.changed?.();
+    // Nothing between `busy` and the `try` below can throw (the hook's throw is caught; `make` is async): every way
+    // out of the run sets its outcome before `busy` is false, so the record never answers `going` with no run.
+    this.changed("start");
     const work = this.make(chosen, request.example, tell, state);
     this.work = work;
     try {
@@ -635,7 +637,16 @@ export class NewWorkspace {
       this.work = null;
       this.current = null;
       this.busy = false;
+      this.changed("end");
+    }
+  }
+
+  /** The `changed` hook (the menu's Open items), at a run's start or end: a throw from it is logged, and never reaches the run or its caller. */
+  private changed(when: "start" | "end"): void {
+    try {
       this.deps.changed?.();
+    } catch (error) {
+      this.deps.log(`new workspace: updating the menu at the run's ${when} failed: ${String(error)}`);
     }
   }
 

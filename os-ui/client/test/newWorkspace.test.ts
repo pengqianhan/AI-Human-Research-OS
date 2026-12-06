@@ -889,6 +889,54 @@ describe("New workspace: the run's record, for a page that loads during or after
     assert.deepEqual(h.progress.at(-1), { kind: "ended", outcome: record.outcome });
     assert.equal(h.nw.going, false);
   });
+
+  /**
+   * A Create whose `changed` hook throws at its `throwAt`-th call: the run is ended by its command's "not-empty" when it
+   * starts one. The answer is the outcome, or the error the caller got.
+   */
+  async function runWithAThrowingHook(throwAt: number): Promise<{ h: Harness; answer: unknown }> {
+    let calls = 0;
+    const h = await harness({
+      changed: () => {
+        if (++calls === throwAt) throw new Error(`the menu refused on purpose at call ${throwAt}`);
+      },
+    });
+    // The answer is taken at once, an error as well as an outcome, so that neither is left unhandled meanwhile.
+    const answer = h.nw.create({ example: false }, (p) => h.progress.push(p)).catch((error: unknown) => error);
+    for (let i = 0; i < 200 && h.spawned.length === 0; i++) await flush();
+    if (h.spawned.length === 1) {
+      h.spawned[0]!.child.say({ event: "failed", reason: "not-empty", step: "check-target" });
+      await h.spawned[0]!.child.end(1);
+    }
+    return { h, answer: await answer };
+  }
+
+  /** After a run: nothing going, the record ended with that outcome (never `going` with no run), and the next Create runs. */
+  async function afterTheRun(h: Harness, answer: unknown): Promise<void> {
+    assert.equal(h.nw.going, false, "the run is over");
+    const record = h.nw.runRecord();
+    assert.equal(record.state, "ended", "the record is not left going with no run");
+    assert.equal(failed(answer as CreateOutcome).reason, "not-empty", "the caller gets the run's own outcome, not the hook's error");
+    assert.deepEqual(ended(record).outcome, answer);
+    const next = h.nw.create({ example: false }, () => {});
+    for (let i = 0; i < 200 && h.spawned.length < 2; i++) await flush();
+    assert.equal(h.spawned.length, 2, "the next Create is not busy: its command starts");
+    h.spawned[1]!.child.say({ event: "failed", reason: "not-empty", step: "check-target" });
+    await h.spawned[1]!.child.end(1);
+    assert.equal(failed(await next).reason, "not-empty");
+  }
+
+  test("a `changed` hook that throws at the run's start is logged and goes no further: the Create runs to its outcome, `going` ends false, the record answers ended, and the next Create runs", async () => {
+    const { h, answer } = await runWithAThrowingHook(1);
+    await afterTheRun(h, answer);
+    assert.ok(h.logs.some((l) => l === "new workspace: updating the menu at the run's start failed: Error: the menu refused on purpose at call 1"), h.logs.join(" | "));
+  });
+
+  test("a `changed` hook that throws at the run's end is logged and goes no further: the caller gets the run's outcome, `going` is false, the record answers ended, and the next Create runs", async () => {
+    const { h, answer } = await runWithAThrowingHook(2);
+    await afterTheRun(h, answer);
+    assert.ok(h.logs.some((l) => l === "new workspace: updating the menu at the run's end failed: Error: the menu refused on purpose at call 2"), h.logs.join(" | "));
+  });
 });
 
 describe("New workspace: quitting during a run", () => {
