@@ -41,6 +41,9 @@ export function blockerLine(report: DoctorReport | null): BlockLine | null {
       return { text: WORDS.noPython, help: rowHelp(report, "python") };
     case "no-git":
       return { text: WORDS.noGit, help: rowHelp(report, "git") };
+    case "git-unreadable":
+      // The Git row's own detail, as the row words it (an error there): no sentence of its own.
+      return { text: report.checks.find((c) => c.id === "git")?.detail ?? "", help: rowHelp(report, "git") };
     case "git-too-old":
       return { text: WORDS.oldGit.replace("<v>", report.newWorkspace.gitVersion ?? "?"), help: rowHelp(report, "git") };
     case "old-python":

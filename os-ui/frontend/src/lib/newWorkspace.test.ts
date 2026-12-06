@@ -106,6 +106,23 @@ describe("New workspace: every reason code has its words", () => {
     assert.deepEqual(failureLines(failure("did-not-start", { step: null, started: false })), [WORDS.noEvent]);
   });
 
+  test("a run the app stopped before its program began did not start; it is not asked to be looked at", () => {
+    assert.deepEqual(failureLines(failure("stopped", { step: null, started: false })), [
+      "The program that makes the workspace did not start. Nothing was written to the folder.",
+    ]);
+  });
+
+  test("a fetch that failed names the pin and the connection; no folder was left", () => {
+    assert.deepEqual(failureLines(failure("fetch-failed", { started: false, fields: { pin: "3.12" } })), [
+      "uv could not fetch Python 3.12. Check your internet connection, then try again.",
+    ]);
+  });
+
+  test("a Git that will not say its version shows the Settings row's own detail, which the outcome carries", () => {
+    const detail = "needed for projects, runs, and new workspaces: version 2.45 or later";
+    assert.deepEqual(failureLines(failure("git-unreadable", { started: false, problem: detail })), [detail]);
+  });
+
   test("a build folder that may remain, unnamed, is said last; a named one is said by its name alone", () => {
     const remain = "A folder whose name starts with .new-workspace- may be left beside the one you chose; you can delete it.";
     assert.deepEqual(failureLines(failure("stopped", { step: "copy-files", buildFolderMayRemain: true })), [WORDS.endedEarly, remain]);

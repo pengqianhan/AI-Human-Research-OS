@@ -63,6 +63,15 @@ describe("S1 and S2: what keeps New workspace from being offered", () => {
     assert.deepEqual(blockerLine(report("no-template")), { text: "SuperResearch OS's files for new workspaces are missing. Reinstall the app.", help: null });
   });
 
+  test("a Git that will not say its version: the Git row's own detail and its link, no sentence of its own", () => {
+    const r = report("git-unreadable", { git: "error" }, null);
+    r.checks = r.checks.map((c) => (c.id === "git" ? { ...c, detail: "needed for projects, runs, and new workspaces: version 2.45 or later" } : c));
+    assert.deepEqual(blockerLine(r), { text: "needed for projects, runs, and new workspaces: version 2.45 or later", help: HELP.git });
+    assert.equal(welcomeButtons(r).newDisabled, true);
+    assert.equal(welcomeButtons(r).openDisabled, false);
+    assert.equal(canCreate({ folder: facts(), report: r, creating: false }), false);
+  });
+
   test("nothing is said before the check answers, or when nothing blocks", () => {
     assert.equal(blockerLine(null), null);
     assert.equal(blockerLine(report(null)), null);
@@ -71,7 +80,7 @@ describe("S1 and S2: what keeps New workspace from being offered", () => {
 
 describe("S1: the two buttons", () => {
   test("New workspace… is disabled by every blocker, and until the check answers", () => {
-    for (const blocker of ["no-python", "no-git", "git-too-old", "old-python", "no-template"] as const) {
+    for (const blocker of ["no-python", "no-git", "git-unreadable", "git-too-old", "old-python", "no-template"] as const) {
       assert.equal(welcomeButtons(report(blocker)).newDisabled, true, blocker);
     }
     assert.equal(welcomeButtons(null).newDisabled, true, "not checked yet");

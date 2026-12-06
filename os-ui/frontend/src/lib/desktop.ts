@@ -23,8 +23,11 @@ export interface DoctorCheck {
   path?: string | null;
 }
 
-/** Why New workspace cannot be offered, first in the mockup's order, or null when it can. */
-export type NewWorkspaceBlocker = "no-python" | "no-git" | "git-too-old" | "old-python" | "no-template";
+/**
+ * Why New workspace cannot be offered, first in the mockup's order, or null when it can. `git-unreadable`: a Git
+ * whose version cannot be read, as its Settings row shows it (an error).
+ */
+export type NewWorkspaceBlocker = "no-python" | "no-git" | "git-unreadable" | "git-too-old" | "old-python" | "no-template";
 
 export interface DoctorReport {
   at: string;
@@ -36,8 +39,8 @@ export interface DoctorReport {
   ready: boolean;
   checks: DoctorCheck[];
   /**
-   * Ready to make a new workspace (step 3): uv or Python 3.12; a Git, found by the app's own rule, that is not below
-   * 2.45 (a version it will not say is left to the command); and the app's template.
+   * Ready to make a new workspace (step 3): uv or Python 3.12; a Git, found by the app's own rule, that says its
+   * version and is not below 2.45; and the app's template.
    */
   newWorkspace: { ready: boolean; blocker: NewWorkspaceBlocker | null; gitVersion: string | null };
 }
@@ -136,7 +139,13 @@ export type CreateProgress =
   /** A note of the command's, such as `inside-git-repository`. */
   | { kind: "note"; code: string; path: string | null }
   /** The workspace is made; the app is opening it. */
-  | { kind: "opening" };
+  | { kind: "opening" }
+  /**
+   * The run ended without opening a workspace, with its outcome: sent last, for a page that follows a run it did not
+   * start (the window was reloaded during it). A run that opens its workspace sends none; a Create refused as `busy`
+   * or `no-folder` started no run and sends none.
+   */
+  | { kind: "ended"; outcome: CreateFailure };
 
 export interface CreateSuccess {
   ok: true;
@@ -151,9 +160,10 @@ export interface CreateFailure {
   /**
    * A reason code of new_workspace.py (its README, "Result contract"), or one
    * of the app's own: `busy`, `no-folder`, `no-template`, `no-python`,
-   * `bad-place`, `did-not-start`, `stopped`, `output-too-long`, `unconfirmed`,
-   * `unexpected-target`, `not-opened`, `made-while-quitting`
-   * (os-ui/client/src/main/newWorkspace.ts).
+   * `git-unreadable` (`problem` holds the Git row's detail), `bad-place`,
+   * `did-not-start`, `fetch-failed` (`fields.pin` holds the pin), `stopped`,
+   * `output-too-long`, `unconfirmed`, `unexpected-target`, `not-opened`,
+   * `made-while-quitting` (os-ui/client/src/main/newWorkspace.ts).
    */
   reason: string;
   /** The command's last step before it ended, or null when it gave none. */

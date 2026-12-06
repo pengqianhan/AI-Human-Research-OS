@@ -81,6 +81,8 @@ export const WORDS = {
   endedEarly: "Making the workspace stopped before it finished. Look at the folder you chose before you try again.",
   mayRemain: "A folder whose name starts with .new-workspace- may be left beside the one you chose; you can delete it.",
   badPlace: "A new workspace cannot be made in this place. Choose another folder.",
+  // The directing agent's draft for a fetch that failed (fix round 2), not yet answered; <pin> is the pin's number
+  noFetch: "uv could not fetch Python <pin>. Check your internet connection, then try again.",
 } as const;
 
 /** The warning for the chosen folder's place (F's rule, C), or none. */
@@ -151,10 +153,14 @@ export const APP_CODES: ReadonlyMap<string, Lines> = new Map<string, Lines>([
   // would hold it but cannot be looked at, a link at the chosen name. no-git, git-too-old, not-empty,
   // not-a-folder, no-parent: the command's own codes, from the app's look before starting.
   ["bad-place", say(WORDS.badPlace)],
+  // A Git whose version cannot be read: the Settings row's own detail, which the outcome carries.
+  ["git-unreadable", (f) => [f.problem ?? WORDS.unknown]],
+  // uv could not fetch the pinned Python: nothing was started or written.
+  ["fetch-failed", (f) => [WORDS.noFetch.replace("<pin>", f.fields.pin || "?")]],
   // After starting. A run that ended with no last word: before its first step it did not start; after one,
-  // it may have left something, and the person looks first. The same for a run the app stopped.
+  // it may have left something, and the person looks first. A run the app stopped: the same, by whether it began.
   ["did-not-start", (f) => [f.step === null ? WORDS.noEvent : WORDS.endedEarly]],
-  ["stopped", say(WORDS.endedEarly)],
+  ["stopped", (f) => [f.started ? WORDS.endedEarly : WORDS.noEvent]],
   ["output-too-long", say(WORDS.unknown)],
   // A workspace was made but not opened.
   ["unconfirmed", (f) => [WORDS.unconfirmed.replace("<path>", f.made ?? "?")]],

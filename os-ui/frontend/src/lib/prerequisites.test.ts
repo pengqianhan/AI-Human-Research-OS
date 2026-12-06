@@ -38,13 +38,14 @@ describe("prerequisites: ready to make a new workspace", () => {
     assert.equal(newWorkspaceBlocker({ ...ready, uv: false, pythonVersion: "3.11.9" }), "old-python");
     assert.equal(newWorkspaceBlocker({ ...ready, template: false }), "no-template");
     assert.equal(newWorkspaceBlocker({ ...ready, uv: false, pythonVersion: "3.12.0" }), null, "a system Python 3.12");
-    assert.equal(newWorkspaceBlocker({ ...ready, gitVersion: null }), null, "a Git that will not say its version: the command decides");
+    assert.equal(newWorkspaceBlocker({ ...ready, gitVersion: null }), "git-unreadable", "a Git that will not say its version: its row is an error");
   });
 
-  test("in the mockup's order: no Python, no Git, an old Git, an old Python, then the template", () => {
+  test("in the mockup's order: no Python, no Git, a Git that will not say its version, an old Git, an old Python, then the template", () => {
     const worst: NewWorkspaceFacts = { uv: false, pythonVersion: null, git: false, gitVersion: null, template: false };
     assert.equal(newWorkspaceBlocker(worst), "no-python");
     assert.equal(newWorkspaceBlocker({ ...worst, pythonVersion: "3.11.0" }), "no-git");
+    assert.equal(newWorkspaceBlocker({ ...worst, pythonVersion: "3.11.0", git: true }), "git-unreadable");
     assert.equal(newWorkspaceBlocker({ ...worst, pythonVersion: "3.11.0", git: true, gitVersion: "2.39.5" }), "git-too-old");
     assert.equal(newWorkspaceBlocker({ ...worst, pythonVersion: "3.11.0", git: true, gitVersion: "2.45.0" }), "old-python");
   });

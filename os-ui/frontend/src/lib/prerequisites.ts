@@ -60,7 +60,7 @@ export interface NewWorkspaceFacts {
   pythonVersion: string | null;
   /** Git was found by the app's rule. */
   git: boolean;
-  /** Its version, or null when it would not say (then the command decides). */
+  /** Its version, or null when it would not say (then its row is an error, and New workspace is not offered). */
   gitVersion: string | null;
   /** The app's template for new workspaces is whole and its pin a version. */
   template: boolean;
@@ -70,7 +70,8 @@ export interface NewWorkspaceFacts {
 export function newWorkspaceBlocker(facts: NewWorkspaceFacts): NewWorkspaceBlocker | null {
   if (!facts.uv && facts.pythonVersion === null) return "no-python";
   if (!facts.git) return "no-git";
-  if (facts.gitVersion !== null && !atLeast(facts.gitVersion, GIT_FLOOR)) return "git-too-old";
+  if (facts.gitVersion === null) return "git-unreadable";
+  if (!atLeast(facts.gitVersion, GIT_FLOOR)) return "git-too-old";
   if (!facts.uv && !atLeast(facts.pythonVersion, NEW_WORKSPACE_PYTHON)) return "old-python";
   if (!facts.template) return "no-template";
   return null;
