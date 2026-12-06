@@ -5352,9 +5352,9 @@ describe("desktop client's first run: Welcome, New workspace, and the File menu"
       // uv is kept to its own Pythons for this launch, on every platform, so that its find has none of the pin to
       // name. The empty PATH the suite gives the find is not enough on Windows, where uv also looks in the registry
       // (PEP 514; uv's `python` help: "On Windows, the registry is also searched for Python executables"), and a
-      // runner's registered Python 3.12 would be found, so that nothing is fetched (the client README's table). On the
-      // Windows row the workflow's own `uv python install` registers one: only `--no-registry` says "Do not register
-      // the Python installation in the Windows registry" (its help).
+      // runner's registered Python 3.12 would be found, so that nothing is fetched (the client README's table). The
+      // Windows row likely has one from the workflow's own `uv python install`, which passes no `--no-registry` (its
+      // help: "Do not register the Python installation in the Windows registry"); reasoned from that help, not run.
       run = await launchFirstRun({ env: { UV_PYTHON_INSTALL_DIR: installs, UV_PYTHON_PREFERENCE: "only-managed" } });
       const { app, page } = run;
       const card = await toNewWorkspacePage(page);
