@@ -13,14 +13,15 @@
  *   plants one). No switch keeps the find to uv's own Pythons (the Decisions
  *   row "macOS `/usr/bin` shim: uv"): when uv has none of the pin, find runs
  *   each python3.12, python3, and python on PATH to ask what it is, the macOS
- *   shim included, and the file one names is what starts, if it passes the
- *   checks here. The file is refused if it is the macOS shim or a virtual
+ *   shim included; the file it names is what starts, if it passes the checks
+ *   here. The file is refused if it is the macOS shim or a virtual
  *   environment's (a `pyvenv.cfg` beside it or one folder up). Only when find
- *   answers "No interpreter found" does `uv python install --no-config
- *   --no-bin --no-registry <pin>` fetch it (a failure is `fetch-failed`); a
- *   usage error from an older uv is `did-not-start`. uv's find and fetch get
- *   the children's environment as it is. Without uv, a system Python of 3.12
- *   or later. It starts
+ *   answers "No interpreter found" (its words, matched with any colour
+ *   removed) does `uv python install --no-config --no-bin --no-registry
+ *   <pin>` fetch it (a failure is `fetch-failed`); a usage error from an
+ *   older uv is `did-not-start`. uv's find and fetch get the children's
+ *   environment as it is. Without uv, a system Python of 3.12 or later. It
+ *   starts
  *   in a new empty folder under the app's own `userData`, never inside a
  *   workspace, the checkout, or the system's temporary folder, with no
  *   `VIRTUAL_ENV` or `CONDA_PREFIX` in its environment. What still steers it:
@@ -420,6 +421,19 @@ export function madeAtChosen(made: string, pinnedParent: string, name: string): 
   return realOrNull(made) === join(pinnedParent, name);
 }
 
+/**
+ * Terminal escape sequences: CSI (ESC [, then parameters, ending in one final byte: colours, and the cursor and line
+ * moves of a progress bar) and OSC (ESC ], ended by BEL or ESC \: a link). uv colours its stderr into a pipe when the
+ * person's environment has FORCE_COLOR or CLICOLOR_FORCE (seen with uv 0.12.13: SGR, `ESC[1m ESC[31m error ESC[39m
+ * ESC[0m ...`); its program holds CSI and OSC sequences of both kinds.
+ */
+const ESCAPES = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g;
+
+/** A program's text with its terminal escape sequences removed: what is matched and what is logged. */
+export function withoutEscapes(text: string): string {
+  return text.replace(ESCAPES, "");
+}
+
 /** uv's answer is a usage error, a flag it does not know (clap's words), never "No interpreter found". */
 export function uvUsageError(stderr: string): boolean {
   return /^error: unexpected argument '/m.test(stderr) || /^Usage: uv /m.test(stderr);
@@ -427,7 +441,7 @@ export function uvUsageError(stderr: string): boolean {
 
 /**
  * uv's find answered that it has no Python of the request, in whatever places it looked ("in managed installations or
- * search path", or one of the two when a preference narrows it; uv 0.12.13).
+ * search path", or one of the two when a preference narrows it; uv 0.12.13). `stderr` is without escape sequences.
  */
 export function uvHasNoSuchPython(stderr: string): boolean {
   return /^error: No interpreter found for Python /m.test(stderr);
@@ -690,11 +704,14 @@ export class NewWorkspace {
     return { prefix: [python, "-I", "-B"] };
   }
 
-  /** One of uv's own commands, with its stdout and stderr (each capped); the exit code, or null when it could not start. */
+  /**
+   * One of uv's own commands, with its stdout and stderr (each capped); the exit code, or null when it could not start.
+   * Its stderr comes back without escape sequences, so a coloured answer is matched by its words.
+   */
   private async uvCommand(argv: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<{ code: number | null; stdout: string; stderr: string }> {
     const raw = { text: "", err: "" };
     const record = await this.run(argv, cwd, env, () => {}, raw);
-    return { code: record.spawnError ? null : record.code, stdout: raw.text, stderr: raw.err };
+    return { code: record.spawnError ? null : record.code, stdout: raw.text, stderr: withoutEscapes(raw.err) };
   }
 
   /**
@@ -745,8 +762,9 @@ export class NewWorkspace {
     };
     let stderrLines = 0;
     let stderrPending = "";
+    // A whole line at a time, without its escape sequences (none spans a line).
     const logStderr = (line: string) => {
-      if (stderrLines < STDERR_LINES) this.deps.log(`new workspace: stderr: ${line.slice(0, STDERR_LINE_CAP)}`);
+      if (stderrLines < STDERR_LINES) this.deps.log(`new workspace: stderr: ${withoutEscapes(line).slice(0, STDERR_LINE_CAP)}`);
       else if (stderrLines === STDERR_LINES) this.deps.log("new workspace: stderr: (the rest is not logged)");
       stderrLines++;
     };
