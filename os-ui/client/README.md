@@ -308,17 +308,87 @@ contents.
 New workspace ([DESIGN.md](DESIGN.md) §4: the page after the Welcome page,
 and **File → New Workspace…**'s dialog) runs the
 template this build assembles, `out/workspace-template/`, as the installer's
-copy is run. With uv, `uv python find --system` names the pinned Python and
-the app starts that file itself, so no `.venv` in its start folder or above
-chooses it; when uv has none, `uv python install` fetches it at Create. What
-still steers which Python runs, from your own environment: `PATH`,
-`UV_PYTHON_INSTALL_DIR`, `UV_PYTHON_PREFERENCE`, `UV_NO_MANAGED_PYTHON`, and
-`UV_CONFIG_FILE` (read despite `--no-config`). `UV_ENV_FILE` no longer does
-(only `uv run` read it). Its unit tests (`test/newWorkspace.test.ts`) make one
+copy is run. With uv, `uv python find --system --managed-python` names the
+pinned Python and the app starts that file itself: no `.venv` in its start
+folder or above chooses it, and no Python on `PATH` is run to ask what it is
+(uv asks only its own). Only when uv answers that it has none of its own does
+`uv python install` fetch it at Create; a fetch that fails says "uv could not
+fetch Python 3.12. Check your internet connection, then try again.", and an
+older uv that does not know a flag ends as "did not start", with the reason
+in the log. What still steers which Python runs, from your own environment:
+`PATH` (which uv runs; without uv, which Python), and
+`UV_PYTHON_INSTALL_DIR` (where uv's own Pythons are). `UV_CONFIG_FILE` is
+still read despite `--no-config`, but its `python-preference` no longer
+steers: the flag wins (seen with uv 0.12.13). No longer steering:
+`UV_NO_MANAGED_PYTHON` (the flag wins), `UV_PYTHON_PREFERENCE` (uv refuses it
+beside the flag, so the app leaves it out of uv's find and fetch), and
+`UV_ENV_FILE` (only `uv run` read it).
+
+The folder you choose is pinned when you choose it: the real path of the
+folder that holds it is taken then and kept by the app. Create refuses a
+folder whose parent has changed since (a link put there, say), and what opens,
+and is remembered in Open Recent, is that pinned parent joined with the name
+you chose, never the path the command printed. A folder renamed into place,
+at the name or at its parent, is still not seen.
+
+Which Python New workspace runs, by what is on the machine (Git and the app's
+files present; "shown by" says what shows each row: a real uv here, the unit
+tests' fake uv, or reasoning from another row):
+
+| uv | uv's own Python 3.12 | Python 3.12+ on PATH | network | Python row | ready | blocker | Create | shown by |
+|---|---|---|---|---|---|---|---|---|
+| present | there | there | up | ok · uv with Python 3.12 (.python-version) | yes | none | find names uv's own Python 3.12; the build runs | reasoned |
+| present | there | there | down | ok · uv with Python 3.12 (.python-version) | yes | none | find names uv's own Python 3.12; the build runs | run |
+| present | there | not there | up | ok · uv with Python 3.12 (.python-version) | yes | none | find names uv's own Python 3.12; the build runs | reasoned |
+| present | there | not there | down | ok · uv with Python 3.12 (.python-version) | yes | none | find names uv's own Python 3.12; the build runs | run |
+| present | not there | there | up | ok · uv with Python 3.12 (.python-version) | yes | none | find: none of uv's own; uv python install fetches 3.12; find names it; the build runs | test with the fake uv |
+| present | not there | there | down | ok · uv with Python 3.12 (.python-version) | yes | none | fetch-failed: "uv could not fetch Python 3.12. Check your internet connection, then try again." | test with the fake uv |
+| present | not there | not there | up | ok · uv with Python 3.12 (.python-version) | yes | none | find: none of uv's own; uv python install fetches 3.12; find names it; the build runs | test with the fake uv |
+| present | not there | not there | down | ok · uv with Python 3.12 (.python-version) | yes | none | fetch-failed: "uv could not fetch Python 3.12. Check your internet connection, then try again." | test with the fake uv |
+| absent | there | there | up | ok · /path/to/python3 (uv not found) | yes | none | the app starts that Python itself (-I -B); the build runs | reasoned |
+| absent | there | there | down | ok · /path/to/python3 (uv not found) | yes | none | the app starts that Python itself (-I -B); the build runs | reasoned |
+| absent | there | not there | up | missing · uv not found and no Python 3.11+ on PATH | no | no-python | not offered; refused before start (no-python) | reasoned |
+| absent | there | not there | down | missing · uv not found and no Python 3.11+ on PATH | no | no-python | not offered; refused before start (no-python) | reasoned |
+| absent | not there | there | up | ok · /path/to/python3 (uv not found) | yes | none | the app starts that Python itself (-I -B); the build runs | reasoned |
+| absent | not there | there | down | ok · /path/to/python3 (uv not found) | yes | none | the app starts that Python itself (-I -B); the build runs | test with the fake uv |
+| absent | not there | not there | up | missing · uv not found and no Python 3.11+ on PATH | no | no-python | not offered; refused before start (no-python) | reasoned |
+| absent | not there | not there | down | missing · uv not found and no Python 3.11+ on PATH | no | no-python | not offered; refused before start (no-python) | test with the fake uv |
+
+The check before Create downloads nothing and runs no find, so with uv it
+says ready even when Create will have to fetch. A uv on `PATH` is asked only
+for the pinned Python of its own; a fetch's first real run is CI's
+(`desktop.yml`, "New workspace's real fetch at Create"). Without uv, the
+Python that starts is the first `python3` (then `python`) in an absolute
+`PATH` entry, never the macOS `/usr/bin` shim, run once with `--version` to
+check it is 3.12 or later: the app itself runs that program, as it runs Git
+and uv from `PATH`. The finding that uv's find runs every Python on `PATH`
+does not apply there, since no uv runs; `PATH` is trusted the same way for
+all three. A Git whose version cannot be read is an error in Settings, and
+New workspace is not offered for it.
+
+The Git name and email in Settings are read in a new empty folder the app
+makes inside its own folder for the read, with that folder (its real path) as
+Git's ceiling, so a `.git` in the app's folder is not read; the folder is
+removed afterwards, also when a read fails or times out. Control and
+bidirectional-control characters are removed from the two values before they
+reach the page; a value of nothing else reads as not set.
+
+Its unit tests (`test/newWorkspace.test.ts`) make one
 real workspace in their own temporary folder, below a planted `.venv` that
-must not run, so `npm test` needs uv with the pinned Python installed (`uv
-python install "$(cat ../../.python-version)"`; the test never fetches one),
-or a system Python 3.12, and Git 2.45 or later, as building does.
+must not run, so `npm test` needs uv with its own Python of the pin (`uv
+python install "$(cat ../../.python-version)"`; a Python of the same version
+that uv did not install does not count, and the test never fetches one), or,
+without uv, a system Python 3.12, and Git 2.45 or later, as building does.
+One more test runs the real uv's find with an empty folder for uv's Pythons
+and a planted Python first on a `PATH` of the test's own folders (skipped on
+Windows, where a planted interpreter would have to be an `.exe`). The real
+fetch, "real fetch at Create on a CI runner", is skipped unless
+`NEW_WORKSPACE_REAL_FETCH=1`, and with it refuses to run anywhere but a CI
+runner; `desktop.yml` runs it alone on every row.
+
+The end-to-end cases that Create need uv's own Python of the pin in the
+folder `uv python dir` names in the suite's environment (or
+`UV_PYTHON_INSTALL_DIR`); without it they fail by name rather than skip.
 
 ## Check it on your machine
 
