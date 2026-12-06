@@ -351,10 +351,11 @@ record until the next Create starts: going, with what its progress line is
 worded from (the example or not, uv with the pin, the last step), then its
 outcome; the bridge's `newWorkspaceRun()` (no arguments, the app's top frame
 only) returns it. A page that loads while a run is going shows New workspace
-by itself (the page after Welcome, or the dialog over an open workspace) and
-follows the run from its first draw, with its controls off (the dialog's
-Escape and Cancel too) until the run ends, or the record, asked once more,
-says nothing is going or cannot be read. One that loads after a run that
+by itself (the page after Welcome, or the dialog over an open workspace),
+once the page's ask for the record answers, and the form follows the run
+from its own first draw, with its controls off (the dialog's Escape and
+Cancel too) until the run ends, or the record, asked once more, says
+nothing is going or cannot be read. One that loads after a run that
 failed shows that failure, with Show log, whenever New workspace is opened,
 until you choose another folder or Create again; it shows it by itself only
 if no page has been given that failure yet: if the page that ran the Create
