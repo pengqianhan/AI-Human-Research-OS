@@ -116,6 +116,28 @@ jobs:
             Where-Object { $_.Name -match '^(node|git|esbuild|uv|python|bash|cmd)\b' } |
             ForEach-Object { "{0} (parent {1}) {2}: {3}" -f $_.ProcessId, $_.ParentProcessId, $_.Name, $_.CommandLine }
 
+      # New workspace's fetch at Create, for real (os-ui/client/README.md, New
+      # workspace): with no Python of the pin in a new folder under
+      # $RUNNER_TEMP, Create's `uv python install` downloads it there (never
+      # into the runner's own uv folder or its bin folder), and the template's
+      # command builds a workspace with it. The test runs only with this
+      # step's gate, and refuses off a runner. The reporter is pinned, and the
+      # log must show that one test passed by its name, none skipped and none
+      # failed. It runs even when a step above failed.
+      - name: New workspace's real fetch at Create
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        working-directory: os-ui/client
+        env:
+          NEW_WORKSPACE_REAL_FETCH: "1"
+        run: |
+          node --test --test-reporter=tap --test-timeout=900000 --import ../frontend/server/testGuard.ts \
+            --test-name-pattern='^real fetch at Create on a CI runner$' test/newWorkspace.test.ts 2>&1 | tee "$RUNNER_TEMP/real-fetch.log"
+          grep -Eq $'^ok [0-9]+ - real fetch at Create on a CI runner\r?$' "$RUNNER_TEMP/real-fetch.log"
+          grep -Eq $'^# pass 1\r?$' "$RUNNER_TEMP/real-fetch.log"
+          grep -Eq $'^# skipped 0\r?$' "$RUNNER_TEMP/real-fetch.log"
+          grep -Eq $'^# fail 0\r?$' "$RUNNER_TEMP/real-fetch.log"
+
       - name: Build
         working-directory: os-ui/client
         run: npm run build
