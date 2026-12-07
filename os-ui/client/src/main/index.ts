@@ -534,7 +534,6 @@ async function start(): Promise<void> {
     argv: process.argv,
     env: process.env,
     saved: settings.workspace,
-    appPath: app.isPackaged ? null : app.getAppPath(),
     cwd: process.cwd(),
   });
   if (initial.dir !== null) {

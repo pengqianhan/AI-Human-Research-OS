@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { canonical, checkoutOf, describeProblem, initialWorkspace, missingMarkers, openRoutes, workspaceArgument } from "../src/main/workspace.ts";
+import { canonical, describeProblem, initialWorkspace, missingMarkers, openRoutes, workspaceArgument } from "../src/main/workspace.ts";
 import type { OpenRouteDeps } from "../src/main/workspace.ts";
 import { tempTree, WORKSPACE_FILES } from "./helpers.ts";
 
@@ -20,14 +20,6 @@ describe("workspace detection", () => {
     assert.equal(describeProblem("/w", []), null);
     assert.match(describeProblem("/w", ["AGENTS.md"])!, /not a Research OS folder: missing AGENTS\.md/);
     assert.match(describeProblem("/w", ["the folder itself"])!, /does not exist/);
-  });
-
-  test("a development run finds its checkout at the fixed place only", () => {
-    const ws = tempTree({ ...WORKSPACE_FILES, "os-ui/client/package.json": "{}" });
-    assert.equal(checkoutOf(join(ws, "os-ui", "client")), ws);
-    assert.equal(checkoutOf(join(ws, "os-ui", "client", "out")), null, "never walks further up");
-    assert.equal(checkoutOf(join(ws, "deep", "a", "b", "c")), null);
-    assert.equal(checkoutOf(null), null, "a packaged app has no checkout");
   });
 
   test("--workspace argument forms", () => {
@@ -51,9 +43,9 @@ describe("initial workspace", () => {
   const ws = tempTree(WORKSPACE_FILES);
   const other = tempTree(WORKSPACE_FILES);
   const notWs = tempTree({ "readme.md": "" });
-  const base = { argv: ["app"], env: {}, saved: null, appPath: tempTree(), cwd: "/" };
+  const base = { argv: ["app"], env: {}, saved: null, cwd: "/" };
 
-  test("argument, then environment, then settings, then the checkout", () => {
+  test("argument, then environment, then settings, else none", () => {
     assert.deepEqual(initialWorkspace({ ...base, argv: ["app", `--workspace=${ws}`], env: { OS_CLIENT_WORKSPACE: other }, saved: other }), {
       dir: ws,
       source: "argument",
@@ -61,20 +53,17 @@ describe("initial workspace", () => {
     });
     assert.equal(initialWorkspace({ ...base, env: { OS_CLIENT_WORKSPACE: other }, saved: ws }).dir, other);
     assert.equal(initialWorkspace({ ...base, saved: ws }).source, "settings");
-    const checkoutApp = join(ws, "os-ui", "client");
-    mkdirSync(checkoutApp, { recursive: true });
-    assert.deepEqual(initialWorkspace({ ...base, appPath: checkoutApp }), { dir: ws, source: "checkout", problem: null });
     assert.deepEqual(initialWorkspace(base), { dir: null, source: null, problem: null });
-    assert.deepEqual(initialWorkspace({ ...base, appPath: null }), { dir: null, source: null, problem: null });
   });
 
-  test("a packaged app never adopts a folder above its install location", () => {
-    // An AppImage mounts under /tmp; a planted /tmp/AGENTS.md (and friends) must not be opened.
+  test("with nothing named or saved, no folder is opened for where the launch sits, even one with the three markers", () => {
+    // A checkout run from its own folder, or an AppImage mounted under /tmp below a planted /tmp/AGENTS.md (and friends).
     const planted = tempTree(WORKSPACE_FILES);
     const installed = join(planted, ".mount_SuperResearchOS", "resources", "app.asar");
     mkdirSync(installed, { recursive: true });
-    assert.equal(initialWorkspace({ ...base, appPath: null }).dir, null);
-    assert.equal(initialWorkspace({ ...base, appPath: installed }).dir, null, "even if the path were passed");
+    for (const cwd of [ws, join(ws, "os-ui", "client"), planted, installed]) {
+      assert.deepEqual(initialWorkspace({ ...base, cwd }), { dir: null, source: null, problem: null }, cwd);
+    }
   });
 
   test("an explicit folder that is not a workspace is reported, not replaced", () => {

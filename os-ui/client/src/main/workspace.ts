@@ -36,17 +36,6 @@ export function canonical(dir: string): string {
   }
 }
 
-/**
- * The checkout a development run lives in: the client is `os-ui/client`, so
- * the repository root is two levels up. Only that fixed place is tried, never
- * any further ancestor, and a packaged app (appPath null) has no checkout.
- */
-export function checkoutOf(appPath: string | null): string | null {
-  if (appPath === null) return null;
-  const root = resolve(appPath, "..", "..");
-  return missingMarkers(root).length === 0 ? root : null;
-}
-
 /** `--workspace <dir>` or `--workspace=<dir>`. */
 export function workspaceArgument(argv: readonly string[]): string | null {
   for (let i = 0; i < argv.length; i++) {
@@ -57,7 +46,7 @@ export function workspaceArgument(argv: readonly string[]): string | null {
   return null;
 }
 
-export type WorkspaceSource = "argument" | "environment" | "settings" | "checkout";
+export type WorkspaceSource = "argument" | "environment" | "settings";
 
 export interface InitialWorkspace {
   dir: string | null;
@@ -68,16 +57,15 @@ export interface InitialWorkspace {
 
 /**
  * First match wins: the command-line argument, OS_CLIENT_WORKSPACE, the saved
- * setting, then (development runs only) the checkout the client sits in. An
- * explicit choice that is not a workspace is reported rather than silently
- * replaced.
+ * setting; with none, no folder (the Welcome page). No folder is opened for
+ * where the app or the launch sits, so a development run of a checkout opens
+ * nothing by itself either. An explicit choice that is not a workspace is
+ * reported rather than silently replaced.
  */
 export function initialWorkspace(options: {
   argv: readonly string[];
   env: NodeJS.ProcessEnv;
   saved: string | null;
-  /** The running client's folder in a development run; null when packaged. */
-  appPath: string | null;
   cwd: string;
 }): InitialWorkspace {
   const candidates: [string | null | undefined, WorkspaceSource][] = [
@@ -92,8 +80,7 @@ export function initialWorkspace(options: {
     if (problem === null) return { dir, source, problem: null };
     return { dir: null, source, problem };
   }
-  const checkout = checkoutOf(options.appPath);
-  return { dir: checkout === null ? null : canonical(checkout), source: checkout === null ? null : "checkout", problem: null };
+  return { dir: null, source: null, problem: null };
 }
 
 /** What the routes that open a workspace need from the app: index.ts gives them Electron's dialogs and its opener. */

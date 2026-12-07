@@ -278,13 +278,15 @@ function releasedExecutable(): string {
   return found;
 }
 
-async function launch(env: Record<string, string>): Promise<{ app: ElectronApplication; page: Page; logs: string[] }> {
+/** The app, launched with the suite's environment and `env` over it; a variable `env` gives as undefined is removed. */
+async function launch(env: Record<string, string | undefined>): Promise<{ app: ElectronApplication; page: Page; logs: string[] }> {
   const requested = process.env.OS_CLIENT_E2E_EXECUTABLE;
   const packaged = requested === "release" ? releasedExecutable() : requested;
+  const merged = { ...(process.env as Record<string, string>), ...isolatedHome(), OS_CLIENT_LOG_STDERR: "1", ...env };
   const app = await electron.launch({
     executablePath: packaged ?? (require("electron") as string),
     args: [...(packaged ? [] : [CLIENT]), ...sandboxArgs()],
-    env: { ...(process.env as Record<string, string>), ...isolatedHome(), OS_CLIENT_LOG_STDERR: "1", ...env },
+    env: Object.fromEntries(Object.entries(merged).filter((entry): entry is [string, string] => entry[1] !== undefined)),
     timeout: 90_000,
   });
   const logs: string[] = [];
@@ -4627,8 +4629,8 @@ describe("desktop client without a usable folder", () => {
 
 /* ------------------------------------------------------------------------------------------------------------------
    The first-run screens (design §6 S1, S2, S3, S6; the mockup os-ui/mockups/step3/workspace.html). Each case has its
-   own launch with no workspace open (a saved folder that does not exist), its own userData, sessions, throwaway home,
-   and targets in its own temporary folder. The folder chooser is stubbed in the main process; the trust question is
+   own launch with no workspace open (no folder named, an empty userData), its own sessions, throwaway home, and
+   targets in its own temporary folder. The folder chooser is stubbed in the main process; the trust question is
    counted there; and no `uv python install` ever runs (refuseFetch), so a missing pinned Python fails a case.
    ------------------------------------------------------------------------------------------------------------------ */
 
@@ -4642,22 +4644,25 @@ interface FirstRun {
 }
 
 /**
- * A launch with no workspace open. `creates`: a case that Creates, so first uv's own Python of the pin must be in the
- * suite's uv folder (requireManagedPython, which fails the case by name), and that folder is given to the launch.
- * `env` comes last: a case's own UV_PYTHON_INSTALL_DIR wins.
+ * A launch with no workspace open: no `--workspace` (no launch passes one), no OS_CLIENT_WORKSPACE (removed from the
+ * suite's own environment too), and an empty userData, so nothing is saved. `unusable`: OS_CLIENT_WORKSPACE names a
+ * folder that does not exist instead, whose sentence Welcome shows. `creates`: a case that Creates, so first uv's own
+ * Python of the pin must be in the suite's uv folder (requireManagedPython, which fails the case by name), and that
+ * folder is given to the launch. `env` comes last: a case's own UV_PYTHON_INSTALL_DIR wins. `dirs[0]` is a temporary
+ * folder for the case's own folders; `dirs[1]` is the userData.
  */
-async function launchFirstRun(options: { creates?: boolean; env?: Record<string, string> } = {}): Promise<FirstRun> {
+async function launchFirstRun(options: { creates?: boolean; unusable?: boolean; env?: Record<string, string> } = {}): Promise<FirstRun> {
   const pythons: Record<string, string> = {};
   if (options.creates) {
     requireManagedPython();
     pythons.UV_PYTHON_INSTALL_DIR = uvPythonDir()!;
   }
-  const gone = join(tempDir("os-client-gone-"), "my-workspace");
+  const place = tempDir("os-client-first-run-");
   const userData = tempDir("os-client-data-");
   const sessions = tempDir("os-client-sessions-");
   const uvPath = tempDir("os-client-uvpath-");
   const { app, page, logs } = await launch({
-    OS_CLIENT_WORKSPACE: gone,
+    OS_CLIENT_WORKSPACE: options.unusable ? join(place, "my-workspace") : undefined,
     OS_CLIENT_USER_DATA: userData,
     OS_HARNESS_SESSIONS: sessions,
     // The stand-in agents, for the check's agent rows and any turn: no real agent CLI ever runs.
@@ -4671,7 +4676,7 @@ async function launchFirstRun(options: { creates?: boolean; env?: Record<string,
   const home = throwawayHome!;
   await refuseFetch(app, uvPath);
   await page.getByTestId("desktop-welcome").waitFor({ timeout: 60_000 });
-  return { app, page, logs, home, dirs: [dirname(gone), userData, sessions, home, uvPath] };
+  return { app, page, logs, home, dirs: [place, userData, sessions, home, uvPath] };
 }
 
 /**
@@ -4982,10 +4987,38 @@ async function doctorAnswers(app: ElectronApplication, report: DoctorReport): Pr
 }
 
 describe("desktop client's first run: Welcome, New workspace, and the File menu", () => {
-  test("S1: each blocker disables New workspace… with its own sentence and link; Open a workspace… is disabled only without Python", SLOW, async () => {
+  test("S1 with no folder named and none saved: the development build shows Welcome and opens nothing, though its checkout has the three markers", SLOW, async () => {
+    // The checkout the suite runs from has the client's three markers (the product's has them, and this repository is a
+    // workspace besides), so a development run that fell back to its own checkout would open it here instead.
+    for (const marker of MARKERS) assert.ok(existsSync(join(REPO, ...marker.split("/"))), `the checkout has ${marker}`);
     let run: FirstRun | undefined;
     try {
       run = await launchFirstRun();
+      const { app, page, logs } = run;
+      if (process.env.OS_CLIENT_E2E_EXECUTABLE === undefined) {
+        const appPath = await app.evaluate(({ app: electronApp }) => electronApp.getAppPath());
+        assert.equal(realpathSync.native(appPath), realpathSync.native(CLIENT), "the development build runs from this checkout's os-ui/client");
+      }
+      const card = welcomeCard(page);
+      await card.getByRole("heading", { name: "Start with a workspace", level: 1 }).waitFor();
+      const info = await page.evaluate(() => window.osDesktop!.info());
+      assert.deepEqual({ workspace: info.workspace, problem: info.workspaceProblem }, { workspace: null, problem: null }, "no folder open, and none named to report");
+      for (const sentence of ["is not a Research OS folder", "does not exist or is not a folder."]) {
+        assert.equal(await card.getByText(sentence).count(), 0, sentence);
+      }
+      const settingsFile = join(run.dirs[1]!, "settings.json");
+      const saved = existsSync(settingsFile) ? (JSON.parse(readFileSync(settingsFile, "utf8")) as { workspace?: string | null; recentWorkspaces?: string[] }) : {};
+      assert.deepEqual({ workspace: saved.workspace ?? null, recent: saved.recentWorkspaces ?? [] }, { workspace: null, recent: [] }, "nothing saved");
+      assert.equal(/workspace .*; python: /.test(logs.join("")), false, "the log has no line of a workspace opened");
+    } finally {
+      await closeFirstRun(run);
+    }
+  });
+
+  test("S1: each blocker disables New workspace… with its own sentence and link; Open a workspace… is disabled only without Python", SLOW, async () => {
+    let run: FirstRun | undefined;
+    try {
+      run = await launchFirstRun({ unusable: true });
       const { app, page } = run;
       const card = welcomeCard(page);
       const newButton = card.getByRole("button", { name: "New workspace…", exact: true });

@@ -564,11 +564,11 @@ Known limits of the channel, not yet handled:
   `AGENTS.md`) and skips its `git` calls when the root has no `.git`; a copy
   without Git inside another Git folder still writes its own `state.json`.
 - First choice, first match wins: `--workspace <dir>`, `OS_CLIENT_WORKSPACE`,
-  the saved setting, the checkout of a development run (two levels above
-  `os-ui/client`, never a further ancestor; a packaged app adopts no folder it
-  happens to sit in), else none — the Welcome page, with **New workspace…** and
-  **Open a workspace…** (step 3's design §6 S1). An explicit choice that is not
-  a workspace is reported, never silently replaced.
+  the saved setting, else none — the Welcome page, with **New workspace…** and
+  **Open a workspace…** (step 3's design §6 S1). No folder is adopted for where
+  the app or the launch sits, so a development run opens nothing by itself
+  either, though its checkout has the three markers. An explicit choice that is
+  not a workspace is reported, never silently replaced.
 - Every choice is canonicalized with `realpath`, matching how os-harness
   records session folders (macOS `/var` → `/private/var`, symlinks, junctions,
   subst drives).

@@ -54,8 +54,7 @@ Desktop client → a run → Artifacts), or build one yourself (below).
 1. Open **SuperResearch OS**. On first start it shows **Start with a
    workspace**: **New workspace…** makes one in a folder you choose (with the
    example project `nanochat_cpu` while its box is ticked), and **Open a
-   workspace…** opens one you have (the folder containing `AGENTS.md`). A
-   development run (`npm start`) opens its own clone instead.
+   workspace…** opens one you have (the folder containing `AGENTS.md`).
 2. A folder you open is confirmed once: the app runs that folder's scripts
    (the snapshot generator now; os-harness and skill scripts when you use
    them). A workspace the app made itself opens without that question.
@@ -93,13 +92,19 @@ that misses one stops with one line that names it.
 
 ```bash
 npm ci
-npm start                 # build, then open the app on this checkout
+npm start                 # build, then start the app (it opens no workspace by itself: below)
 npm test                  # unit tests (node --test); a file fails, named, after 10 min (see ../frontend/README.md, Tests)
 npm run typecheck
 npm run test:e2e          # Playwright end-to-end on a workspace it builds (after npm run build); on Linux: xvfb-run -a npm run test:e2e
 npm run package           # installers for this OS into release/
 npm run package:dir       # unpacked app only (fast)
 ```
+
+A development run opens a workspace as an installed app does, never the
+checkout it runs from: the folder given as `npm start -- --workspace <folder>`,
+else the one in `OS_CLIENT_WORKSPACE`, else the folder opened last. With none
+it shows **Start with a workspace**; a folder opened there with **Open a
+workspace…** is the one later starts open.
 
 Per-OS installers: `npx electron-builder --mac dmg --arm64` (or `--x64`) on
 macOS, `--win nsis --x64` (or `--arm64`) on Windows, `--linux deb AppImage
