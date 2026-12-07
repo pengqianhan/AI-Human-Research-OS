@@ -2,8 +2,8 @@
 
 - **Upstream**: [mattpocock/skills](https://github.com/mattpocock/skills), paths `skills/engineering/` and `skills/productivity/`.
 - **License**: MIT (see the upstream `LICENSE`). Preserve attribution when redistributing.
-- **Pinned upstream commit**: `adadb05629fd2a12717e1db6b4aa698116b6c3c9`
-- **Last synced**: 2026-11-30 (UTC)
+- **Pinned upstream commit**: `b2fb44151ea2afdfc7a15b5928eff495285e2dc4`
+- **Last synced**: 2026-12-07 (UTC)
 - **Sync policy**: read-only vendored mirror; refreshed wholesale (`rsync --delete`) by [scripts/refresh.sh](scripts/refresh.sh) via the weekly sync workflow, which opens a PR and merges it automatically. To adapt a skill, cherry-pick it into `../collected-skills/` instead of editing it here. See [../docs/adr/0001-external-skill-intake-and-sync.md](../docs/adr/0001-external-skill-intake-and-sync.md).
 - **Install form**: `symlink`. An installed skill from this collection is a link
   back to this mirror, so a merged upstream sync changes it in place with no
