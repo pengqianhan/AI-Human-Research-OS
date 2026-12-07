@@ -127,9 +127,9 @@ echo "import condition: met"
 ```
 
 These are the steps of the product's `ci.yml` and the client's own, run on
-the export without a placeholder workspace. The end-to-end suite copies the
-checkout as its workspace, so it needs one at the root until step 3 gives it
-workspaces of its own; until then that line cannot pass on the real import.
+the export without a placeholder workspace. From PR 9 the end-to-end suite
+builds the workspace it opens with the template the client's build assembles
+(`out/workspace-template/`), so it needs none at the root.
 
 From PR 7 the client's two lines before it need the export to be a
 repository whose `HEAD` holds the example (a rehearsal commits the export in

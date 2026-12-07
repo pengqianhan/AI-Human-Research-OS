@@ -232,12 +232,17 @@ jobs:
         working-directory: os-ui/client
         run: node scripts/workspace-template.ts packaged release "$RUNNER_TEMP/packaged-builds"
 
+      # Three cases of e2e/app.test.ts on the packaged app, one per alternative
+      # (an alternative that names no case selects nothing, and passes): Home on
+      # the workspace the suite builds from out/workspace-template, with the
+      # example's card; the first screen with no usable folder; the Paper Wiki
+      # on its own origin.
       - name: Smoke-test the packaged app
         working-directory: os-ui/client
         env:
           OS_CLIENT_E2E_EXECUTABLE: release
         run: |
-          pattern='opens the desktop|names the problem|Paper Wiki runs'
+          pattern='opens Home with a freshly generated snapshot|names the problem|Paper Wiki runs'
           if [ "$RUNNER_OS" = Linux ]; then
             xvfb-run -a node --test --test-concurrency=1 --test-name-pattern="$pattern" "e2e/**/*.test.ts"
           else

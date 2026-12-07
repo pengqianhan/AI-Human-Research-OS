@@ -57,6 +57,6 @@ from its files in step 2.4, differs from the second, and no test reads it.
 
 Used by `../idea-view/site/logic.test.ts` and `layout.test.ts` (with the
 frozen `nanochat_cpu.paper_skeleton.md`), and by the end-to-end suite, which
-writes the second into its temporary copy of `nanochat_cpu`.
+writes the second into the `nanochat_cpu` of the workspace it builds.
 
 This folder has no `plugin.json`, so the client's build does not ship it.

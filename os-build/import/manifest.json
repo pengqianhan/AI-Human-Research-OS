@@ -171,7 +171,7 @@
     "verify.sh": {"file": "editions/verify.sh", "mode": "100755"}
   },
   "rehearsal_workspace": {
-    "about": "Written only by export.py --rehearsal-workspace: a placeholder workspace at the export's root, so the product's checks that still read one there (verify.sh, the generator, the end-to-end suite) can run before step 3 gives the product its own workspaces. Never part of the import. Stubs sit at W paths and must not equal any W file; links are compared by target and never followed.",
+    "about": "Written only by export.py --rehearsal-workspace: a placeholder workspace at the export's root, so the product's checks that still read one there (verify.sh, the generator) can run before step 3 gives the product its own workspaces. Never part of the import. Stubs sit at W paths and must not equal any W file; links are compared by target and never followed.",
     "stubs": {
       "ideas/index.md": "rehearsal-workspace/ideas/index.md",
       "ideas/log.md": "rehearsal-workspace/ideas/log.md",

@@ -96,7 +96,7 @@ npm ci
 npm start                 # build, then open the app on this checkout
 npm test                  # unit tests (node --test); a file fails, named, after 10 min (see ../frontend/README.md, Tests)
 npm run typecheck
-npm run test:e2e          # Playwright end-to-end; on Linux: xvfb-run -a npm run test:e2e
+npm run test:e2e          # Playwright end-to-end on a workspace it builds (after npm run build); on Linux: xvfb-run -a npm run test:e2e
 npm run package           # installers for this OS into release/
 npm run package:dir       # unpacked app only (fast)
 ```
@@ -297,7 +297,7 @@ Useful variables:
 | `OS_CLIENT_LOG_STDERR=1` | copy the log to stderr |
 | `OS_CLIENT_E2E_EXECUTABLE` | run the E2E suite against a packaged app (`release` = the unpacked one in `release/`) |
 | `OS_CLIENT_E2E_NO_SANDBOX=1` | tests only: start Electron with `--no-sandbox` (automatic as root) |
-| `OS_CLIENT_E2E_DEREFERENCE=1` | tests only: copy the workspace as the E2E suite does on Windows, links replaced by what they point at |
+| `OS_CLIENT_E2E_DEREFERENCE=1` | tests only: the E2E suite's workspace with its skill links replaced by copies of what they point at, as `new_workspace.py` writes them where links cannot be made |
 | `OS_CLIENT_E2E_TRACE=<file.zip>` | tests only: write a Playwright trace of the main E2E suite; the trace holds the whole launch environment, so keep it private and never upload one |
 
 The log is `<userData>/logs/main.log` (**Help → Show Log File**): where the
@@ -437,7 +437,16 @@ runner; `desktop.yml` runs it alone on every row. It gives its children
 `UV_PYTHON_PREFERENCE=only-managed` too, with an empty install folder, so a
 runner's Python on `PATH` cannot answer the find and the fetch runs.
 
-The end-to-end cases that Create need uv's own Python of the pin in the
+The end-to-end suite opens a workspace it builds itself, with the example,
+in a new folder under the temporary folder: the build's
+`out/workspace-template/` (so `npm run build` first), whose
+`new_workspace.py` it runs with `-I -B` and a throwaway home; with no
+repository beside that template, the example comes from its bundle. The
+suite reads no workspace of the checkout: what its cases need beyond a new
+workspace they write into the built one. From the checkout it reads only
+product files: the stand-in agents in `os-harness/tests/`, the plugins'
+fixtures, and the pin. That build, and the end-to-end cases that Create,
+need uv's own Python of the pin in the
 folder `uv python dir` names in the suite's environment (or
 `UV_PYTHON_INSTALL_DIR`); without it they fail by name rather than skip. The
 suite pins itself to uv's own Python, and gives the app's find a `PATH` of
