@@ -456,10 +456,13 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       from outside, and CI builds and checks a workspace with and without
       the example (row "Example project in a new workspace" in Decisions).
       A second agent attacked it in three passes; the pull request lists
-      them. **Until PR 9 moves the example,** a commit that changes a file
-      under `projects-folder/nanochat_cpu/` must set the new pin in the
+      them. **From PR 9 the example's source is the product's copy,**
+      `os-ui/workspace-template/examples/nanochat_cpu/`: a commit that
+      changes a file there must set the new pin in the
       [manifest](os-ui/workspace-template/manifest.json), or CI fails and
-      prints it (README, "When the example changes"). **A limit of both stages, closed on the Human Owner's word of
+      prints it (README, "When the example changes"). A commit to this
+      workspace's own `projects-folder/nanochat_cpu/` changes neither the
+      example nor its pin. **A limit of both stages, closed on the Human Owner's word of
       2026-12-02 (「Python 自己建空仓库」, pull request #83, merged):** when
       the target's parent is a folder another agent can write, a `.git`
       holding only a config, planted in the build folder, made `git init`
@@ -595,9 +598,8 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       check finishes during a run. **Fix round 4** closes the first three
       (the form is handed the record that opened it; a throw from the hook
       is logged and goes no further) and was checked by the directing
-      agent with no fifth attack pass. **Next for PR 8:** read CI at the
-      pushed tip, then the pull request leaves draft for the Human Owner
-      to merge. **Accepted by the Human Owner on 2026-12-06
+      agent with no fifth attack pass. **CI at `531c115`, the tip, was green on all
+      eight checks, read row by row; pull request #84 is merged.** **Accepted by the Human Owner on 2026-12-06
       (「按拟的来」):** the six sentences the mockup has none for, as the
       words module has them. **Waiting on the Human Owner from PR 8:**
       whether the failed-fetch sentence keeps "Check your internet
@@ -609,7 +611,30 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       end-to-end suite writes the unpackaged Electron's own preferences
       file, `~/Library/Preferences/com.github.Electron.plist`, whatever
       `HOME` is set to (found in the third pass; true of every such run
-      before it). Next,
+      before it).
+      **PR 9 (draft pull request, branch `step3-suite-workspaces`), on the
+      Human Owner's word of 2026-12-07 (「开始 PR 9」), in this repository's
+      order.** *Stage 1, built:* the example and its idea file have a byte
+      copy under
+      [`os-ui/workspace-template/examples/`](os-ui/workspace-template/examples/),
+      which is what `new_workspace.py`, the client's build, and the import
+      read. It is a copy, not a move: this workspace's own
+      `projects-folder/nanochat_cpu/` and idea file are untouched, no
+      product file reads them any more, and taking them out of this
+      repository's tracking is W10, which waits for its own word. The
+      manifest's `example.copies` is now a map from a file's place in the
+      workspace to its source in the template folder. *Stage 2, built:*
+      the end-to-end suite builds the workspace it opens from the build's
+      `out/workspace-template` and the example's bundle, instead of copying
+      this checkout (98 cases: one split in two, none removed), and the
+      packaged smoke pattern names three real cases (its first alternative
+      had matched none since a rename on 2026-11-22, so the smoke ran two).
+      *Still to come in this pull request:* stage 3 (a development run no
+      longer opens its own checkout; the product's `verify.sh` edition and
+      the import condition run with no workspace at the export's root),
+      an attack pass, and CI on the three operating systems, which is the
+      only evidence for stage 2 on Windows and for the packaged rows.
+      Next,
       in this repository: step 3's remaining pull requests, each page after
       its mockup. Every step 3 pull request that adds or removes a product file
       updates [`os-build/import/manifest.json`](os-build/import/manifest.json)
