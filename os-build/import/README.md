@@ -33,9 +33,9 @@ folder; it creates no repository and pushes nothing.
 - **`--rehearsal-workspace`.** Adds a placeholder workspace at the root (the
   stubs, links to the five shipped skills, the stub wiki's `viz.html`, this
   workspace's copy of the example, `projects-folder/nanochat_cpu/` and its
-  idea file, which the stubs name, and a section in `AGENTS.md` that says so), so the
-  product's checks that still read a workspace there can run today. It is
-  never imported.
+  idea file, which the stubs name, and a section in `AGENTS.md` that says so),
+  which the product's checks read before PR 9's stage 3; none of them reads a
+  workspace at the root now. It is never imported.
 
 `import_check.py` takes the same flag; without it a folder is checked as the
 real import. Both scripts read the kit from the commit (default `HEAD`), so
@@ -84,14 +84,9 @@ py os-build/import/export.py --rehearsal-workspace --dest <empty folder outside 
 py os-build/import/import_check.py --rehearsal-workspace --export <that folder> --patterns <file> --json <file>
 ```
 
-Then run the product's checks inside the folder as the import condition below
-lists them, the end-to-end suite included, and the check again at the end.
-
-The export is a plain folder, but the import makes a repository of it, and
-`verify.sh` and the generator read Git when a `.git` is there. To see that
-state, copy the export to a disposable folder and make one commit there with a
-made-up identity on the command line and no remote; never run `git init` in
-the export itself.
+None of the product's checks needs that workspace any more: the import
+condition below runs every one of them on the default export, and makes the
+disposable repository the lines that need one run in.
 
 ## The import condition
 
@@ -100,14 +95,21 @@ to the end at the commit to import: `set -e` stops them at the first command
 that fails. Run them in bash from the repository root with a throwaway `HOME`
 (and `USERPROFILE`), `CODEX_HOME` and `CLAUDE_CONFIG_DIR` unset, and with `OUT`
 naming an empty folder outside the repository and `PATTERNS` the file above.
+`GIT` may name the Git to run (default: `git` on `PATH`). The commands also
+write beside `OUT`: `$OUT-repo` and the other `$OUT-…` names below, none of
+which may exist yet.
 
 ```bash
 set -e
 out=${OUT:?an empty folder outside the repository}
 patterns=${PATTERNS:?the patterns file, outside the repository}
+repo="$out-repo"
 py() { uv run --no-project --python 3.12 -- python "$@"; }
+g() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "${GIT:-git}" -C "$repo" -c user.name=test -c user.email=test@example.invalid "$@"; }
 py os-build/import/export.py --dest "$out"
 py os-build/import/import_check.py --export "$out" --patterns "$patterns"
+mkdir "$repo" && cp -R "$out/." "$repo"
+g init -q -b main && g add -A && g commit -q -m "The export, committed as the import commits it"
 py -I -B os-ui/workspace-template/new_workspace.py --build-example-bundle "$out-example.bundle"
 (cd "$out" && ./verify.sh)
 (cd "$out" && for s in paper-wiki-manager research-project-manager paper-search research-skill-installer; do
@@ -116,46 +118,53 @@ done)
 (cd "$out" && py -m unittest discover -s os-harness/tests)
 (cd "$out" && py -m unittest discover -s os-ui/generator/tests)
 (cd "$out" && py -m unittest discover -s os-ui/workspace-template/tests)
-(cd "$out" && py -I -B os-ui/workspace-template/check_workspace.py "$out-new-workspace")
-(cd "$out" && py os-ui/generator/generate.py)
-(cd "$out/os-ui/frontend" && npm ci && npm run typecheck && npm run build && npm test)
-(cd "$out/os-ui/client" && npm ci && npx tsc --noEmit -p . && npm test && npm run build && node scripts/check-installer.ts)
-(cd "$out/os-ui/client" && node scripts/workspace-template.ts copy out/workspace-template "$out-template" && node scripts/workspace-template.ts compare "$out-template" "$out-template-builds")
-(cd "$out/os-ui/client" && npm run test:e2e)
+(cd "$repo" && py -I -B os-ui/workspace-template/check_workspace.py "$out-new-workspace-example" --example nanochat_cpu)
+(cd "$repo/os-ui/frontend" && npm ci && npm run typecheck && npm run build && npm test)
+(cd "$repo/os-ui/client" && npm ci && npx tsc --noEmit -p . && npm test && npm run build && node scripts/check-installer.ts)
+(cd "$repo/os-ui/client" && node scripts/workspace-template.ts copy out/workspace-template "$out-template" && node scripts/workspace-template.ts compare "$out-template" "$out-template-builds")
+(cd "$repo/os-ui/client" && npm run test:e2e)
+left="$(g status --porcelain --untracked-files=all)" && [ -z "$left" ] || { printf '%s\n' "$left"; exit 1; }
 py os-build/import/import_check.py --export "$out" --patterns "$patterns"
 echo "import condition: met"
 ```
 
-These are the steps of the product's `ci.yml` and the client's own, run on
-the export without a placeholder workspace. From PR 9 the end-to-end suite
-builds the workspace it opens with the template the client's build assembles
-(`out/workspace-template/`), so it needs none at the root.
+These are the steps of the product's `ci.yml` and the client's own, on the
+default export. None reads a workspace at the export's root, which holds
+none: `verify.sh` builds a new workspace without the example and checks it,
+`check_workspace.py --example` builds one with the example, each under a
+temporary folder, and the end-to-end suite builds the workspace it opens with
+the template the client's build assembles (`out/workspace-template/`).
 
-From PR 7 the client's two lines before it need the export to be a
-repository whose `HEAD` holds the example (a rehearsal commits the export in
-scratch first) and the example's idea file. The build assembles the
-workspace template the installer carries, the example's idea file among its
-files, and builds the example's bundle from the committed tree; the
-installer check's tests and the comparison read the template through
-`new_workspace.py` ([os-ui/client/README.md](../../os-ui/client/README.md),
-"The installer check"). From PR 9 the idea file travels with the example,
-both under `os-ui/workspace-template/examples/`, so the real import holds
-both.
+The lines that need a repository run in `$OUT-repo`, a copy of the export made
+before anything runs in either, with one commit: a made-up identity given on
+the command line, no remote, and Git reading no system or global
+configuration, as the import's own commit is made from the export. The
+export itself is never made a repository: the last check fails on a `.git`
+there.
 
-**The example project.** The export does not run
-`check_workspace.py --example`.
+- The client's build assembles the workspace template the installer carries,
+  the example's idea file among its files, and builds the example's bundle
+  from the committed tree; the installer check's tests and the comparison read
+  the template through `new_workspace.py`
+  ([os-ui/client/README.md](../../os-ui/client/README.md), "The installer
+  check"). The end-to-end suite runs that build.
+- The frontend's line runs there too, so the client's build finds the
+  frontend's packages in the same tree.
+- The line before the last check fails, and lists them, when those lines left
+  a file the product's `.gitignore` files do not ignore, or changed a tracked
+  one. The last check sees the same for the lines run in the export.
 
-- The example's commit is made from a repository's committed tree, or taken
-  from a bundle. The export, a plain folder, holds neither. The check would
-  fail there, by design, rather than skip
+**The example project.** Its check, `check_workspace.py --example`, runs in
+the repository, where the example's commit is made from the committed tree,
+as the product's `ci.yml` edition runs it on every pull request.
+
+- In the plain export it would fail, by design, rather than skip: the
+  example's commit is made from a repository's committed tree, or taken from
+  a bundle, and a plain folder holds neither
   ([os-ui/workspace-template/README.md](../../os-ui/workspace-template/README.md),
   "The example").
-- Instead, the `--build-example-bundle` line runs from this checkout's root,
-  at the commit to import. It shows that the example there still makes the
-  commit the manifest pins, and its bundle lands beside the export, not in
-  it.
-- The product's `ci.yml` edition runs the example's check on every pull
-  request, where the checkout is a repository. That holds from PR 9, when the
-  idea file travels with the example.
+- The `--build-example-bundle` line runs from this checkout's root, at the
+  commit to import. It shows that the example there still makes the commit
+  the manifest pins, and its bundle lands beside the export, not in it.
 - The workspace template's own tests of the real example skip on the export,
   each with its reason.

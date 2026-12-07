@@ -3,16 +3,13 @@
 # verify.sh — consistency check for the SuperResearch OS source (product edition).
 #
 # Agent-neutral: Claude Code, Codex, or a human all run the same command.
-# It REPORTS drift and never fixes anything. The one file it writes is the
-# generator's snapshot, os-ui/frontend/public/state.json, which is ignored.
+# It REPORTS drift and never fixes anything. It reads no workspace at the
+# repository root, which holds none: the workspace it checks is a new one,
+# built by os-ui/workspace-template/check_workspace.py into a new folder under
+# the temporary folder ($TMPDIR, else /tmp), which this script makes and
+# removes on every exit. It writes nowhere else.
 # A non-zero exit is 1 for failed checks or 2 when the runtime prevents
 # complete checking.
-#
-# Checks 1 to 4 read a workspace at the repository root: its paper wiki, its
-# portfolio and the example project, its five skill links, and the generator's
-# snapshot of it. This repository holds no workspace; step 3 is to give these
-# checks workspaces built by new_workspace.py instead. A rehearsal export of the
-# source repository adds a placeholder workspace at the root so they can run.
 
 set -u
 cd "$(dirname "$0")"
@@ -35,8 +32,17 @@ fi
 # or the persistent user cache, which may be inaccessible in an agent sandbox.
 PYTHON=(uv run --no-project --no-cache --offline --no-python-downloads --python "$PYTHON_VERSION" -- python)
 
-PWM_HUB="research-skills-hub/open-paper-skills/paper-wiki-manager"
-RPM_HUB="research-skills-hub/open-paper-skills/research-project-manager"
+# The new workspace's folder, made below and removed on every exit.
+scratch=""
+cleanup() {
+  if [ -n "$scratch" ]; then
+    rm -rf "$scratch"
+  fi
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 fail=0
 check() {
@@ -67,61 +73,27 @@ if [ -n "$runtime_problem" ]; then
   runtime_error=1
   echo "  ERROR runtime"
   printf '%s\n' "$runtime_problem" | sed 's/^/          /'
-  echo "  SKIP  paper-wiki validation (runtime unavailable)"
-  echo "  SKIP  project contract (runtime unavailable)"
-  echo "  SKIP  generator (runtime unavailable)"
+  echo "  SKIP  a new workspace builds and works (runtime unavailable)"
 else
   echo "  OK    Python runtime ($PYTHON_VERSION)"
 
-  # 1. The workspace's paper wiki, viz.html included.
-  check "paper-wiki validation (workspace at the root)" \
-    "${PYTHON[@]}" "$PWM_HUB/scripts/validate_paper_wiki.py" paper-wiki
-
-  # 2. Project contract: the example's Snapshot, its portfolio row, its idea.
-  check "project contract (workspace at the root)" \
-    "${PYTHON[@]}" "$RPM_HUB/scripts/manage_research_project.py" validate
-
-  # 3. The generator reads the workspace and validates its snapshot.
-  check "generator (workspace at the root)" \
-    "${PYTHON[@]}" os-ui/generator/generate.py
+  # 1. A new workspace, without the example: built by new_workspace.py and
+  #    checked by check_workspace.py, started with -I -B as its README says.
+  #    Among its checks: the generator, the project contract (validate), the
+  #    paper-wiki validation, and the five skills installed in both agents'
+  #    folders, each on that workspace (os-ui/workspace-template/README.md,
+  #    "Check a workspace"). CI checks the build with the example separately.
+  if scratch="$(mktemp -d "${TMPDIR:-/tmp}/verify-new-workspace.XXXXXX")"; then
+    check "a new workspace builds and works (check_workspace.py)" \
+      "${PYTHON[@]}" -I -B os-ui/workspace-template/check_workspace.py "$scratch/check"
+  else
+    echo "  FAIL  a new workspace builds and works: no folder could be made under ${TMPDIR:-/tmp}"
+    scratch=""
+    fail=1
+  fi
 fi
 
-# 4. Installed-skill integrity: the workspace's links to the five shipped
-#    skills. Same rules as a workspace's verify.sh.
-verify_installs() {
-  local rc=0 target entry name src coll form
-  for target in .claude/skills .agents/skills .claude/skills/.disabled .agents/skills/.disabled; do
-    [ -d "$target" ] || continue
-    for path in "$target"/*; do
-      [ -e "$path" ] || [ -L "$path" ] || continue
-      entry="$(basename "$path")"
-      name="$entry"
-      if [ -L "$path" ] && [ ! -e "$path" ]; then
-        echo "$path is a dangling symlink (target $(readlink "$path") is missing)"; rc=1; continue
-      fi
-      src="$(find research-skills-hub -maxdepth 3 -type d -name "$name" | head -1)"
-      if [ -z "$src" ]; then
-        continue
-      fi
-      coll="$(printf '%s' "$src" | cut -d/ -f2)"
-      form=copy
-      grep -q 'Install form.*`copy`' "research-skills-hub/$coll/SOURCE.md" 2>/dev/null || form=symlink
-
-      if [ -L "$path" ]; then
-        [ "$form" = symlink ] || { echo "$path is a symlink but $coll declares Install form: copy"; rc=1; continue; }
-        [ "$(cd "$(dirname "$path")" && cd "$(readlink "$entry")" && pwd)" = "$(cd "$src" && pwd)" ] \
-          || { echo "$path resolves outside its hub source $src"; rc=1; }
-      else
-        [ "$form" = copy ] || { echo "$path is a copy but $coll should be symlinked"; rc=1; continue; }
-        diff -rq "$src" "$path" >/dev/null 2>&1 || { echo "$path has drifted from $src"; rc=1; }
-      fi
-    done
-  done
-  return "$rc"
-}
-check "installed skills (workspace at the root)" verify_installs
-
-# 5. Brand copies. os-ui serves its tab icons from tracked copies of the
+# 2. Brand copies. os-ui serves its tab icons from tracked copies of the
 #    docs/brand originals; a changed original must be copied again.
 verify_brand_copies() {
   local rc=0 f

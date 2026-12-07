@@ -15,9 +15,9 @@ and the product editions of the S files.
   rehearsal_workspace section (stubs, the five skill links, the stub wiki's
   viz.html rendered by the export's own generator), this workspace's copy of
   the example (projects-folder/nanochat_cpu/ and its idea file, which the
-  stubs name), and the AGENTS.md edition's rehearsal section, so the
-  product's checks that still read a workspace at the root can run today.
-  Never the import.
+  stubs name), and the AGENTS.md edition's rehearsal section, which the
+  product's checks read until PR 9's stage 3; none reads it now. Never the
+  import.
 
 It never runs `git init`, never writes inside the source repository, and
 never deletes anything: --dest must be empty or absent. Then run

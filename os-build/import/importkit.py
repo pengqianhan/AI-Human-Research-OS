@@ -8,8 +8,8 @@ content), so it knows such a file's content only by its id.
 
 Two modes. The default is the real import: the product's files only, with no
 workspace at the root. `rehearsal=True` adds the placeholder workspace of the
-manifest's `rehearsal_workspace` section, so the product's checks that still
-read a workspace at the root can run before step 3 gives the product its own.
+manifest's `rehearsal_workspace` section, which the product's checks read
+until PR 9's stage 3 gave them workspaces of their own; none reads it now.
 """
 
 from __future__ import annotations

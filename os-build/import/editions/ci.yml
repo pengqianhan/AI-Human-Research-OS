@@ -7,8 +7,9 @@ name: CI
 # Fork PRs run on `pull_request` (never `pull_request_target`), so contributed
 # code gets the read-only token below and no secrets.
 #
-# verify.sh and the generator step read a workspace at the repository root,
-# which this repository does not hold (verify.sh says which checks).
+# No step reads a workspace at the repository root, which holds none: each
+# workspace checked here is a new one, built by
+# os-ui/workspace-template/new_workspace.py into a temporary folder.
 
 on:
   pull_request:
@@ -38,6 +39,11 @@ jobs:
       - name: Install the pinned Python
         run: uv python install "$(cat .python-version)"
 
+      # The brand copies, and a new workspace without the example, built by
+      # new_workspace.py into a folder under the runner's temporary folder and
+      # checked there by check_workspace.py: it opens, its own programs (the
+      # generator, validate, the paper-wiki validation, the skills' status)
+      # run on it, and nothing of this checkout came along.
       - name: Repository consistency (verify.sh)
         run: ./verify.sh
 
@@ -57,19 +63,14 @@ jobs:
           py -m unittest discover -s os-ui/generator/tests
           py -m unittest discover -s os-ui/workspace-template/tests
 
-      # A workspace made from nothing by os-ui/workspace-template/new_workspace.py,
-      # built into the runner's temporary folder and checked there: it opens,
-      # its own programs run on it, and nothing of this checkout came along.
-      # Then one with the example project, whose one commit the manifest pins,
-      # made from this checkout's committed tree, with its bundle built too.
-      - name: A new workspace builds and works
+      # A new workspace with the example project, whose one commit the
+      # manifest pins, made from this checkout's committed tree, with its
+      # bundle built too, built into the runner's temporary folder and checked
+      # there (verify.sh checks the one without the example).
+      - name: A new workspace with the example builds and works
         run: |
           py() { uv run --no-project --python "$(cat .python-version)" -- python -I -B "$@"; }
-          py os-ui/workspace-template/check_workspace.py "$RUNNER_TEMP/new-workspace"
           py os-ui/workspace-template/check_workspace.py "$RUNNER_TEMP/new-workspace-example" --example nanochat_cpu
-
-      - name: os-ui state.json generates
-        run: uv run --no-project --python "$(cat .python-version)" -- python os-ui/generator/generate.py
 
       - uses: actions/setup-node@v7
         with:
