@@ -5,7 +5,6 @@ Run as CI does: uv run --no-project --python 3.12 -- python -m unittest discover
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import shutil
@@ -435,40 +434,6 @@ class StubTest(unittest.TestCase):
             with self.subTest(stub=dest):
                 self.assertEqual([word for word in forbidden if word in text], [])
                 self.assertEqual([name for name in others if re.search(rf"`{re.escape(name)}`|/{re.escape(name)}/", text)], [])
-
-    def test_the_kit_rehearsal_stubs_have_the_same_shape(self):
-        """The template's stubs are the source of truth for a workspace's shape; the import kit's rehearsal
-        stubs (a placeholder workspace with the example) must keep the same headings, tables, and defaults."""
-        kit = s.KIT / "rehearsal-workspace"
-        if not kit.is_dir():
-            self.skipTest("os-build/import/rehearsal-workspace/ is absent (the import kit stays in the workspace repository)")
-        kit_stubs = {p.relative_to(kit).as_posix(): p.read_text(encoding="utf-8") for p in kit.rglob("*") if p.is_file()}
-        ours = {dest: data.decode("utf-8") for dest, data in self.stubs.items()}
-        self.assertEqual(sorted(set(kit_stubs) - set(ours)), [], "a kit stub with no template stub")
-
-        def headings(text, marks="#"):
-            return [line for line in text.splitlines() if re.match(rf"^{marks} ", line)]
-
-        def table_heads(text):
-            lines = text.splitlines()
-            return [(lines[i], lines[i + 1]) for i in range(len(lines) - 1)
-                    if lines[i].startswith("|") and re.match(r"^\|(---\|)+$", lines[i + 1])]
-
-        def policy(text):
-            section = text.split("## Research Policy", 1)[1].split("\n## ", 1)[0]
-            return [tuple(cell.strip() for cell in line.split("|")[1:3]) for line in section.splitlines()[4:] if line.startswith("|")]
-
-        mem_kit, mem_ours = kit_stubs["memory/MEMORY.md"], ours["memory/MEMORY.md"]
-        self.assertEqual(headings(mem_ours, "##"), headings(mem_kit, "##"))
-        self.assertEqual(table_heads(mem_ours), table_heads(mem_kit))
-        self.assertEqual(policy(mem_ours), policy(mem_kit))
-        self.assertEqual(json.loads(ours["memory/paper-sources.json"]), json.loads(kit_stubs["memory/paper-sources.json"]))
-        self.assertEqual(headings(ours["projects-folder/index.md"]), headings(kit_stubs["projects-folder/index.md"]))
-        for rel in kit_stubs:
-            if rel.startswith("paper-wiki/"):
-                with self.subTest(stub=rel):
-                    self.assertEqual(headings(ours[rel], "#{1,2}"), headings(kit_stubs[rel], "#{1,2}"))
-                    self.assertEqual(s.relative_links(ours[rel]), s.relative_links(kit_stubs[rel]))
 
 
 if __name__ == "__main__":

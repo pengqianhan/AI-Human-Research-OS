@@ -1,34 +1,25 @@
 #!/usr/bin/env python3
 """Write the product repository's first tree into a plain folder.
 
-    uv run --no-project --python 3.12 -- python os-build/import/export.py --dest <empty folder outside the repository> [--rehearsal-workspace]
+    uv run --no-project --python 3.12 -- python os-build/import/export.py --dest <empty folder outside the repository>
 
 Reads the source repository only through Git, at --commit (default HEAD): the
 whole tree's paths, modes, and blob ids, and the content of the files it
 writes. It writes the M and B files at their paths byte for byte (the example
 project and its idea among them, under os-ui/workspace-template/examples/),
-and the product editions of the S files.
-
-- Default, the real import: nothing else. No workspace at the root: no
-  memory/, ideas/, inbox/, paper-wiki/, skill links, or projects-folder/index.md.
-- --rehearsal-workspace: also the placeholder workspace of the manifest's
-  rehearsal_workspace section (stubs, the five skill links, the stub wiki's
-  viz.html rendered by the export's own generator), this workspace's copy of
-  the example (projects-folder/nanochat_cpu/ and its idea file, which the
-  stubs name), and the AGENTS.md edition's rehearsal section, which the
-  product's checks read until PR 9's stage 3; none reads it now. Never the
-  import.
+and the product editions of the S files: the real import, and nothing else.
+No workspace at the root: no memory/, ideas/, inbox/, paper-wiki/, skill
+links, or projects-folder/index.md.
 
 It never runs `git init`, never writes inside the source repository, and
 never deletes anything: --dest must be empty or absent. Then run
-import_check.py on the same folder with the same mode.
+import_check.py on the same folder.
 """
 
 from __future__ import annotations
 
 import argparse
 import os
-import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
@@ -40,8 +31,7 @@ import importkit as kit  # noqa: E402
 def add_source_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[2], help="the source repository (default: the one holding this script)")
     p.add_argument("--commit", default="HEAD", help="the source commit (default HEAD)")
-    p.add_argument("--kit-from-worktree", action="store_true", help="read the manifest, editions, and stubs from the working tree instead of the commit (for iterating)")
-    p.add_argument("--rehearsal-workspace", action="store_true", help="add the placeholder workspace (rehearsal only; the default is the real import)")
+    p.add_argument("--kit-from-worktree", action="store_true", help="read the manifest and editions from the working tree instead of the commit (for iterating)")
     url = p.add_mutually_exclusive_group()
     url.add_argument("--workspace-url", help="web address of this repository for the README's origin note (default: from the source's origin remote)")
     url.add_argument("--no-workspace-url", action="store_true", help="name this repository in the origin note without an address")
@@ -93,34 +83,18 @@ def main() -> int:
     if problems:
         kit.fail("the manifest does not fit this commit:\n  " + "\n  ".join(problems))
     url = workspace_url(args, repo)
-    items = kit.expected_tree(src, m, tree, classes, url, args.rehearsal_workspace)
+    items = kit.expected_tree(src, m, tree, classes, url)
 
     blobs = kit.read_blobs(repo, {it.oid for it in items.values() if it.oid})
     for rel, it in sorted(items.items()):
-        if it.kind in ("copy", "example"):
-            write_file(dest, rel, blobs[it.oid], it.mode)
-        elif it.kind in ("edition", "stub"):
-            write_file(dest, rel, it.data, it.mode)
-        elif it.kind == "link":
-            (dest / rel).parent.mkdir(parents=True, exist_ok=True)
-            os.symlink(it.target, dest / rel)
-
-    if args.rehearsal_workspace:
-        viz = subprocess.run(
-            [sys.executable, "research-skills-hub/open-paper-skills/paper-wiki-manager/scripts/generate_viz.py", "paper-wiki", "--output", "paper-wiki/viz.html"],
-            cwd=dest, capture_output=True, text=True,
-        )
-        if viz.returncode != 0:
-            print(viz.stdout + viz.stderr, file=sys.stderr)
-            kit.fail("generate_viz.py failed on the stub wiki (see above)")
+        write_file(dest, rel, blobs[it.oid] if it.kind == "copy" else it.data, it.mode)
 
     kinds = Counter(label(classes, p, it) for p, it in items.items())
     size = sum((dest / p).lstat().st_size for p in items)
-    print(f"export ({kit.mode_name(args.rehearsal_workspace)}): {len(items)} files ({size / 1e6:.1f} MB) from {src.commit[:12]}"
+    print(f"export: {len(items)} files ({size / 1e6:.1f} MB) from {src.commit[:12]}"
           + (" (kit from the working tree)" if src.kit_from_worktree else ""))
-    for k in ("M", "B", "edition", "example", "stub", "link", "generated"):
-        if kinds.get(k) or k in ("M", "B", "edition", "example"):
-            print(f"  {k:<10} {kinds.get(k, 0)}")
+    for k in ("M", "B", "edition"):
+        print(f"  {k:<10} {kinds.get(k, 0)}")
     print("  README origin note: " + ("this repository's address" if url else "this repository's name, no address"))
     return 0
 

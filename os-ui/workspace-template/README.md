@@ -617,12 +617,10 @@ copies 65 files. Three kinds of file are left out:
   placeholder. No file a workspace gets from this folder may have either
   name; the tests and the client's installer check both refuse one.
 
-The stubs are the source of truth for a workspace's shape. The import kit's
-rehearsal stubs are a placeholder workspace with the example's row. A test
-holds them to the same headings, tables, defaults, and links while the kit is
-present. Each stub also differs from every file the source tracks outside
-this folder, unless it holds only whitespace: such a file carries no one's
-content (the three placeholders hold one newline, as other tracked files do).
+The stubs are the source of truth for a workspace's shape. Each stub also
+differs from every file the source tracks outside this folder, unless it
+holds only whitespace: such a file carries no one's content (the three
+placeholders hold one newline, as other tracked files do).
 
 ## Check a workspace
 

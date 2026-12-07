@@ -1,32 +1,32 @@
 #!/usr/bin/env python3
-"""Check an export against the source commit and the manifest, in the export's mode.
+"""Check an export against the source commit and the manifest.
 
-    uv run --no-project --python 3.12 -- python os-build/import/import_check.py --export <folder> [--rehearsal-workspace] [--patterns <file>] [--json <file>]
+    uv run --no-project --python 3.12 -- python os-build/import/import_check.py --export <folder> [--patterns <file>] [--json <file>]
 
-The mode is the flag, never inferred from the folder: without
---rehearsal-workspace the folder is checked as the real import. Passes when:
+The folder is checked as the real import. Passes when:
 
 - every tracked file of the source commit is in exactly one class, and each
   pinned count holds;
 - the export is a plain folder (no .git at its root);
 - no path on disk, ignored files included, is on the manifest's `absent` list
   (the rule's list: HANDOFF.md, os-build/, ADR-0001 to 0004, CHANGELOG.md, the
-  presentation, the screenshots, os-build/import.md) or is a tracked R or Dv
-  file; in the real import, no path is under a workspace root (memory/, ideas/,
-  inbox/, paper-wiki/, the skill folders, projects-folder/index.md);
+  presentation, the screenshots, os-build/import.md), is a tracked R or Dv
+  file, or is under a workspace root (memory/, ideas/, inbox/, paper-wiki/,
+  the skill folders, projects-folder/index.md);
 - every file in the export is byte-identical to the tracked M or B file at its
-  path, or, in a rehearsal, is a named example file identical to its source,
-  or is a named edition, stub, link, or generated file of this mode with the
-  content the kit gives it; nothing named is missing;
-- no W path is present except, in a rehearsal, the named example, the stubs,
-  and the links, and no edition, stub, or generated file has the content of
-  any W, R, or Dv file (the kit's own files excepted, which they are written
-  from) or of an S file's source here (empty files excepted). Such content is
-  known only by Git blob id, so no such file is opened.
+  path, or is a named edition with the content the kit gives it; nothing named
+  is missing;
+- no W path is present, and no edition has the content of any W, R, or Dv
+  file (the kit's own files excepted, which the editions are written from) or
+  of an S file's source here (empty files excepted). Such content is known
+  only by Git blob id, so no such file is opened.
 
 Reported, not failing: each Markdown file of the export with relative links
 whose target the export does not hold, by file and count (computed from what
-the commit and the kit give, so builds and tests do not change it).
+the commit and the kit give, so builds and tests do not change it); and the
+copies byte-identical to a file that stays, with those that match one other
+than this workspace's own copy of the example (the W files at the example
+`path` and `copies` of the workspace template's manifest, an M file).
 
 Files the export did not write are allowed only where the product's own
 .gitignore files ignore them (the end-of-run case, after builds and tests); they
@@ -76,6 +76,21 @@ def load_patterns(path: Path | None) -> list[tuple[str, bytes]]:
     return out
 
 
+TEMPLATE_MANIFEST = "os-ui/workspace-template/manifest.json"
+
+
+def example_twins(repo: Path, tree: dict[str, kit.Entry], classes: dict[str, str]) -> set[str]:
+    """This workspace's own copy of the example: the W files under the template manifest's example `path`
+    and at its `copies` destinations. That manifest is an M file, read at the commit; no W file is opened."""
+    entry = tree.get(TEMPLATE_MANIFEST)
+    if entry is None:
+        return set()
+    example = json.loads(kit.read_blobs(repo, {entry.oid})[entry.oid]).get("example") or {}
+    folder = str(example.get("path") or "").strip("/")
+    copies = set(example.get("copies") or {})
+    return {p for p, c in classes.items() if c == "W" and ((folder and p.startswith(folder + "/")) or p in copies)}
+
+
 def search(data: bytes, patterns: list[tuple[str, bytes]]) -> Counter:
     hits: Counter = Counter()
     low = data.lower()
@@ -90,7 +105,6 @@ def search(data: bytes, patterns: list[tuple[str, bytes]]) -> Counter:
 
 def main() -> int:
     args = parse_args()
-    rehearsal = args.rehearsal_workspace
     repo = args.repo.resolve()
     export = args.export.resolve()
     if export == repo or repo in export.parents:
@@ -132,23 +146,21 @@ def main() -> int:
         elif classes.get(rel) in kit.STAY_CLASSES:
             absent["stays"].append(rel)
             failures.append(f"{rel}: class {classes[rel]}, which stays in the source repository")
-        elif not rehearsal and m.workspace_root(rel):
+        elif m.workspace_root(rel):
             absent["workspace"].append(rel)
-            failures.append(f"{rel}: under a workspace root, which the real import does not hold")
+            failures.append(f"{rel}: under a workspace root, which the export does not hold")
     flagged = {p for v in absent.values() for p in v}
 
-    # 4. Every file against what the kit says it must hold in this mode.
+    # 4. Every file against what the kit says it must hold.
     url = workspace_url(args, repo)
-    items = kit.expected_tree(src, m, tree, classes, url, rehearsal)
+    items = kit.expected_tree(src, m, tree, classes, url)
     # Content of every file that stays, except the kit's own files, which the
-    # editions and stubs are written from.
+    # editions are written from.
     other_ids: dict[str, list[str]] = {}
     for p, e in tree.items():
         if classes[p] in ("W",) + kit.STAY_CLASSES and not p.startswith(kit.KIT + "/"):
             other_ids.setdefault(e.oid, []).append(p)
     s_ids = {e.oid: p for p, e in tree.items() if classes[p] == "S"}
-    example = set(m.example(rehearsal))
-    named_w = example | set(it for it, v in items.items() if v.kind in ("stub", "link", "generated"))
     rules = kit.IgnoreRules(export)
     checked: dict[str, bytes] = {}
     ignored_extra: Counter = Counter()
@@ -161,12 +173,8 @@ def main() -> int:
             if rules.ignored(rel):
                 ignored_extra[rel.split("/")[0]] += 1
                 continue
-            failures.append(f"{rel}: not named for this mode and not ignored")
+            failures.append(f"{rel}: not named and not ignored")
             checked[rel] = os.readlink(path).encode() if path.is_symlink() else path.read_bytes()
-            continue
-        if it.kind == "link":
-            if not path.is_symlink() or os.readlink(path) != it.target:
-                failures.append(f"{rel}: not the link the manifest names")
             continue
         if path.is_symlink():
             failures.append(f"{rel}: a link where a file is expected")
@@ -175,17 +183,17 @@ def main() -> int:
         checked[rel] = data
         oid = kit.blob_id(data)
         executable = bool(path.stat().st_mode & 0o111)
-        if it.kind in ("copy", "example"):
+        if it.kind == "copy":
             if oid != it.oid:
                 failures.append(f"{rel}: differs from the tracked file ({it.kind})")
             if executable != (it.mode == "100755"):
                 failures.append(f"{rel}: mode differs from the tracked file")
-            if it.kind == "copy" and oid in other_ids and oid != kit.EMPTY_BLOB:
+            if oid in other_ids and oid != kit.EMPTY_BLOB:
                 coincidences[rel] = sorted(other_ids[oid])
             continue
-        if it.kind in ("edition", "stub") and data != it.data:
+        if data != it.data:
             failures.append(f"{rel}: differs from what the kit gives ({it.kind})")
-        if it.kind in ("edition", "stub") and executable != (it.mode == "100755"):
+        if executable != (it.mode == "100755"):
             failures.append(f"{rel}: mode differs from the manifest ({it.kind})")
         if oid != kit.EMPTY_BLOB and oid in other_ids:
             failures.append(f"{rel}: has the content of a file that stays ({it.kind}; {classes[other_ids[oid][0]]})")
@@ -195,11 +203,11 @@ def main() -> int:
         if rel not in found:
             failures.append(f"{rel}: missing ({it.kind})")
     for rel in found:
-        if classes.get(rel) == "W" and rel not in named_w and rel not in flagged:
+        if classes.get(rel) == "W" and rel not in flagged:
             failures.append(f"{rel}: a W path")
 
     # 5. Relative links whose target did not come along (reported, not failing).
-    md = {p: it for p, it in items.items() if p.endswith(".md") and it.kind != "link"}
+    md = {p: it for p, it in items.items() if p.endswith(".md")}
     md_blobs = kit.read_blobs(repo, {it.oid for it in md.values() if it.oid})
     content = {p: (md_blobs[it.oid] if it.oid else it.data or b"") for p, it in md.items()}
     dangling = kit.dangling_links(items, content)
@@ -212,21 +220,15 @@ def main() -> int:
             hits = search(data, patterns)
             if hits:
                 personal[rel] = dict(sorted(hits.items()))
-        for rel in list(checked) + [r for r, it in items.items() if it.kind == "link"]:
+        for rel in checked:
             hits = search(rel.encode(), patterns)
             if hits:
                 path_hits[rel] = dict(hits)
-        for rel, it in items.items():
-            if it.kind == "link":
-                hits = search(it.target.encode(), patterns)
-                if hits:
-                    personal[rel] = dict(hits)
 
     kinds = Counter((classes.get(p) if it.kind == "copy" else it.kind) for p, it in items.items())
     size = sum(len(d) for p, d in checked.items() if p in items)
     result = {
         "date": dt.date.today().isoformat(),
-        "mode": kit.mode_name(rehearsal),
         "source_commit": src.commit,
         "kit_from_worktree": src.kit_from_worktree,
         "passed": not failures,
@@ -243,17 +245,18 @@ def main() -> int:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
-    print(f"import check ({kit.mode_name(rehearsal)}): {'PASSED' if not failures else 'FAILED'} at {src.commit[:12]}"
+    print(f"import check: {'PASSED' if not failures else 'FAILED'} at {src.commit[:12]}"
           + (" (kit from the working tree)" if src.kit_from_worktree else ""))
     t = manifest_report
     print(f"  manifest: {t['tracked']} tracked; " + ", ".join(f"{k} {v}" for k, v in t["by_class"].items())
           + f"; of R, {t['kit_files_in_R']} are this kit (unpinned)")
-    print(f"  must be absent: {len(absent['rule'])} path(s) on the rule's list, {len(absent['stays'])} R or Dv path(s)"
-          + ("" if rehearsal else f", {len(absent['workspace'])} path(s) under a workspace root"))
+    print(f"  must be absent: {len(absent['rule'])} path(s) on the rule's list, {len(absent['stays'])} R or Dv path(s), "
+          f"{len(absent['workspace'])} path(s) under a workspace root")
     print(f"  export: {len(items)} named files, {size / 1e6:.1f} MB; " + ", ".join(f"{k} {v}" for k, v in sorted(kinds.items())))
     print(f"  files the export did not write, ignored by the product's .gitignore: {sum(ignored_extra.values())}" + (f" ({dict(ignored_extra)})" if ignored_extra else ""))
     if coincidences:
-        beyond = sorted(r for r, ws in coincidences.items() if not set(ws) <= set(m.example_all))
+        twins = example_twins(repo, tree, classes)
+        beyond = sorted(r for r, ws in coincidences.items() if not set(ws) <= twins)
         print(f"  copies identical to a file that stays (allowed: each is its own tracked file; listed in --json): {len(coincidences)}, "
               f"of which {len(beyond)} match one that is not the example" + (f": {', '.join(beyond)}" if beyond else ""))
     print(f"  relative links whose target did not come along (reported, not failing): {sum(len(v) for v in dangling.values())} in {len(dangling)} Markdown file(s)")

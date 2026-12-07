@@ -6,10 +6,8 @@ paths the manifest names. No folder of the source checkout is walked, and no
 W, R, or Dv file is opened: the check compares Git blob ids (SHA-1 of the
 content), so it knows such a file's content only by its id.
 
-Two modes. The default is the real import: the product's files only, with no
-workspace at the root. `rehearsal=True` adds the placeholder workspace of the
-manifest's `rehearsal_workspace` section, which the product's checks read
-until PR 9's stage 3 gave them workspaces of their own; none reads it now.
+The export is the real import: the product's files only, with no workspace at
+the root.
 """
 
 from __future__ import annotations
@@ -29,7 +27,7 @@ EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
 SHIP_CLASSES = ("M", "B")
 STAY_CLASSES = ("R", "Dv")
 CLASS_ORDER = ("M", "B", "S", "R", "Dv", "W")
-FORMAT = 3  # 3 (PR 9): example.files is the rehearsal's W copy only; the real import's example is class M
+FORMAT = 4  # 4 (PR 9, stage 3): no rehearsal mode, so no example.files and no rehearsal_workspace section
 
 
 class KitError(SystemExit):
@@ -38,10 +36,6 @@ class KitError(SystemExit):
 
 def fail(message: str) -> None:
     raise KitError(f"error: {message}")
-
-
-def mode_name(rehearsal: bool) -> str:
-    return "rehearsal workspace" if rehearsal else "real import"
 
 
 # ---------------------------------------------------------------- git, read only
@@ -149,14 +143,6 @@ class Manifest:
     def matches(self, e: dict, path: str) -> bool:
         return path == e["path"] if "path" in e else path.startswith(e["prefix"])
 
-    def example(self, rehearsal: bool) -> list[str]:
-        """The W copy of the example a rehearsal takes; the real import takes none (its example is class M)."""
-        return list(self.data["example"]["files"]) if rehearsal else []
-
-    @property
-    def example_all(self) -> list[str]:
-        return list(self.data["example"]["files"])
-
     def section(self, *names: str) -> dict:
         d = self.data
         for n in names:
@@ -164,11 +150,11 @@ class Manifest:
         return {k: v for k, v in d.items() if k != "about"}
 
     def must_be_absent(self, path: str) -> bool:
-        """The rule's list: absent from every export, in both modes."""
+        """The rule's list: absent from every export."""
         return _matches(path, self.data["absent"])
 
     def workspace_root(self, path: str) -> bool:
-        """What a workspace owns at its root; the real import holds none of it."""
+        """What a workspace owns at its root; the export holds none of it."""
         return _matches(path, self.data["workspace_roots"])
 
 
@@ -197,11 +183,6 @@ def classify(m: Manifest, tree: dict[str, Entry]) -> tuple[dict[str, str], list[
     for e, n in zip(m.named, counts):
         if e.get("count") is not None and n != e["count"]:
             problems.append(f"{m.entry_key(e)}: {n} tracked file(s), the manifest pins {e['count']}; class the difference by the rule")
-    for path in m.example_all:
-        if path not in tree:
-            problems.append(f"{path}: example file not tracked")
-        elif classes[path] != "W":
-            problems.append(f"{path}: example file is named as {classes[path]}")
     for path, cls in classes.items():
         if cls in SHIP_CLASSES and tree[path].kind != "blob":
             problems.append(f"{path}: a {tree[path].kind} (mode {tree[path].mode}) cannot be copied")
@@ -221,11 +202,10 @@ def classify(m: Manifest, tree: dict[str, Entry]) -> tuple[dict[str, str], list[
 
 @dataclass
 class Item:
-    kind: str  # copy, example, edition, stub, link, generated
+    kind: str  # copy or edition
     mode: str = "100644"
     oid: str | None = None
     data: bytes | None = None
-    target: str | None = None
 
 
 class Source:
@@ -263,28 +243,17 @@ def fill(text: str, src: Source, workspace_url: str | None) -> str:
     return text
 
 
-def expected_tree(src: Source, m: Manifest, tree: dict[str, Entry], classes: dict[str, str], workspace_url: str | None, rehearsal: bool) -> dict[str, Item]:
-    """Every path of the export in this mode and what it must hold, from the commit's whole tree."""
+def expected_tree(src: Source, m: Manifest, tree: dict[str, Entry], classes: dict[str, str], workspace_url: str | None) -> dict[str, Item]:
+    """Every path of the export and what it must hold, from the commit's whole tree."""
     items: dict[str, Item] = {}
     for path, cls in classes.items():
         if cls in SHIP_CLASSES:
             items[path] = Item("copy", tree[path].mode, tree[path].oid)
-    for path in m.example(rehearsal):
-        items[path] = Item("example", tree[path].mode, tree[path].oid)
     for path, spec in m.section("editions").items():
         data = src.kit(spec["file"])
-        if rehearsal and "rehearsal_append" in spec:
-            data = data.rstrip(b"\n") + b"\n\n" + src.kit(spec["rehearsal_append"])
         if spec.get("fill"):
             data = fill(data.decode("utf-8"), src, workspace_url).encode("utf-8")
         items[path] = Item("edition", spec.get("mode", "100644"), data=data)
-    if rehearsal:
-        for path, rel in m.section("rehearsal_workspace", "stubs").items():
-            items[path] = Item("stub", data=src.kit(rel))
-        for path, target in m.section("rehearsal_workspace", "links").items():
-            items[path] = Item("link", "120000", target=target)
-        for path in m.section("rehearsal_workspace", "generated"):
-            items[path] = Item("generated")
     return items
 
 

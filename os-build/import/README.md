@@ -11,46 +11,35 @@ folder; it creates no repository and pushes nothing.
 
 | File | What it is |
 |---|---|
-| [manifest.json](manifest.json) | Every tracked file's class with pinned counts (M and B go as copies, S as editions; R and Dv stay; W, the workspace, is what no entry names), the must-be-absent list, the files of this workspace's copy of the example that a rehearsal takes, the editions, and the rehearsal workspace |
+| [manifest.json](manifest.json) | Every tracked file's class with pinned counts (M and B go as copies, S as editions; R and Dv stay; W, the workspace, is what no entry names), the must-be-absent list, what a workspace owns at its root, and the editions |
 | [export.py](export.py) | Writes the product tree from `--commit` into `--dest` |
 | [import_check.py](import_check.py) | Checks a written tree against the commit and the manifest, reports relative links whose target did not come along, and searches it for personal data |
 | [importkit.py](importkit.py) | Code the two scripts share |
-| [editions/](editions/) | The product editions of the six split files, and the rehearsal section of `AGENTS.md` |
-| [rehearsal-workspace/](rehearsal-workspace/) | The rehearsal workspace's stubs |
+| [editions/](editions/) | The product editions of the six split files |
 
-## Two modes
+## What the export holds
 
-- **Default: the real import.** The M and B files and the editions, and
-  nothing else: no `memory/`, `ideas/`, `inbox/`, `paper-wiki/`, skill links,
-  or `projects-folder/index.md`. The example `nanochat_cpu` and its idea file
-  come as M files, under `os-ui/workspace-template/examples/` (PR 9); this
-  workspace's own `projects-folder/nanochat_cpu/` and
-  `ideas/nanochat-cpu-baseline.md` are W files and stay.
-  The `README.md` edition ends with a line naming this repository and the
-  commit, read from the source's `origin` remote at run time
-  (`--workspace-url` overrides it, `--no-workspace-url` names the repository
-  without an address).
-- **`--rehearsal-workspace`.** Adds a placeholder workspace at the root (the
-  stubs, links to the five shipped skills, the stub wiki's `viz.html`, this
-  workspace's copy of the example, `projects-folder/nanochat_cpu/` and its
-  idea file, which the stubs name, and a section in `AGENTS.md` that says so),
-  which the product's checks read before PR 9's stage 3; none of them reads a
-  workspace at the root now. It is never imported.
+The M and B files and the editions, and nothing else: no `memory/`, `ideas/`,
+`inbox/`, `paper-wiki/`, skill links, or `projects-folder/index.md`. The
+example `nanochat_cpu` and its idea file come as M files, under
+`os-ui/workspace-template/examples/` (PR 9); this workspace's own
+`projects-folder/nanochat_cpu/` and `ideas/nanochat-cpu-baseline.md` are W
+files and stay. The `README.md` edition ends with a line naming this
+repository and the commit, read from the source's `origin` remote at run time
+(`--workspace-url` overrides it, `--no-workspace-url` names the repository
+without an address).
 
-`import_check.py` takes the same flag; without it a folder is checked as the
-real import. Both scripts read the kit from the commit (default `HEAD`), so
-commit the kit first, or pass `--kit-from-worktree` to both while iterating.
+Both scripts read the kit from the commit (default `HEAD`), so commit the kit
+first, or pass `--kit-from-worktree` to both while iterating.
 
 ## What the check fails on, and what it reports
 
 It fails when a tracked file is in no class or two, or a pinned count does not
 hold; when the folder has a `.git`; when any path on disk, ignored files
-included, is on the must-be-absent list or is a tracked R or Dv file, or, in
-the real import, lies under a workspace root; when a file differs from its
-tracked source or from the edition, stub, or generated file the kit gives in
-that mode, or is missing; when a W path is present (in a rehearsal, other
-than the example's copy, the stubs, and the links); and when an edition, stub, or
-generated file has the content of a file that stays. Files the export did not
+included, is on the must-be-absent list, is a tracked R or Dv file, or lies
+under a workspace root; when a file differs from its tracked source or from
+the edition the kit gives, or is missing; when a W path is present; and when
+an edition has the content of a file that stays. Files the export did not
 write are allowed where the product's `.gitignore` files ignore them.
 
 It reports, without failing, each Markdown file whose relative links point
@@ -71,22 +60,6 @@ and line counts only.
   (UTF-16, escapes such as `\u…` or `&#…;`), a name broken across two lines,
   or a name in a script or spelling the file does not hold; a clean result
   covers the listed forms in plain text only.
-
-## Rehearse
-
-From the repository root, with the pinned Python, and every check below run
-with a throwaway `HOME` (and `USERPROFILE`), `CODEX_HOME` and
-`CLAUDE_CONFIG_DIR` unset:
-
-```bash
-py() { uv run --no-project --python 3.12 -- python "$@"; }
-py os-build/import/export.py --rehearsal-workspace --dest <empty folder outside the repository>
-py os-build/import/import_check.py --rehearsal-workspace --export <that folder> --patterns <file> --json <file>
-```
-
-None of the product's checks needs that workspace any more: the import
-condition below runs every one of them on the default export, and makes the
-disposable repository the lines that need one run in.
 
 ## The import condition
 

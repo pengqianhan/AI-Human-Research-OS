@@ -117,10 +117,6 @@ def _check():
     return _CHECK
 
 
-def relative_links(text: str) -> List[str]:
-    return _check().relative_links(text)
-
-
 def workspace_paths(m: dict) -> set:
     """Every path a built workspace holds by the manifest, folders included, and the paths reached through
     each skill link."""
