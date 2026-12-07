@@ -445,9 +445,9 @@ repository beside that template, the example comes from its bundle. The
 suite reads no workspace of the checkout: what its cases need beyond a new
 workspace they write into the built one. From the checkout it reads only
 product files: the stand-in agents in `os-harness/tests/`, the plugins'
-fixtures, and the pin. That build, and the end-to-end cases that Create,
-need uv's own Python of the pin in the
-folder `uv python dir` names in the suite's environment (or
+fixtures, the Paper view's vendor list, and the pin. That build, and the
+end-to-end cases that Create, need uv's own Python of the pin in the folder
+`uv python dir` names in the suite's environment (or
 `UV_PYTHON_INSTALL_DIR`); without it they fail by name rather than skip. The
 suite pins itself to uv's own Python, and gives the app's find a `PATH` of
 one empty folder, so that its cases do not depend on what a row has on
