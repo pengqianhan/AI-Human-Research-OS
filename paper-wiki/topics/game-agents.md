@@ -23,6 +23,7 @@ It also covers games played through text or high-level tool interfaces, where pe
 * [AgentWorld](../papers/2609.31590.md) - uses an open-source MMORPG as a cooperative multi-agent testbed but wraps all low-level control in 13 high-level API tools, so scores isolate planning and coordination rather than action execution.
 * [GTAGym](../papers/2611.13028.md) - rebuilds sub-tasks of 75 GTA V missions in a web 3D environment with engine-state success checks (150 tasks, eleven categories); the best model reaches 70.9% against 89.8% for human players, with aerial navigation, interception, and evasion near zero for most models, and scores collapse on dynamic tasks when the game is not paused during inference.
 * [Do LLM Agents Still Need to Be Told How to Self-Improve?](../papers/2611.23219.md) - blind play of turn-based games with undisclosed rules as a testbed for self-organized learning, with PuzzleScript, ARC-AGI-3, and MazeBench as held-out benchmarks.
+* [Lumine 2](../papers/2612.02332.md) - an open generalist agent that plays raw pixels to keyboard and mouse and reports completing full AAA storylines in real time on one consumer GPU.
 
 # Synthesis
 

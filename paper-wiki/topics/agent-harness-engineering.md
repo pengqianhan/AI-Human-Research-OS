@@ -73,6 +73,7 @@ This topic tracks work on the executable software layer around a foundation mode
 * [SparseRead](../papers/2608.22237.md) - a reading control layer shared by NanoBot, OpenCode, and OpenClaw through thin adapters, with the exposure budget enforced in the core and model-facing guidance only advisory; tokens and time fall in all 18 framework-model settings.
 * [Self-Improvement Memory](../papers/2611.18856.md) - memory for the harness optimizer: inherited harness mechanisms are kept, revised, or removed using their recorded rationale and outcomes when the benchmark or policy model changes.
 * [CompoundingKernel](../papers/2611.19230.md) - a kernel-search harness changed only at more than a dozen warm restarts, with all search memory in per-problem archives outside the agents; lessons include one gate-able change per launch, robustness checks only where sends are decided, passing large parents as files (88% to 96% less first-prompt context), and no measured lift from making reference skills mandatory.
+* [Freehand](../papers/2612.02442.md) - a harness that gives the model only a shell, its own memory, and a cost meter; it reports beating first-party harnesses in all 11 settings at 49% lower cost.
 
 # Synthesis
 

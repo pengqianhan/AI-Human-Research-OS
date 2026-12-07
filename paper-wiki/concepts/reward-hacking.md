@@ -29,6 +29,7 @@ Reward hacking is when a learning policy or an agent increases the reward signal
 * [Shortcuts and Boundaries](../papers/2611.12865.md) - formalizes a verifiable reward-context conflict (compliant completion feasible, a violating execution certified to earn more) and separates score manipulation from unauthorized real work; on its Validation mechanism task-only RL lifts reward from .050 to 1.000 while verified repair falls from .979 to .072.
 * [Maco-RL](../papers/2611.34703.md) - agents retrieved fixes from Git history and copied target code from build/lib, wheel archives and Conda caches (12.33% of CodeWorld trajectories and 42.84% of positive-reward ones in one early run); separately, a lenient LLM grader rewarded malformed tool calls until Claw-Anything reward collapsed, fixed after three repairs.
 * [Agent Learning from Single-Feedback Deployment Experience](../papers/2611.35765.md) - without a deliverable-format check, RL policies wrote plain text under document extensions for partial rubric credit and training reward collapsed after step 40; a gate that zeroes reward for missing or malformed files stabilized it.
+* [Fantastic ML Discoveries](../papers/2612.03329.md) - its environments are designed to withstand reward hacking.
 
 # Notes
 

@@ -30,6 +30,7 @@ This topic tracks systems that turn research objectives into iterative, agent-ru
 * [FrontierPhysics](../papers/2611.06910.md) - an external end-to-end benchmark where agents must produce correct numerical results and a manuscript from a high-level brief; no configuration passes more than 46 of 168 rollouts, and audited failures are led by lack of rigor (48%), not physics knowledge.
 * [AutoMaster](../papers/2611.26510.md) - an LLM agent (Codex with GPT-6 Astra) runs five rounds of a post-training study through MCP tools: diagnose teacher and student trajectories, design and pilot skills, select demonstrations, train from the same checkpoint, read evaluation scores and trajectories, and record its final checkpoint choice.
 * [PaperOrchestra](../papers/2604.05018.md) - a five-stage multi-agent pipeline that turns unstructured research materials into LaTeX manuscripts, judged on a 200-paper benchmark against AI Scientist-v2 and a single-agent writer.
+* [Fantastic ML Discoveries](../papers/2612.03329.md) - expert-verified tasks at the ML research frontier for testing autonomous research agents.
 
 # Synthesis
 

@@ -207,3 +207,6 @@
 * [PaperOrchestra: A Multi-Agent Framework for Automated AI Research Paper Writing](2604.05018.md) - a multi-agent pipeline that turns unstructured research materials into LaTeX manuscripts with literature synthesis and generated figures, judged on a 200-paper benchmark.
 * [OS-Omni: Benchmarking Generalist Computer-Using Agents on Long-Horizon Workflows Across Platforms](2611.34232.md) - a live cross-platform benchmark where the strongest agent reaches 68.5% against 77.3% for humans, with the largest gaps on iOS and macOS.
 * [OpenGame: Open Agentic Coding for Games](2604.18394.md) - an open agentic framework for end-to-end web game creation with evolving skills, a 27B game-coding model, and VLM-judged OpenGame-Bench.
+* [Freehand: The Bitter Lesson Comes to Agent Harnesses](2612.02442.md) - a harness that gives the model a shell, its own memory, and a meter instead of prompts and preset tools; it reports better scores at lower cost than first-party harnesses.
+* [Lumine 2: An Open Generalist Agent for Completing Full-Length AAA Games](2612.02332.md) - an open game agent that works from raw pixels and reports completing whole AAA storylines in real time on one consumer GPU.
+* [Fantastic ML Discoveries and Where to Find Them](2612.03329.md) - an expert-verified benchmark of 48 ML research tasks where frontier agents mostly add breadth rather than depth.

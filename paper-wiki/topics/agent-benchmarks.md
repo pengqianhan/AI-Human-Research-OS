@@ -47,6 +47,7 @@ This topic tracks papers where the main object is *measurement* of LLM agents: n
 * [Agent Learning from Single-Feedback Deployment Experience](../papers/2611.35765.md) - DEAL: 4,200 tasks in two related streams (AI research from 252 arXiv papers with code, workspace assistance from Workspace-Bench files), run in a harness on real files with artifact deliverables, a rubric-holding user simulator that returns one score and comment per task, and a format gate against malformed deliverables.
 * [GUI-JEV](../papers/2611.35786.md) - OSWorld-JEV: 129 desktop tasks in six categories, each with a native evaluator and an execution-verified solution that needs no typing, reported with per-step time; the authors' model trains on about 100,000 examples from the same task family.
 * [OS-Omni](../papers/2611.34232.md) - a versioned cross-platform benchmark (Windows, Ubuntu, macOS, iOS, Android, Web, plus desktop-phone workflows) that checks durable final state rather than screenshots.
+* [Fantastic ML Discoveries](../papers/2612.03329.md) - an expert-verified benchmark of 48 ML research tasks; frontier agents often beat the human state of the art, mostly by adding breadth rather than depth.
 
 # Synthesis
 

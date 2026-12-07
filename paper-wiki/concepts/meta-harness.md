@@ -30,6 +30,7 @@ Meta-Harness (Lee, Nair, Zhang, Lee, Khattab, and Finn, arXiv:2603.28052, COLM 2
 * [The Last Mile to the Real World (HEELO)](../papers/2611.07461.md) - a harness-optimizer baseline for per-task Harness Primitives, representing methods that select one harness for all tasks.
 * [Self-Improvement Memory](../papers/2611.18856.md) - follows Meta-Harness's problem formulation and uses its online text-classification environment; continues optimization across benchmarks and models with a memory for the optimizer.
 * [The Resolution Hypothesis](../papers/2611.23068.md) - a harness-code method in the variance grid; under repaired evaluations its large ALFWorld gains trace to one setting (the initial agent keeps only two history steps).
+* [Freehand](../papers/2612.02442.md) - argues that a harness which decides less does better on frontier models, the opposite of adding search-optimized components.
 
 # Notes
 

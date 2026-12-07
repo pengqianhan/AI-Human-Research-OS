@@ -24,6 +24,7 @@ OpenCode (OpenCode Contributors, 2025) is an open-source coding-agent framework 
 * [AgentSWE](../papers/2610.13361.md) - one of the coding harnesses paired with builder models in its harness-model comparison runs.
 * [SparseRead](../papers/2608.22237.md) - one of three frameworks (v1.17.14) in the portability test, connected through a thin plugin adapter; median token reduction 65.2% across six models.
 * [Intent Contracts](../papers/2611.24025.md) - all three authorization interfaces (blind review, intent-visible review, contract execution) and the reference conditions are one OpenCode plugin sharing models, planner prompts and logging; the plugin's file-tool checks enforce declared write prefixes, but shell writes are not confined.
+* [Freehand](../papers/2612.02442.md) - one of the harnesses Freehand is compared against.
 
 # Notes
 
