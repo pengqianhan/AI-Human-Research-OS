@@ -259,7 +259,8 @@ Status on 2026-11-25:
 
 - **2.4, the idea files** (§6 "2.4"), on branch `step2-idea-graph-files`, which
   starts from `step2-idea-view`. No code changed.
-  - `projects-folder/nanochat_cpu/idea_graph.md` in the AI-Human-Research-OS repository
+  - [The example's `idea_graph.md`](workspace-template/examples/nanochat_cpu/idea_graph.md)
+    (written at `projects-folder/nanochat_cpu/idea_graph.md`)
     is the mockup's graph (the fixture `mockup.idea_graph.md`) checked row by row
     against the project's files as they were on 2026-11-25. Each node's Source names
     the file and line its statement, status, and links rest on. The Idea view's own

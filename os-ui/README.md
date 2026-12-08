@@ -85,7 +85,7 @@ composer; bioRxiv and PubMed start off. Its **Read order** section is a chain of
 tiles for the sources a paper's full text is read from, first tried first:
 click a tile to move it one step earlier, and a switched-off source shows dimmed
 and is skipped. The switches and the read order live in
-the AI-Human-Research-OS repository's `memory/paper-sources.json` and apply to every
+the workspace's `memory/paper-sources.json` and apply to every
 agent, in every conversation and outside the UI. The panel's **Keys** section takes
 your own optional keys (OpenAlex, NCBI, Hugging Face), each with a link to get
 one free, and stores them in the repository's gitignored `.env`. A saved key
