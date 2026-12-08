@@ -1,7 +1,8 @@
 # Vendored PDF.js
 
 The Paper view draws `paper/main.pdf` with Mozilla's PDF.js. The Human Owner
-authorized vendoring it on 2026-11-22 ([HANDOFF.md](../../../../../../HANDOFF.md)
+authorized vendoring it on 2026-11-22 (`HANDOFF.md` in the
+AI-Human-Research-OS repository,
 Decisions, "Paper view renderer"): only the two files below and the package's
 licence, copied unmodified, never installed through npm (the package's optional
 native dependency `@napi-rs/canvas` would otherwise enter `npm ci`).

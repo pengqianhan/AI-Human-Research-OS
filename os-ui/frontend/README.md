@@ -14,7 +14,8 @@ honest empty values instead of inventing repository state.
 
 Since 2026-11-22 the app uses the layout of mockup C, "document first"
 ([os-ui/mockups/step1/c-document.html](../mockups/step1/c-document.html), chosen by the Human Owner on
-2026-11-21; the decision is the "Layout" row in [HANDOFF.md](../../HANDOFF.md)
+2026-11-21; the decision is the "Layout" row in the AI-Human-Research-OS
+repository's `HANDOFF.md`
 Decisions):
 
 - **Left navigation**: Home, Projects, Paper wiki, Skills, Plugins, a Quick

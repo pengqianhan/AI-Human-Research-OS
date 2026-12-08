@@ -247,7 +247,7 @@ app shows the real snapshot or nothing (list below).
   warnings, license labels, per-target install state, and a per-location
   enable/disable toggle; installing elsewhere stays a copied command. How this
   splits between the human and the agent is documented in
-  [research-skills-hub/MANAGING-SKILLS.md](../research-skills-hub/MANAGING-SKILLS.md).
+  `research-skills-hub/MANAGING-SKILLS.md` in the AI-Human-Research-OS repository.
   Since step 2.5 it is the bundled `skills-hub` plugin's page
   ([frontend/plugins/skills-hub/](frontend/plugins/skills-hub/plugin.json)),
   framed on its own origin in the desktop client: it reads `state.json`

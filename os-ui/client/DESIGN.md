@@ -16,11 +16,12 @@ decision record is [ADR-0005](../../docs/adr/0005-desktop-client.md).
 - **Request (Human Owner, 2026-10-10):** 「我想把这个 Research OS 做成一个客户端，
   你给我一个方案，非常详细的方案，完成方案之后，编写代码。… 客户端要覆盖 Mac、Linux
   和 Windows 三个系统。」
-- **Gate:** [GOAL.md](../../os-build/GOAL.md) M4 lists the desktop wrapper
+- **Gate:** The AI-Human-Research-OS repository's `os-build/GOAL.md` M4 lists
+  the desktop wrapper
   among items that need H2 usage evidence and a new Human Owner authorization.
   This request is that authorization for the **wrapper only**, and it waives
   the evidence precondition for the wrapper only, as the 2026-07-04 decision
-  did for the read-only monitor. [HANDOFF.md](../../HANDOFF.md) ("Desktop
+  did for the read-only monitor. That repository's `HANDOFF.md` ("Desktop
   future work", 2026-07-16) had already named Electron as the first candidate.
   GOAL.md itself is unchanged: its M4 annotation is a Next-session item for the
   Human Owner to confirm.
@@ -34,7 +35,8 @@ decision record is [ADR-0005](../../docs/adr/0005-desktop-client.md).
   regenerating `state.json` (on start, on change, on request), the
   prerequisites check, the in-app snapshot push, and desktop notifications.
 - **Step 3 adds one write:** New workspace
-  ([step 3's design](../../os-build/step3-split-and-git.md) §5.2 and §6 S2,
+  (step 3's design, `os-build/step3-split-and-git.md` in the
+  AI-Human-Research-OS repository, §5.2 and §6 S2,
   PR 8) runs the installed template's `new_workspace.py` into a new or empty
   folder the person chose, then opens the workspace it made (§4). It writes
   into no folder that holds anything. Its form is the page after the Welcome
@@ -872,7 +874,8 @@ turns it off (saved). Windows needs the app's AppUserModelID, set at start.
 | Claude Code, Codex | `harness.py check` lines `name: version \| login` (only with a workspace open) | at least one, logged in |
 
 Each row is `ok`, `warn`, `missing`, or `error` with a version, one detail
-line, and an install link; step 3 ([its design](../../os-build/step3-split-and-git.md)
+line, and an install link; step 3 (its design,
+`os-build/step3-split-and-git.md` in the AI-Human-Research-OS repository,
 §6 S1, S4) adds three states. The words and the two rules below are in
 [`src/lib/prerequisites.ts`](../frontend/src/lib/prerequisites.ts).
 
@@ -932,7 +935,8 @@ use, and where the environment came from.
   commit it ended on after "done · … s", from the `git` field os-harness
   records in the turn's `prompt` and `done` records; the short hash copies
   the full one. The words are `src/lib/turnGit.ts`'s
-  ([step 3 design](../../os-build/step3-split-and-git.md) §6 S5); a trace
+  (step 3 design, `os-build/step3-split-and-git.md` in the
+  AI-Human-Research-OS repository, §6 S5); a trace
   without the field shows nothing.
 - `useOsState.ts`: reload on a snapshot event.
 - `StateMissing.tsx`: in the client with no folder open, the Welcome page and

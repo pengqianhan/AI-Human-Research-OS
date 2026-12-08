@@ -4,7 +4,8 @@ The harness lets the Research OS hand a task to Claude Code or Codex and get a
 structured, recorded result back. It runs the vendors' own CLIs, so each
 turn uses the login you already have (a Claude Pro/Max or ChatGPT
 subscription), not an API key. Decision record:
-[ADR-0003](../docs/adr/0003-subscription-cli-harness.md).
+ADR-0003, `docs/adr/0003-subscription-cli-harness.md` in the
+AI-Human-Research-OS repository.
 
 ## Goal
 

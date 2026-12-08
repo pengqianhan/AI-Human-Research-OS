@@ -11,7 +11,7 @@
     "name": "pengqianhan",
     "email": "pengqianhan@users.noreply.github.com"
   },
-  "homepage": "https://github.com/pengqianhan/AI-Human-Research-OS/tree/main/os-ui/client",
+  "homepage": "https://github.com/pengqianhan/SuperResearch-OS/tree/main/os-ui/client",
   "main": "out/main.cjs",
   "scripts": {
     "build": "node scripts/build.mjs",

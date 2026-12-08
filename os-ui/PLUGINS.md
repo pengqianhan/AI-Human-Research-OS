@@ -1,6 +1,7 @@
 # Plugin registry and view plugins: working design
 
-The design the step 1 and step 2 work follows (ADR-0006; [HANDOFF.md](../HANDOFF.md)
+The design the step 1 and step 2 work follows (ADR-0006; `HANDOFF.md` in the
+AI-Human-Research-OS repository,
 Active Work). Parts 1 and 2 were written by a design agent on 2026-11-21 and reviewed
 before implementation; Part 3, step 2's Idea, Skeleton, and Assets views, by another
 design agent on 2026-11-23. Each part is its author's report, kept as written, so "I"
@@ -203,7 +204,8 @@ Status on 2026-11-25:
       installer itself (the first entry of the limits below); note 6 (toggles
       are neither queued nor timed out, carried over) is in the limits below;
       note 9 was this document (the line on Try again above is corrected, and
-      [HANDOFF.md](../HANDOFF.md) is brought up to date). The reviewer also
+      `HANDOFF.md` in the AI-Human-Research-OS repository is brought up to
+      date). The reviewer also
       ran the checklist's symlink-form toggle in a copy of the workspace on
       macOS, and each sentence of that step held.
   - **Limits** (recorded after the review; only the first has changed since):
@@ -257,7 +259,8 @@ Status on 2026-11-25:
 
 - **2.4, the idea files** (§6 "2.4"), on branch `step2-idea-graph-files`, which
   starts from `step2-idea-view`. No code changed.
-  - [projects-folder/nanochat_cpu/idea_graph.md](../projects-folder/nanochat_cpu/idea_graph.md)
+  - [The example's `idea_graph.md`](workspace-template/examples/nanochat_cpu/idea_graph.md)
+    (written at `projects-folder/nanochat_cpu/idea_graph.md`)
     is the mockup's graph (the fixture `mockup.idea_graph.md`) checked row by row
     against the project's files as they were on 2026-11-25. Each node's Source names
     the file and line its statement, status, and links rest on. The Idea view's own
@@ -1291,7 +1294,8 @@ Status on 2026-11-25:
 - **S6 is split in three**, all merged (PRs #43, #44, #45): S6a-1, the
   Code view's Git handler; S6a-2, the Code view plugin (stacks on S6a-1); S6b,
   the Paper view plugin (stacks on S6a-2), with PDF.js vendored as the Human
-  Owner allowed on 2026-11-22 ([HANDOFF.md](../HANDOFF.md) Decisions). The
+  Owner allowed on 2026-11-22 (`HANDOFF.md` in the AI-Human-Research-OS
+  repository, Decisions). The
   end-to-end suite reaches the read channel through both views. What is left
   of step 1 is S8 (deleting the dock shell), after the Human Owner's run of
   the [client checklist](client/README.md#check-it-on-your-machine).
@@ -1602,7 +1606,7 @@ Status on 2026-11-25:
     shows the installed Git is the right dependency, which the Code view already
     uses, and says nothing for running the handler's reads with fewer guards.
     The Human Owner has not yet chosen between keeping the 2.45 floor and the
-    2.41 to 2.44 path ([HANDOFF.md](../HANDOFF.md) Decisions).
+    2.41 to 2.44 path (`HANDOFF.md` in the AI-Human-Research-OS repository, Decisions).
   - Which git runs: an absolute path given to `codeGitHandler(ctx, git)`, or a bare
     name looked up in the absolute entries of the runner's PATH only
     (`RunOptions.lookup`), never the working folder (spawn tries it on Windows
@@ -1740,7 +1744,8 @@ Status on 2026-11-25:
   plugin with no visible change: its details panel is drawn over the whole
   window, and a framed page draws only inside its frame. The Human Owner chose
   the same day from [mockups/step2/skills.html](mockups/step2/skills.html): top
-  C, panel 1, and for Q2 the sentence in browsers ([HANDOFF.md](../HANDOFF.md)
+  C, panel 1, and for Q2 the sentence in browsers (`HANDOFF.md` in the
+  AI-Human-Research-OS repository,
   Decisions, "Skills page as a plugin"); Q4 to Q6 keep Part 4's defaults.
 
 ---
@@ -2252,7 +2257,8 @@ Written on 2026-11-23 as a read-only design, on branch `step2-design` from
 Paths in code spans are relative to the repository root, and a path that does not
 exist yet is a code span, not a link.
 
-**What is decided** (read, not reopened): the [HANDOFF.md](../HANDOFF.md) Decisions
+**What is decided** (read, not reopened): the AI-Human-Research-OS repository's
+`HANDOFF.md` Decisions
 rows Project views, Idea view, View editing, Step 2 view designs, Assets view, Idea
 file format, Bare-CLI use, Plugin contract, Selected text on screen, and Paper view
 renderer (`HANDOFF.md:605-611`, `:613`, `:632`, `:634`), and Active Work → Step 2
@@ -3070,7 +3076,8 @@ included; enablement kept in `userData` (Risk 4); an enable screen that shows
 
 ## 7. Questions for the Human Owner
 
-**Answered 2026-11-23** ([HANDOFF.md](../HANDOFF.md) Decisions, "Idea file format"
+**Answered 2026-11-23** (`HANDOFF.md` in the AI-Human-Research-OS repository,
+Decisions, "Idea file format"
 and "Step 2 views, first version"): I-1, I-2, and I-3 as proposed; I-4, new
 projects start with an empty `idea_graph.md` and the project check does not
 require it; N-1, the chips of all three views open by themselves; N-3, the cited

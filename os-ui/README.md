@@ -85,7 +85,7 @@ composer; bioRxiv and PubMed start off. Its **Read order** section is a chain of
 tiles for the sources a paper's full text is read from, first tried first:
 click a tile to move it one step earlier, and a switched-off source shows dimmed
 and is skipped. The switches and the read order live in
-[memory/paper-sources.json](../memory/paper-sources.json) and apply to every
+the workspace's `memory/paper-sources.json` and apply to every
 agent, in every conversation and outside the UI. The panel's **Keys** section takes
 your own optional keys (OpenAlex, NCBI, Hugging Face), each with a link to get
 one free, and stores them in the repository's gitignored `.env`. A saved key
@@ -194,7 +194,7 @@ or the dev server; there are no skill toggles and no snapshot-refresh button;
 and the Paper Wiki Status row reads without buttons.
 
 The public copy is built this way by
-[.github/workflows/pages.yml](../.github/workflows/pages.yml) on every push to
+the AI-Human-Research-OS repository's `.github/workflows/pages.yml` on every push to
 `autoreadpaper` and served at
 <https://pengqianhan.github.io/AI-Human-Research-OS/>, with the paper wiki at
 `paper-wiki/viz.html` under it. It is built from the checkout, so only tracked
