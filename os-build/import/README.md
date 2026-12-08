@@ -68,9 +68,13 @@ to the end at the commit to import: `set -e` stops them at the first command
 that fails. Run them in bash from the repository root with a throwaway `HOME`
 (and `USERPROFILE`), `CODEX_HOME` and `CLAUDE_CONFIG_DIR` unset, and with `OUT`
 naming an empty folder outside the repository and `PATTERNS` the file above.
-`GIT` may name the Git to run (default: `git` on `PATH`). The commands also
-write beside `OUT`: `$OUT-repo` and the other `$OUT-…` names below, none of
-which may exist yet.
+The Git that runs is the first `git` on `PATH`, for the kit's own reads and
+for the disposable repository alike. On macOS a real Git must come before
+`/usr/bin` on `PATH`: `/usr/bin/git` is Xcode's shim, which runs whatever a
+cache file in the temporary folder names
+([os-ui/client/DESIGN.md](../../os-ui/client/DESIGN.md), §5, "The macOS
+shim"). The commands also write beside `OUT`: `$OUT-repo` and the other
+`$OUT-…` names below, none of which may exist yet.
 
 ```bash
 set -e
@@ -78,7 +82,7 @@ out=${OUT:?an empty folder outside the repository}
 patterns=${PATTERNS:?the patterns file, outside the repository}
 repo="$out-repo"
 py() { uv run --no-project --python 3.12 -- python "$@"; }
-g() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "${GIT:-git}" -C "$repo" -c user.name=test -c user.email=test@example.invalid "$@"; }
+g() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$repo" -c user.name=test -c user.email=test@example.invalid "$@"; }
 py os-build/import/export.py --dest "$out"
 py os-build/import/import_check.py --export "$out" --patterns "$patterns"
 mkdir "$repo" && cp -R "$out/." "$repo"
@@ -91,6 +95,7 @@ done)
 (cd "$out" && py -m unittest discover -s os-harness/tests)
 (cd "$out" && py -m unittest discover -s os-ui/generator/tests)
 (cd "$out" && py -m unittest discover -s os-ui/workspace-template/tests)
+(cd "$repo" && py -I -B os-ui/workspace-template/check_workspace.py "$out-new-workspace")
 (cd "$repo" && py -I -B os-ui/workspace-template/check_workspace.py "$out-new-workspace-example" --example nanochat_cpu)
 (cd "$repo/os-ui/frontend" && npm ci && npm run typecheck && npm run build && npm test)
 (cd "$repo/os-ui/client" && npm ci && npx tsc --noEmit -p . && npm test && npm run build && node scripts/check-installer.ts)
@@ -103,10 +108,24 @@ echo "import condition: met"
 
 These are the steps of the product's `ci.yml` and the client's own, on the
 default export. None reads a workspace at the export's root, which holds
-none: `verify.sh` builds a new workspace without the example and checks it,
-`check_workspace.py --example` builds one with the example, each under a
-temporary folder, and the end-to-end suite builds the workspace it opens with
-the template the client's build assembles (`out/workspace-template/`).
+none. Three lines build a new workspace and check it, each for its own reason:
+
+- `./verify.sh`, in the plain export, as a person who downloads it runs it:
+  without the example, in a new folder under the temporary folder (`$TMPDIR`,
+  else `/tmp`), a check that is evidence only where nobody else writes that
+  folder (else run it with `TMPDIR` naming a folder only you write). There
+  `check_workspace.py` skips its `own-content` check, since a plain folder is
+  not a Git checkout, and `verify.sh` prints that SKIP line under its OK.
+- `check_workspace.py "$out-new-workspace"`, in the repository: the same
+  workspace, checked where `own-content` runs, as it runs when the product's
+  CI runs `verify.sh` in a checkout. That check fails when a file of the new
+  workspace other than a copy, holding more than whitespace, has the content
+  of a file the repository tracks outside the template folder.
+- `check_workspace.py --example`, in the repository: the workspace with the
+  example project (below).
+
+The end-to-end suite builds the workspace it opens with the template the
+client's build assembles (`out/workspace-template/`).
 
 The lines that need a repository run in `$OUT-repo`, a copy of the export made
 before anything runs in either, with one commit: a made-up identity given on

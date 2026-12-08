@@ -40,10 +40,12 @@ jobs:
         run: uv python install "$(cat .python-version)"
 
       # The brand copies, and a new workspace without the example, built by
-      # new_workspace.py into a folder under the runner's temporary folder and
-      # checked there by check_workspace.py: it opens, its own programs (the
-      # generator, validate, the paper-wiki validation, the skills' status)
-      # run on it, and nothing of this checkout came along.
+      # new_workspace.py into a new folder under the temporary folder ($TMPDIR,
+      # else /tmp) and checked there by check_workspace.py, evidence only where
+      # nobody else writes that folder (else give TMPDIR a folder only this job
+      # writes): it opens, its own programs (the generator, validate, the
+      # paper-wiki validation, the skills' status) run on it, and nothing of
+      # this checkout came along.
       - name: Repository consistency (verify.sh)
         run: ./verify.sh
 

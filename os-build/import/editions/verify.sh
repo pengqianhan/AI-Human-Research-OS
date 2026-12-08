@@ -7,7 +7,14 @@
 # repository root, which holds none: the workspace it checks is a new one,
 # built by os-ui/workspace-template/check_workspace.py into a new folder under
 # the temporary folder ($TMPDIR, else /tmp), which this script makes and
-# removes on every exit. It writes nowhere else.
+# removes when it exits and on HUP, INT, QUIT, or TERM; KILL, or a signal it
+# does not trap, can leave it. It writes nowhere else.
+#
+# Precondition: check_workspace.py's result is evidence only for a folder
+# nobody else writes (its own doc says so), and that folder is under the
+# temporary folder. Where another program or agent can write it, run this
+# script with TMPDIR naming a folder only you write.
+#
 # A non-zero exit is 1 for failed checks or 2 when the runtime prevents
 # complete checking.
 
@@ -32,7 +39,7 @@ fi
 # or the persistent user cache, which may be inaccessible in an agent sandbox.
 PYTHON=(uv run --no-project --no-cache --offline --no-python-downloads --python "$PYTHON_VERSION" -- python)
 
-# The new workspace's folder, made below and removed on every exit.
+# The new workspace's folder, made below and removed as the header says.
 scratch=""
 cleanup() {
   if [ -n "$scratch" ]; then
@@ -42,8 +49,11 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
+trap 'exit 131' QUIT
 trap 'exit 143' TERM
 
+# A check's output is shown when it fails; when it passes, only its lines that
+# begin SKIP or REPORT (check_workspace.py's skipped checks and reports).
 fail=0
 check() {
   local name="$1"; shift
@@ -51,6 +61,7 @@ check() {
   out="$("$@" 2>&1)"; rc=$?
   if [ "$rc" -eq 0 ]; then
     printf '  OK    %s\n' "$name"
+    printf '%s\n' "$out" | sed -n -E 's/^(SKIP|REPORT)/          &/p'
   else
     printf '  FAIL  %s\n' "$name"
     printf '%s\n' "$out" | sed 's/^/          /'
