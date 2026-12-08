@@ -25,7 +25,7 @@
     {"class": "M", "path": "os-ui/README_zh.md", "count": 1},
     {"class": "M", "path": "os-ui/index.md", "count": 1},
     {"class": "M", "path": "os-ui/start.sh", "count": 1, "note": "the rule names os-ui/ whole; this launcher of the browser dev server copies ../paper-wiki/, a workspace folder"},
-    {"class": "M", "prefix": "os-ui/client/", "count": 45},
+    {"class": "M", "prefix": "os-ui/client/", "count": 46},
     {"class": "M", "prefix": "os-ui/frontend/", "count": 207},
     {"class": "M", "prefix": "os-ui/mockups/", "count": 5},
     {"class": "M", "prefix": "os-ui/workspace-template/", "count": 109,"note": "what a new workspace gets, new_workspace.py that makes one, and check_workspace.py; its stubs are new files, not this workspace's; examples/ is the product's copy of the example project nanochat_cpu (73 files) and its idea file (PR 9)"},
