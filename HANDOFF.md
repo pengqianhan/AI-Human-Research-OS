@@ -806,7 +806,8 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       product's first CI run (the push started `ci.yml` and `desktop.yml`'s
       six rows on the private repository; read once, minutes after the push,
       for state only: `checks` and the linux-arm64 row had passed and the
-      other five rows were running; no log has been read); making the repository public, until which the
+      other five rows were running; no log has been read);
+      making the repository public, until which the
       app's three addresses lead to a page that is not found; this
       workspace's `nanochat_cpu` leaving tracking (W10); the product's files
       leaving this repository (W-R). The ruleset on the product's `main` is
