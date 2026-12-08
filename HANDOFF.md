@@ -299,8 +299,8 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       Windows and Linux the export has not been run.
       On 2026-11-26 the Human Owner had the empty private repository
       `SuperResearch-OS` created on GitHub (「你来建」), with an empty local
-      repository beside this checkout, not inside it (R2). Nothing has been
-      imported, moved, or untracked.
+      repository beside this checkout, not inside it (R2). Nothing was
+      imported until 2026-12-09 (below); nothing has been moved or untracked.
       On 2026-11-27 the Human Owner settled what the product repository takes
       and when (row "Product repository: contents and timing" in Decisions):
       only what building, testing, running, and understanding the app needs;
@@ -774,19 +774,43 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       design §5.7's "How the new repository is born", later decisions
       removed the import's record file, the product's `HANDOFF.md`, the
       transitional workspace, and the review workflows' secret.
-      **Next:** read CI on this pull request; after the merge, run the
-      condition at the merge commit and keep its tree's hash; then the
-      import waits for the Human Owner's word. The commit to import is this
-      pull request's merge commit unless an exported file changes after it:
-      the `README.md` edition names that commit, so a later commit on
-      `main`, even one that changes only this file, gives the export another
-      tree if the import names it instead. The hash is therefore written
-      here with W3, the day of the import, not in a pull request of its own.
-      Every pull request that adds or removes a product file
-      updates [`os-build/import/manifest.json`](os-build/import/manifest.json)
-      in the same pull request. The import, making the repository public,
-      and removing the product's files from here each wait for the Human
-      Owner's word at the moment they are done.
+      CI at that pull request's tip `589b86f` (read once): all eight checks
+      passed, with the counts PR 11 had. Merged by the Human Owner on
+      2026-12-08 (`b96e7a4`). The condition then ran to `import condition:
+      met` at `b96e7a4`, as before (the two `npm ci` lines replaced, uv
+      offline, one macOS machine, the real patterns file): 481 files, the
+      links that lead outside the export 67 in 22 files, end-to-end 99 of
+      99, the same 12 files matched with the same counts.
+      **The import (R3), on the Human Owner's word of 2026-12-09
+      (「开始导入」, for the push into the private repository only).**
+      `SuperResearch-OS` now holds one commit with no parent,
+      `7ebcf205453426e2fca5a3c7a9e6c842a0500101`: the export of `b96e7a4`,
+      481 files, tree `2d8ce2477aa47f954f487079da4ed6606be2a12b`, which is
+      the tree of the condition run's disposable repository. It was made in
+      the folder beside this checkout from a fresh export, with Git reading
+      no system or global configuration and the name and email given on the
+      command line (the account's login and its GitHub no-reply address, the
+      author `os-ui/client/package.json` already names; shown to the Human
+      Owner first, with the whole message), and pushed with a plain push.
+      GitHub was read back: the same commit and tree, 481 files, the
+      repository still private. Whether GitHub ties that address to the
+      account was not established; the commit is not signed.
+      **From here the product is developed there.** The product files in
+      this repository (`os-ui/`, `os-harness/`, the five skills, the project
+      template, and the rest of the kit's M and B classes) are copies that
+      wait for W-R; a change made to them here reaches nobody.
+      [AGENTS.md](AGENTS.md)'s "Build the Research OS" row and the
+      [README](README.md) say so (W3; the design's "`HANDOFF.md` without
+      the moved groups" has nothing to do, since the product has none).
+      **Not done, each waiting for the Human Owner's word:** reading the
+      product's first CI run (the push started `ci.yml` and `desktop.yml`'s
+      six rows on a private repository; whether the account's plan runs them
+      all is not established); making the repository public, until which the
+      app's three addresses lead to a page that is not found; this
+      workspace's `nanochat_cpu` leaving tracking (W10); the product's files
+      leaving this repository (W-R). The ruleset on the product's `main` is
+      the Human Owner's own step on GitHub. Not established off macOS: the
+      kit and the condition, which only this Mac has run.
 - [ ] Step 4, agent layer: the harness ported to TypeScript with a command-line
       entry, the Agents page, one resident process per conversation with
       permission requests relayed to the UI, and an ACP adapter. Acceptance: one
@@ -1348,9 +1372,19 @@ and third-party plugins may not ship host-side code although Q29 said 「允许�
 | The product's source as a workspace | Asked on 2026-12-07 with both options in full; the Human Owner chose 「仍能手动打开」. PR 9 only removes the development run's fallback to the checkout it sits in (design §5.7's option B). The design's default, option A (any folder holding `os-ui/client/package.json` is refused with "This is the SuperResearch OS source, not a workspace"), is **not built**: this repository holds that file until the product's files leave it (W-R), so the rule would refuse the Human Owner's own workspace for that whole stretch, which the design did not say. Until the rule lands, the product's own checkout opened by hand opens as a workspace with nothing in it and no clear refusal | Add the one rule to `missingMarkers` in `os-ui/client/src/main/workspace.ts` with its cases, when the product's files leave this repository (W-R) or in the product repository once no workspace holds the client's source |
 | Where the product's `verify.sh` builds | Default taken by the directing agent on 2026-12-08, put to the Human Owner the same day and **not yet answered; to settle before the import** (the edition runs nowhere until then). The product's `verify.sh` builds and checks its new workspace in a new folder under the temporary folder, with the precondition in its header: the result is evidence only where nobody else writes that folder, else run it with `TMPDIR` naming a folder only you write. The attack pass showed a program that can write the temporary folder changing the workspace's generator mid-run, three times of three, with the check still passing. Kept because the workspace template's tests and the end-to-end suite have built and run workspaces under the temporary folder since before PR 9, so moving this one check does not remove the exposure. The alternative offered (「改到仓库内」): build in an ignored folder inside the product's checkout | Build under an ignored folder of the checkout instead: a line in the product's `.gitignore` edition, and a check that `new_workspace.py` accepts a target inside its source |
 | Product documents' links to files that stay here | Put to the Human Owner on 2026-12-08 with three options in full; answered on 2026-12-09, when asked whether to mend them and the app's addresses before or after the import, each option's cost stated: 「导入前先改」. So, in one pull request here before the import: the 26 relative links in 10 product documents (to `HANDOFF.md` 12, `os-build/GOAL.md` 4, step 3's design 3, ADR-0003 2, and five single files) are plain text naming the file's path and "the AI-Human-Research-OS repository", with no address, and stop being links here too; and the three addresses in the app that named this repository (Help's documentation item, the About panel's website, the package's home page) name `SuperResearch-OS`, which leads nowhere until that repository is public. No line gains the account's name: the three lines held it already. The import condition met at `521de4a` is void by this change and is run again at the commit to import | Revert the pull request before the import; after it, a pull request in the product repository turns the plain text into full addresses of this repository |
+| The import: order and identity | Asked on 2026-12-09 with both orders in full and the commit's identity and message shown; the Human Owner chose 「开始导入」: push into the repository while it is private, read its first CI run on a wake word, and make it public on a word of its own (the other order was public first, so that the workflows run under a public repository's terms, with the first commit and its first CI result public at once). The commit carries the account's login and GitHub no-reply address, not a personal address, and a `Co-Authored-By` line for the agent that made it. Done the same day: commit `7ebcf20`, tree `2d8ce24` | Before the repository is public: delete it on GitHub and the folder beside this checkout, and import again. After: a new commit there; the first one stays in its history |
 | Tester sheet: where, and in which language | Default taken by the directing agent in PR 11 (2026-12-08), not yet confirmed: `os-ui/client/TESTER.md`, a product file (class M) that no installer carries, in English only. It is sent with the installer file, by the Human Owner, on their word. A Chinese copy is not written; asked when the sheet is read | Add `TESTER_zh.md` beside it and count it in the kit's manifest |
 
 ## Deviations from the original plan
+
+- **2026-12-09, the import** — design §7 has the import (R3) before step 3's
+  pull requests, with a transitional workspace at the product's root, an
+  import record file there, and a product `HANDOFF.md` split from this one
+  (W3). By the 2026-11-27 decision it came after them and has none of the
+  three: the `README.md` edition's last line names the source commit, and
+  this file stays whole. One pull request not in the design came first, on
+  the Human Owner's word (「导入前先改」): the links and addresses that
+  pointed back here.
 
 - **2026-12-08, PR 11** — the design's file tables list `CONTRIBUTING.md`
   among the files that move to the product as they are. It goes as an edition
