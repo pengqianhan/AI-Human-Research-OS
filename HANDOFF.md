@@ -705,8 +705,10 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       **to settle before the import**); the other 67, in 22 files (the
       workspace template's stubs, the example, the project templates, two
       skills, the plugin fixtures), are written for a workspace's layout and
-      were not examined. Found and left: the client design's §14 still has
-      an early phase's acceptance open "the desktop on this repository".
+      were not examined. Found and left: the client design's §14 records
+      phase P2's acceptance as "the app opens the desktop on this
+      repository", which is history; a development run now opens nothing
+      by itself.
       **Next for PR 11:** read CI at the pushed tip, then the pull request
       leaves draft; the Human Owner reads the sheet.
       Next,
