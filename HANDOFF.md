@@ -730,7 +730,9 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       patterns file (the account, the name in eight written forms, the
       parts of two email addresses, the host names, the home folder; 22
       lines, kept outside the repository): 12 files match, none with an
-      email address, a host name, or the home folder. What matches is the
+      email address, a host name, or the home folder. Three are not the
+      owner's (a test's made-up `/Users/u`, and "Macbook" in two of the
+      example's upstream files). In the other nine what matches is the
       account or the name: the copyright line of `LICENSE`, the `README.md`
       edition's last line, the
       app id, the package's author and no-reply address, the addresses
@@ -745,6 +747,10 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       documents to files that stay here are now plain text: the file's path
       from this repository's root and the words "the AI-Human-Research-OS
       repository", no address. They are no longer links here either. The
+      Two are mended otherwise, because naming this repository would be
+      wrong or soon false: the paper-search switches are in "the
+      workspace's `memory/paper-sources.json`", and the plugin design's
+      idea file is a link to the example's copy, the same bytes. The
       links that lead outside the export are now 67 in 22 files, all in
       files written for a workspace's layout. Three addresses in the app
       name the product repository instead of this one: Help's "Desktop
@@ -754,9 +760,7 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       on. Left as they are: the address of this repository's public web copy
       in `os-ui/README.md`, a docstring in the generator, labels in two
       mockups, and plain-text mentions of `HANDOFF.md` and `GOAL.md` beside
-      the edits. `os-ui/README.md` now sends a product reader to this
-      repository's `memory/paper-sources.json`, though every workspace has
-      its own.
+      the edits.
       *What the import still needs, read on 2026-12-09.* `SuperResearch-OS`
       on GitHub is private and empty, Actions on, no ruleset. The local
       folder beside this checkout holds an empty repository with no name or
@@ -771,11 +775,14 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       removed the import's record file, the product's `HANDOFF.md`, the
       transitional workspace, and the review workflows' secret.
       **Next:** read CI on this pull request; after the merge, run the
-      condition at the merge commit and record its tree; then the import
-      waits for the Human Owner's word.
-      Next,
-      in this repository: step 3's remaining pull requests, each page after
-      its mockup. Every step 3 pull request that adds or removes a product file
+      condition at the merge commit and keep its tree's hash; then the
+      import waits for the Human Owner's word. The commit to import is this
+      pull request's merge commit unless an exported file changes after it:
+      the `README.md` edition names that commit, so a later commit on
+      `main`, even one that changes only this file, gives the export another
+      tree if the import names it instead. The hash is therefore written
+      here with W3, the day of the import, not in a pull request of its own.
+      Every pull request that adds or removes a product file
       updates [`os-build/import/manifest.json`](os-build/import/manifest.json)
       in the same pull request. The import, making the repository public,
       and removing the product's files from here each wait for the Human
