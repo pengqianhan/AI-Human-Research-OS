@@ -681,11 +681,15 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       alone: its only links are the four installers' own pages, it names no
       repository, and every word it quotes from the app was checked against
       the source. It is in English. **Its acceptance is the Human Owner
-      reading it.** What it cannot promise, and says: **no end-to-end case
-      dispatches, runs, or reviews with a real agent, nobody has done so by
-      hand, and the example has run only on Windows** (its steps 4 to 8;
-      design §8 Q9's default, that the example runs once on the tester's OS
-      before a tester gets the file, is still to do). No case makes a
+      reading it.** It calls its steps 4 to 8 (ask the root agent, dispatch,
+      run, report) the least tested part. The facts behind that: **no
+      end-to-end case dispatches, runs, or reviews with a real agent, nobody
+      has done so by hand, and the example has run only on Windows** (design
+      §8 Q9's default, that the example runs once on the tester's OS before
+      a tester gets the file, is still to do). Traced in the code, not run:
+      that a run the root agent dispatches is listed under the project's
+      Conversations (`harness.py` resolves the relative `--cwd`, and the
+      list compares real paths). No case makes a
       workspace with the example from the Welcome page: the dialog's case
       has the example, the Welcome page's has not. The client README's "What
       you need" no longer says to clone this repository or that Git is

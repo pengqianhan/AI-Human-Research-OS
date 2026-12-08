@@ -29,21 +29,21 @@ The app has no model of its own: the agent's work runs on **your own** Claude Co
 
 ## The steps
 
-Steps 4 to 8 are new and have had little testing with a real agent, and the example has been
+Steps 4 to 8 are the least tested part: they depend on your own agent, and the example has been
 timed only on Windows. Where the screen differs from "you should see", please note it.
 
 1. Open the app. You should see **Start with a workspace** and, under **Prerequisites**, a row per
    thing it needs; Claude Code and Codex read "Checked once a workspace is open." for now.
 2. Click **New workspace…**, then **Choose…**. In "Choose a folder for the new workspace", make a
    new folder (in Documents, say) and choose it.
-3. Leave "Add the example project nanochat_cpu" ticked and click **Create**. You should see
-   "Starting Python…", then "Making the example's repository…" and "Copying files…" (the first
-   time can take a minute), then the new workspace on **Home**, with a card for nanochat_cpu.
-4. At the top of Home is the **Root agent** box. Click in its text field ("Message Claude Code
-   (Enter to send, Shift+Enter for a new line)"), type this, and press Enter:
-   `Run the nanochat_cpu example and report how it went.`
-   With Codex: first click **Open conversation**, pick **Codex** beside "via", and add
-   `Use Codex for the run.` to the sentence.
+3. Leave the box "Add the example project nanochat_cpu (…)" ticked and click **Create**. You
+   should see "Starting Python…", then "Making the example's repository…" and "Copying files…"
+   (the first time can take a minute), then the new workspace on **Home**, with a card for
+   nanochat_cpu.
+4. At the top of Home is the **Root agent** box. Click **Open conversation** in it. In the text
+   field ("Message Claude Code (Enter to send, Shift+Enter for a new line)"), type this and press
+   Enter: `Run the nanochat_cpu example and report how it went.`
+   With Codex: first pick **Codex** beside "via", and add `Use Codex for the run.` to the sentence.
 5. The agent should say what it will hand to the project's own agent. If it asks whether to go
    ahead, answer `yes`. It should then start the run and tell you so in a few lines.
 6. The run goes on in the background. To follow it, click **Open workspace** on the nanochat_cpu
