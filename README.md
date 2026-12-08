@@ -156,8 +156,8 @@ desktop as an app for macOS, Windows, and Linux: no terminal or token, a
 self-refreshing snapshot, and a notification when an agent turn ends.
 
 **Where the app is developed.** Since 2026-12-09 the app's source is its own
-repository, `SuperResearch-OS`, under the same GitHub account as this one
-(private until its owner opens it). It was imported from this repository
+repository, `SuperResearch-OS`, under the same GitHub account as this one.
+It was imported from this repository
 without history. The copies here, under `os-ui/`, `os-harness/`, and the five
 skills the app ships, are no longer where it is developed and will be removed;
 this repository stays its owner's research workspace and keeps the plans and

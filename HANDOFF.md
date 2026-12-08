@@ -720,7 +720,7 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       three cases on six rows; the `checks` job's suites with the counts
       `main` had. One row, macos-x64, failed only at uploading its installer
       (GitHub's artifact service timed out) and passed when rerun. Merged by
-      the Human Owner on 2026-12-08 (`521de4a`).
+      the Human Owner on 2026-12-09 (`521de4a`).
       **Before the import (branch `step3-product-addresses`), on the Human
       Owner's word of 2026-12-09 (「准备导入」, then 「导入前先改」).**
       *The condition.* It ran to `import condition: met` at `521de4a`, as
@@ -776,7 +776,7 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       transitional workspace, and the review workflows' secret.
       CI at that pull request's tip `589b86f` (read once): all eight checks
       passed, with the counts PR 11 had. Merged by the Human Owner on
-      2026-12-08 (`b96e7a4`). The condition then ran to `import condition:
+      2026-12-09 (`b96e7a4`). The condition then ran to `import condition:
       met` at `b96e7a4`, as before (the two `npm ci` lines replaced, uv
       offline, one macOS machine, the real patterns file): 481 files, the
       links that lead outside the export 67 in 22 files, end-to-end 99 of
@@ -804,8 +804,9 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       the moved groups" has nothing to do, since the product has none).
       **Not done, each waiting for the Human Owner's word:** reading the
       product's first CI run (the push started `ci.yml` and `desktop.yml`'s
-      six rows on a private repository; whether the account's plan runs them
-      all is not established); making the repository public, until which the
+      six rows on the private repository; read once, minutes after the push,
+      for state only: `checks` and the linux-arm64 row had passed and the
+      other five rows were running; no log has been read); making the repository public, until which the
       app's three addresses lead to a page that is not found; this
       workspace's `nanochat_cpu` leaving tracking (W10); the product's files
       leaving this repository (W-R). The ruleset on the product's `main` is
