@@ -7,7 +7,8 @@ status: accepted
 On 2026-11-21 the Human Owner reopened the positioning: 「我个人倾向于定位成claude code 和
 codex之上的一层排布层，在本地已经有claude code codex 或者antigravity cli 等工具的情况下，帮助用户
 更方便的进行research」. A grilling session settled thirty-nine questions. The decision rows,
-each with its way back, are in [HANDOFF.md](../../HANDOFF.md) under "Positioning and
+each with its way back, are in `HANDOFF.md` in the AI-Human-Research-OS repository, under
+"Positioning and
 architecture decisions (2026-11-21)". This record holds the reasons, the rejected options,
 and the evidence. It decides direction only; no code changed with it.
 
@@ -30,7 +31,8 @@ have Claude Code, Codex, or a similar coding agent installed. It has four parts.
 
 Three earlier decisions end here. The audience was the Human Owner's own research practice
 (2026-07-03); it is now other researchers. Pi was the intended long-term engine
-([ADR-0003](0003-subscription-cli-harness.md)); it is now one optional agent. os-ui was a
+(ADR-0003, `docs/adr/0003-subscription-cli-harness.md` in the AI-Human-Research-OS
+repository); it is now one optional agent. os-ui was a
 read-only monitor with a narrow execution surface; it is now the main way in.
 
 ## What the session found
@@ -46,7 +48,7 @@ tmux or a pty; control planes that speak the agents' headless protocols; compile
 write each agent's configuration; and services that hold shared state. This repository
 already had the first (the skills hub), the third ([`os-harness/`](../../os-harness/README.md)),
 and the fourth (`research-skill-installer`). The surveyed projects are listed in
-[related-projects.md](../../os-build/references/related-projects.md).
+`os-build/references/related-projects.md` in the AI-Human-Research-OS repository.
 
 **[OpenResearch](https://github.com/alphaXiv/OpenResearch)** (alphaXiv, MIT, Rust, about
 8,300 stars). It has no model of its own. One harness interface covers detection, chat turns,
@@ -126,7 +128,8 @@ research project, and no outside user.
 - **Order of work.** Four steps, each ending in a check the Human Owner can run: the trunk
   shell; the remaining views and local plugin loading; the product and workspace split with
   the Git binding; the agent layer. They are in HANDOFF.md's Active Work.
-- **Direction text.** [GOAL.md](../../os-build/GOAL.md), the README's design stance, and
+- **Direction text.** The AI-Human-Research-OS repository's `os-build/GOAL.md`, the
+  README's design stance, and
   the first lines of AGENTS.md were revised on 2026-11-21, after the Human Owner confirmed
   twelve listed items. GOAL.md's sentence that one root agent moves every project forward
   stays.

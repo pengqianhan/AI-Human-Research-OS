@@ -326,7 +326,8 @@ help for `uv python` says "On Windows, the registry is also searched for
 Python executables"), so a registered Python of the pin is named and nothing
 is fetched, whatever `PATH` holds; that is reasoned from uv's documentation,
 not run. That is conceded under the Decisions row "macOS `/usr/bin`
-shim: uv" in [HANDOFF.md](../../HANDOFF.md) ("No switch", on the Human
+shim: uv" in the AI-Human-Research-OS repository's `HANDOFF.md` ("No switch",
+on the Human
 Owner's word); [DESIGN.md](DESIGN.md) §5 records the switch that was built
 and withdrawn, and why. Only when uv answers "No interpreter found" (matched
 on uv's words with uv's colour removed, since your `FORCE_COLOR` or

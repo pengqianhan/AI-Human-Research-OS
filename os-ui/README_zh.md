@@ -89,7 +89,7 @@ npm run dev
 **理念**(详见 [DESIGN.md](DESIGN.md),2026-07-04 grilling 会话定稿):
 
 1. **只读仪表盘,不是控制台**——前端渲染仓库状态,所有"操作"以"复制这条
-   命令去终端跑"的形式呈现;执行面(真按钮)属 [GOAL.md](../os-build/GOAL.md) M4
+   命令去终端跑"的形式呈现;执行面(真按钮)属 AI-Human-Research-OS 仓库的 `os-build/GOAL.md` M4
    闸门,需逐项证据 + 人类确认。
 2. **`state.json` 是前后端唯一接触面**——生成器不懂 React,前端不懂
    Markdown;两侧可独立迭代、独立删除。
@@ -106,7 +106,7 @@ npm run dev
 ## 后续迭代 TODO
 
 按"需求驱动、每步小而可逆"的原则排队;带 ⛔ 的项受
-[GOAL.md](../os-build/GOAL.md) M4 闸门约束(常驻服务/执行面需逐项证据 + 人类确认):
+AI-Human-Research-OS 仓库的 `os-build/GOAL.md` M4 闸门约束(常驻服务/执行面需逐项证据 + 人类确认):
 
 - [ ] **删除旧桌面外壳**——新布局验收后,删除 `frontend/src/desktop/` 及只被它使用的页面。
 - [ ] **回合分数轨道吃到真实数据**——等某个项目落盘
