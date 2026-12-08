@@ -146,6 +146,17 @@ models improve.
   Mimir — 一站式科研工作台插件：LaTeX 论文边写边编译、arXiv 文献管理、实验追踪、指标图表、GPU 服务器 SSH
   任务编排，管理科研全周期。An open-source research workbench plugin for the whole research
   cycle.
+- [MiroThinker](https://github.com/MiroMindAI/MiroThinker): MiroThinker is a
+  deep research agent optimized for complex research and prediction tasks. Our
+  latest models, MiroThinker-1.7, achieves 74.0 and 75.3 on the BrowseComp and
+  BrowseComp Zh, respectively.
+- [PaperSearch](https://github.com/dr-dumpling/PaperSearch): An agent-friendly
+  tool to search papers, check journal metrics, download full texts via open
+  access or school login (eduGAIN, OpenAthens).
+- [NextTransformer](https://github.com/Interactive-Active-AI/NextTransformer):
+  sunrise: A comprehensive, cutting-edge open-source framework for
+  next-generation Transformers/LLM, with compute-matched benchmarking and a
+  platform for autonomous architecture research.
 
 ## Agent runtimes and operating systems
 
@@ -366,6 +377,10 @@ README list.
   Universal SKILL.md catalog for research workflows: literature review, research
   design, project memory, manuscript writing, and cross-agent delegation for
   Claude Code, Codex, Gemini, Cursor, OpenClaw, and generic AI…
+- [infiAgent](https://github.com/polyuiislab-org/infiAgent): Build your own
+  Cowork, AI Scientist and other SoTA Agents just by editing config files.
+  Support anthropic skills. An infinite-horizon agent framework designed for
+  long-running, complex tasks.
 
 ## Articles
 
