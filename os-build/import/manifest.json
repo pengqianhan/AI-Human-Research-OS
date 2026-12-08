@@ -13,7 +13,6 @@
   "named": [
     {"class": "M", "path": ".github/workflows/desktop.yml", "count": 1},
     {"class": "M", "path": "CONTEXT.md", "count": 1},
-    {"class": "M", "path": "CONTRIBUTING.md", "count": 1},
     {"class": "M", "path": "docs/adr/0005-desktop-client.md", "count": 1},
     {"class": "M", "path": "docs/adr/0006-desktop-workspace-trunk-and-plugins.md", "count": 1},
     {"class": "M", "prefix": "docs/brand/", "count": 21},
@@ -51,6 +50,7 @@
     {"class": "S", "path": ".github/workflows/ci.yml", "count": 1},
     {"class": "S", "path": ".gitignore", "count": 1},
     {"class": "S", "path": "AGENTS.md", "count": 1},
+    {"class": "S", "path": "CONTRIBUTING.md", "count": 1},
     {"class": "S", "path": "README.md", "count": 1},
     {"class": "S", "path": "verify.sh", "count": 1},
     {"class": "R", "path": "CHANGELOG.md", "count": 1},
@@ -88,6 +88,7 @@
     ".github/workflows/ci.yml": {"file": "editions/ci.yml"},
     ".gitignore": {"file": "editions/gitignore"},
     "AGENTS.md": {"file": "editions/AGENTS.md"},
+    "CONTRIBUTING.md": {"file": "editions/CONTRIBUTING.md"},
     "README.md": {"file": "editions/README.md", "fill": true},
     "verify.sh": {"file": "editions/verify.sh", "mode": "100755"}
   }
