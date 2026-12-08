@@ -28,8 +28,8 @@ decision record is [ADR-0005](../../docs/adr/0005-desktop-client.md).
   has on its dev server: the agent conversations (2026-09-26), the skill toggle
   (2026-07-22; since step 2.5 the client's alone, on `app://skills-hub`), the
   paper reading status (2026-09-30), and the paper-source switches and keys
-  (2026-09-30). It adds no new write action on repository
-  content. Its own additions run only while the app runs and touch nothing but
+  (2026-09-30). It adds no new write action on repository content but the one
+  below. Its other additions run only while the app runs and touch nothing but
   the generator's cache and the app's own settings: choosing a folder,
   regenerating `state.json` (on start, on change, on request), the
   prerequisites check, the in-app snapshot push, and desktop notifications.
@@ -37,7 +37,9 @@ decision record is [ADR-0005](../../docs/adr/0005-desktop-client.md).
   ([step 3's design](../../os-build/step3-split-and-git.md) §5.2 and §6 S2,
   PR 8) runs the installed template's `new_workspace.py` into a new or empty
   folder the person chose, then opens the workspace it made (§4). It writes
-  into no folder that holds anything. Its first stage has no page yet.
+  into no folder that holds anything. Its form is the page after the Welcome
+  page and, over an open workspace, File → New Workspace…'s dialog
+  (`FirstRun.tsx`).
 - **Not authorized here:** publishing installers (GitHub Releases or any other
   channel) — the app drives users' Claude Code and Codex subscriptions, so
   provider terms come first (human-cognition entry cog-20260926-001); auto-update;
@@ -558,11 +560,13 @@ Known limits of the channel, not yet handled:
 ## 4. Workspace
 
 - A folder is a Research OS workspace when it contains `AGENTS.md`,
-  `os-harness/harness.py`, and `os-ui/generator/generate.py`. `.git` is
-  optional (GOAL.md §1: no Git is the default mode). The generator therefore
+  `os-harness/harness.py`, and `os-ui/generator/generate.py`. `.git` is not
+  one of them, so a folder with no repository opens. The generator therefore
   takes the root by layout first (two levels above itself, when it holds
   `AGENTS.md`) and skips its `git` calls when the root has no `.git`; a copy
   without Git inside another Git folder still writes its own `state.json`.
+- Git the program is required (§8; `doctor.ts`), and a workspace New
+  workspace makes has its own repository, as has its example project.
 - First choice, first match wins: `--workspace <dir>`, `OS_CLIENT_WORKSPACE`,
   the saved setting, else none — the Welcome page, with **New workspace…** and
   **Open a workspace…** (step 3's design §6 S1). No folder is adopted for where

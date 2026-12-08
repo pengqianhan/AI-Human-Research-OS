@@ -17,8 +17,8 @@ settings, and removing it leaves the OS unaffected.
 
 | | Needed for | Get it |
 |---|---|---|
-| A Research OS folder | everything | a clone of this repository (Git optional) |
-| [uv](https://docs.astral.sh/uv/getting-started/installation/) | the snapshot and every script (it fetches the pinned Python) | recommended; without it a system Python ≥ 3.11 is used |
+| A workspace: a Research OS folder, which holds `AGENTS.md`, `os-harness/harness.py`, and `os-ui/generator/generate.py` | everything | **New workspace…** makes one; **Open a workspace…** opens one you have |
+| [uv](https://docs.astral.sh/uv/getting-started/installation/) | the snapshot and every script (it fetches the pinned Python) | recommended; without it a system Python ≥ 3.11 is used, and New workspace needs 3.12 or later |
 | [Claude Code](https://docs.claude.com/en/docs/claude-code/setup) or [Codex](https://developers.openai.com/codex/cli), logged in | agent conversations | at least one |
 | Git 2.45 or later | projects, runs, new workspaces, and the Code tab's Changes | required |
 
@@ -471,9 +471,9 @@ The cloud session that built the client verified Linux x64, and `desktop.yml`
 builds and tests every OS on CI runners (DESIGN.md §15). No runner has your
 agent logins or a first open on a real desktop, so on each of your machines:
 
-- [ ] The app opens, asks for (or finds) your folder, and shows **Home**: the
-      root-agent bar, a card for each project, and the snapshot time at the
-      bottom of the left navigation.
+- [ ] The app opens the workspace you opened last (with none, the Welcome
+      page below) and shows **Home**: the root-agent bar, a card for each
+      project, and the snapshot time at the bottom of the left navigation.
 - [ ] **The Welcome page.** Start once with no folder (for a packaged app, a
       new user account or the app's settings file moved aside): **Start with
       a workspace**, **New workspace…** and **Open a workspace…**, and the
