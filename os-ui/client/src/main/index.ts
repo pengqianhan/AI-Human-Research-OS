@@ -42,7 +42,7 @@ import { NewWorkspace, readTemplate, templateFolder } from "./newWorkspace.ts";
 import { WORDS as NEW_WORKSPACE_WORDS } from "../../../frontend/src/lib/newWorkspace.ts";
 
 const APP_ID = "io.github.pengqianhan.superresearchos";
-const DOCS_URL = "https://github.com/pengqianhan/AI-Human-Research-OS/blob/main/os-ui/client/README.md";
+const DOCS_URL = "https://github.com/pengqianhan/SuperResearch-OS/blob/main/os-ui/client/README.md";
 /**
  * This launch's token for the token-gated endpoints, as on the dev server. The
  * preload hands it to the top frame only; a plugin's frame (Paper Wiki's) is
@@ -491,7 +491,7 @@ async function start(): Promise<void> {
     applicationName: "SuperResearch OS",
     applicationVersion: app.getVersion(),
     copyright: "MIT License",
-    website: "https://github.com/pengqianhan/AI-Human-Research-OS",
+    website: "https://github.com/pengqianhan/SuperResearch-OS",
   });
 
   resolvedEnv = await resolveEnv({ platform: process.platform, env: process.env, home: homedir(), execPath: process.execPath });
