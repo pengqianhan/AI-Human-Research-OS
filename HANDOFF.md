@@ -668,12 +668,47 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       `check_workspace.py` ends in a traceback, after its FAIL line, when a
       file the tree names is missing; a first-run end-to-end case that
       never reaches Welcome leaves its app running; a signal `verify.sh`
-      does not trap (SIGPROF on macOS) leaves its folder. **For PR 11
-      (documents):** [CONTRIBUTING.md](CONTRIBUTING.md) is copied to the
-      product byte for byte, and two of its sentences (the installed-skills
-      check on Windows; committing `paper-wiki/viz.html`) are true only
-      here. **Next for PR 9:** read CI at the pushed tip, which is the only
-      evidence for stage 3 off macOS, then the pull request leaves draft.
+      does not trap (SIGPROF on macOS) leaves its folder. **CI at
+      `dbcac5e` (all three stages) was green on all eight checks, read row
+      by row:** 99 end-to-end cases on Linux and macOS, 97 and the same two
+      named skips on Windows, the smoke's three cases by name on all six
+      rows. CI runs nothing under `os-build/import/`, so the kit's part of
+      stage 3 was checked on macOS only. Merged by the Human Owner on
+      2026-12-08 (`141102f`).
+      **PR 11 (branch `step3-tester-docs`), on the Human Owner's word of
+      2026-12-08 (「开始 PR 11」): documents only.**
+      [The tester sheet](os-ui/client/TESTER.md) is one page that stands
+      alone: its only links are the four installers' own pages, it names no
+      repository, and every word it quotes from the app was checked against
+      the source. It is in English. **Its acceptance is the Human Owner
+      reading it.** What it cannot promise, and says: **no end-to-end case
+      dispatches, runs, or reviews with a real agent, nobody has done so by
+      hand, and the example has run only on Windows** (its steps 4 to 8;
+      design §8 Q9's default, that the example runs once on the tester's OS
+      before a tester gets the file, is still to do). No case makes a
+      workspace with the example from the Welcome page: the dialog's case
+      has the example, the Welcome page's has not. The client README's "What
+      you need" no longer says to clone this repository or that Git is
+      optional, and names the 3.12 floor New workspace has without uv; its
+      checklist's first item no longer has the app find a folder by itself;
+      the client design's §0 and §4 say what was built (where New workspace's
+      form is; `.git` is not a marker, and Git the program is required). PR
+      8 had already done the rest of the design's row. `CONTRIBUTING.md` is
+      now a split file: the kit's seventh edition says what the product's
+      `verify.sh` and `ci.yml` run. The product has no `HANDOFF.md`
+      (2026-11-27), so that part of the design's row has nothing to write.
+      **The kit at the tip:** export and check pass, 481 files; the links
+      that lead outside the export are 93 in 32 files (94 in 33 before; the
+      one gone was `CONTRIBUTING.md`'s). **Left as they are, on purpose:**
+      26 of them, in 10 product documents, point at files that stay here
+      (row "Product documents' links to files that stay here" in Decisions,
+      **to settle before the import**); the other 67, in 22 files (the
+      workspace template's stubs, the example, the project templates, two
+      skills, the plugin fixtures), are written for a workspace's layout and
+      were not examined. Found and left: the client design's §14 still has
+      an early phase's acceptance open "the desktop on this repository".
+      **Next for PR 11:** read CI at the pushed tip, then the pull request
+      leaves draft; the Human Owner reads the sheet.
       Next,
       in this repository: step 3's remaining pull requests, each page after
       its mockup. Every step 3 pull request that adds or removes a product file
@@ -1241,8 +1276,16 @@ and third-party plugins may not ship host-side code although Q29 said 「允许�
 | PR 9: the example's product copy | On the Human Owner's word of 2026-12-07 (「开始 PR 9」) for design §7's PR 9, built in this repository's order. Defaults taken by the agents, reported, not yet confirmed: the example moves to `os-ui/workspace-template/examples/` as a **byte copy**, with its idea file beside it, because the Human Owner's own `projects-folder/nanochat_cpu/` and idea file leave this repository's tracking only at W10, on its own word; until then the 74 files are tracked twice, and a commit to the workspace's own copy changes neither the example nor its pin. The template manifest's `example.copies` is a map from place to source and its `format` stays 1 (only the scripts shipped beside it read it); an example copy at a path the workspace already gets is refused as `duplicate` (it was dropped silently). The end-to-end suite builds from the build's `out/workspace-template`, the folder the app itself uses, so the example comes from the bundle. The kit's rehearsal mode and placeholder workspace are removed, as the counterpart here of the design's "the transitional workspace leaves the root" | Delete `os-ui/workspace-template/examples/` and point `example.source` and `example.copies` back at the workspace's paths (commits `ec6fd7c`, `e599693`); for the rehearsal mode, revert `6a516f9` |
 | The product's source as a workspace | Asked on 2026-12-07 with both options in full; the Human Owner chose 「仍能手动打开」. PR 9 only removes the development run's fallback to the checkout it sits in (design §5.7's option B). The design's default, option A (any folder holding `os-ui/client/package.json` is refused with "This is the SuperResearch OS source, not a workspace"), is **not built**: this repository holds that file until the product's files leave it (W-R), so the rule would refuse the Human Owner's own workspace for that whole stretch, which the design did not say. Until the rule lands, the product's own checkout opened by hand opens as a workspace with nothing in it and no clear refusal | Add the one rule to `missingMarkers` in `os-ui/client/src/main/workspace.ts` with its cases, when the product's files leave this repository (W-R) or in the product repository once no workspace holds the client's source |
 | Where the product's `verify.sh` builds | Default taken by the directing agent on 2026-12-08, put to the Human Owner the same day and **not yet answered; to settle before the import** (the edition runs nowhere until then). The product's `verify.sh` builds and checks its new workspace in a new folder under the temporary folder, with the precondition in its header: the result is evidence only where nobody else writes that folder, else run it with `TMPDIR` naming a folder only you write. The attack pass showed a program that can write the temporary folder changing the workspace's generator mid-run, three times of three, with the check still passing. Kept because the workspace template's tests and the end-to-end suite have built and run workspaces under the temporary folder since before PR 9, so moving this one check does not remove the exposure. The alternative offered (「改到仓库内」): build in an ignored folder inside the product's checkout | Build under an ignored folder of the checkout instead: a line in the product's `.gitignore` edition, and a check that `new_workspace.py` accepts a target inside its source |
+| Product documents' links to files that stay here | Put to the Human Owner on 2026-12-08 with three options in full and **not yet answered; to settle before the import.** Default taken by the directing agent: PR 11 leaves them as they are. They are 26 relative links in 10 product documents (to `HANDOFF.md` 12, `os-build/GOAL.md` 4, step 3's design 3, ADR-0003 2, and five single files), listed by the kit's `import_check.py --json`. They work here until the product's files leave; the product repository's first pull request after the import turns them into plain text that names the file and this repository, whose address the product's `README.md` gives once. The two other options: make them plain text here now, where they then stop being links too; or make them full addresses of this repository now, which works in both places and writes the account's address into about 26 lines (design §5.7's default, written before the rule that no such line is added) | Say 「现在改成文字」 or 「现在改成网址」: one pull request on the 10 files, before the import |
+| Tester sheet: where, and in which language | Default taken by the directing agent in PR 11 (2026-12-08), not yet confirmed: `os-ui/client/TESTER.md`, a product file (class M) that no installer carries, in English only. It is sent with the installer file, by the Human Owner, on their word. A Chinese copy is not written; asked when the sheet is read | Add `TESTER_zh.md` beside it and count it in the kit's manifest |
 
 ## Deviations from the original plan
+
+- **2026-12-08, PR 11** — the design's file tables list `CONTRIBUTING.md`
+  among the files that move to the product as they are. It goes as an edition
+  (a split file, the kit's seventh): three of its statements are true only
+  here. Design §7's row 11 also names "the product's `HANDOFF.md`"; the
+  product has none since the 2026-11-27 decision, so nothing was written.
 
 - **2026-12-01, PR 6 stage 2** — design §5.2 has New workspace run
   `adopt nanochat_cpu` and §5.3 has it clone the example's bundle. The built
