@@ -941,7 +941,7 @@ describe("the installers", () => {
 });
 
 /** The manifest, read here as plain JSON. */
-function manifest(): { copies: { files: string[] }; stubs: { files: Record<string, string> }; example: { bundle: string; copies: string[]; stubs: Record<string, string> } } {
+function manifest(): { copies: { files: string[] }; stubs: { files: Record<string, string> }; example: { bundle: string; copies: Record<string, string>; stubs: Record<string, string> } } {
   return JSON.parse(readFileSync(join(REPO, TEMPLATE, "manifest.json"), "utf8"));
 }
 
@@ -953,7 +953,7 @@ function manifestFiles(): string[] {
       `${TEMPLATE}/new_workspace.py`,
       `${TEMPLATE}/manifest.json`,
       ...m.copies.files,
-      ...m.example.copies,
+      ...Object.values(m.example.copies).map((src) => `${TEMPLATE}/${src}`),
       ...Object.values(m.stubs.files).map((src) => `${TEMPLATE}/${src}`),
       ...Object.values(m.example.stubs).map((src) => `${TEMPLATE}/${src}`),
     ]),

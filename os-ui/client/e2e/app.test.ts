@@ -1,21 +1,27 @@
 /**
- * End-to-end: the real Electron app, driven by Playwright, on a temporary copy
- * of this repository (without .git, so the OS's no-Git mode is exercised too).
+ * End-to-end: the real Electron app, driven by Playwright, on a new workspace
+ * the suite builds under the temporary folder, as New workspace builds one: the
+ * workspace template the build assembled (out/workspace-template), its
+ * new_workspace.py run by uv's own Python of the pin with -I -B, with the
+ * example project. The workspace has its own empty repository and the example
+ * its repository with one commit; the Code view's cases cover a project with no
+ * commit, the example's commit, and a workspace with no repository at all.
  * Agent turns use os-harness's fake Claude CLI, so no login or quota is needed.
  *
  *   npm run build && npm run test:e2e          (Linux: under xvfb-run)
  *   OS_CLIENT_E2E_EXECUTABLE=release npm run test:e2e   (the unpacked app electron-builder left in release/)
  *   OS_CLIENT_E2E_EXECUTABLE=<path to an app binary> npm run test:e2e
- *   OS_CLIENT_E2E_DEREFERENCE=1 npm run test:e2e        (copy the workspace as on Windows: links replaced by what they point at)
+ *   OS_CLIENT_E2E_DEREFERENCE=1 npm run test:e2e        (the workspace's skill links replaced by copies, as new_workspace.py writes them where links cannot be made)
  *   OS_CLIENT_E2E_TRACE=<file.zip> npm run test:e2e     (a Playwright trace of the main suite: each action, with DOM snapshots and screenshots)
  *
  * A trace records the app's launch environment, every variable of the shell
  * that ran the suite included: keep it private, and never upload one.
  *
- * The suite holds on any workspace that has the product's files: what it reads
- * beyond them (the example project, the templates, the five shipped skills, the
- * plugins' fixtures) it writes into the copy first, never relying on a
- * workspace's own skills, papers, or projects.
+ * The suite reads no workspace of the checkout: what a case needs beyond a new
+ * workspace (the plugins' fixtures, skills, papers, projects made from the
+ * template) it writes into the built one first. From the checkout it reads
+ * product files only: the stand-in agents (os-harness/tests), the plugins'
+ * fixtures, the Paper view's vendor list, and the pin (.python-version).
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -45,18 +51,6 @@ const REPO = resolve(CLIENT, "../..");
 const require = createRequire(import.meta.url);
 const SLOW = { timeout: 180_000 };
 
-/** Folders never copied into the test workspace: VCS data, dependencies, environments, build output, caches. */
-const SKIP_NAMES = new Set(["node_modules", ".venv", ".cache", "__pycache__"]);
-const SKIP_PATHS = new Set([
-  ".git",
-  "os-ui/client/out",
-  "os-ui/client/release",
-  "os-ui/frontend/dist",
-  "os-ui/frontend/public/state.json",
-  "os-ui/frontend/public/paper-wiki",
-  "os-harness/sessions",
-]);
-
 function tempDir(prefix: string): string {
   return realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
 }
@@ -64,26 +58,74 @@ function tempDir(prefix: string): string {
 /** Where OS_CLIENT_E2E_TRACE asks the main suite's Playwright trace to be written, if it does. */
 const TRACE = process.env.OS_CLIENT_E2E_TRACE || undefined;
 
-/** The workspace is copied as on Windows, links replaced by what they point at: there, or anywhere with OS_CLIENT_E2E_DEREFERENCE=1. */
-const DEREFERENCE = process.platform === "win32" || process.env.OS_CLIENT_E2E_DEREFERENCE === "1";
+/**
+ * The workspace's skill links replaced by copies of what they point at, as new_workspace.py writes them where the OS
+ * says links cannot be made (a Windows account without the privilege): with OS_CLIENT_E2E_DEREFERENCE=1, on any OS.
+ */
+const DEREFERENCE = process.env.OS_CLIENT_E2E_DEREFERENCE === "1";
 
-function copyWorkspace(): string {
-  const dest = tempDir("os-client-ws-");
-  cpSync(REPO, dest, {
-    recursive: true,
-    // Windows: a copied relative link to a folder can come out as a file
-    // symlink, which Python cannot stat (WinError 5), so copy what the links
-    // point at. Elsewhere keep the links as they are, as a checkout has them.
-    // A copy made this way lists some hub skills twice (a collection's links
-    // to its own skills become folders the generator finds), so the switch
-    // lets another OS run the suite on the copy Windows gets.
-    ...(DEREFERENCE ? { dereference: true } : { verbatimSymlinks: true }),
-    filter: (src) => {
-      const rel = relative(REPO, src).split("\\").join("/");
-      return !SKIP_NAMES.has(basename(src)) && !SKIP_PATHS.has(rel);
-    },
-  });
-  return dest;
+/**
+ * The workspace template the app under test carries in a development run, as the build assembled it
+ * (scripts/build.mjs): every file new_workspace.py opens, and the example's bundle, with no repository. The packaged
+ * app carries a copy of it, which the installer check holds to the same files.
+ */
+const TEMPLATE = join(CLIENT, "out", "workspace-template");
+/** The template's manifest, for the example's pinned commit and message. */
+const templateManifest = () =>
+  JSON.parse(readFileSync(join(TEMPLATE, "os-ui", "workspace-template", "manifest.json"), "utf8")) as { example: { name: string; commit: string; message: string } };
+
+interface Built {
+  /** The new workspace, as new_workspace.py's done event names it. */
+  workspace: string;
+  /** The temporary folder that holds it; removed with it. */
+  parent: string;
+  /** The skill links the build made, and those written as copies instead. */
+  linked: string[];
+  copied: string[];
+}
+
+/**
+ * A new workspace, built as New workspace builds one: the template's new_workspace.py, run by uv's own Python of the
+ * pin (requireManagedPython) with -I -B and a throwaway home, with the example when asked, into a folder that does not
+ * exist yet under a new temporary folder. A source with no repository, so the example comes from the bundle. It fails
+ * by name when the build is not there or the command refuses.
+ */
+function buildWorkspace(options: { example: boolean }): Built {
+  const script = join(TEMPLATE, "os-ui", "workspace-template", "new_workspace.py");
+  if (!existsSync(script)) throw new Error(`the suite builds its workspace with ${script}, which npm run build writes; it is not there`);
+  const python = requireManagedPython();
+  const parent = tempDir("os-client-ws-");
+  const home = tempDir("os-client-build-home-");
+  try {
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, ".config") };
+    const args = ["-I", "-B", script, join(parent, "workspace"), ...(options.example ? ["--example", templateManifest().example.name] : []), "--json"];
+    const run = spawnSync(python, args, { cwd: parent, env, encoding: "utf8" });
+    const events = (run.stdout ?? "").split("\n").flatMap((line) => {
+      try {
+        return [JSON.parse(line) as { event?: string; target?: string; linked?: string[]; copied?: string[] }];
+      } catch {
+        return [];
+      }
+    });
+    const done = events.find((e) => e.event === "done");
+    if (run.status !== 0 || done?.target === undefined) {
+      throw new Error(`new_workspace.py did not build the suite's workspace (exit ${run.status ?? run.error?.message}): ${(run.stderr || run.stdout).trim()}`);
+    }
+    return { workspace: done.target, parent, linked: done.linked ?? [], copied: done.copied ?? [] };
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+/** OS_CLIENT_E2E_DEREFERENCE: each skill link the build made becomes a copy of the folder it points at, at its path. */
+function dereferenceLinks(built: Built): Built {
+  for (const rel of built.linked) {
+    const path = join(built.workspace, ...rel.split("/"));
+    const target = realpathSync.native(path);
+    rmSync(path);
+    cpSync(target, path, { recursive: true });
+  }
+  return { ...built, linked: [], copied: [...built.copied, ...built.linked].sort() };
 }
 
 function findPython(): string {
@@ -164,17 +206,18 @@ const PIN = readFileSync(join(REPO, ".python-version"), "utf8").trim();
 let suiteManagedPython: string | null = null;
 
 /**
- * For each case that Creates, called inside the case: uv's own Python of the pin in the suite's uv folder, asked with
- * the suite's own `--managed-python` (the app's find carries no such switch) and a PATH of one empty folder. With none
- * there the case fails by name: it does not skip. The suite pins itself to uv's own Python so that its Create cases do
- * not depend on what a row has on PATH; with the guard's empty PATH for the app's find, they cannot pass on one.
+ * For the suite's own workspace build (buildWorkspace), and for each case that Creates, called inside the case: uv's
+ * own Python of the pin in the suite's uv folder, asked with the suite's own `--managed-python` (the app's find
+ * carries no such switch) and a PATH of one empty folder. With none there the build or the case fails by name: it
+ * does not skip. The suite pins itself to uv's own Python so that its builds and Create cases do not depend on what a
+ * row has on PATH; with the guard's empty PATH for the app's find, the Create cases cannot pass on one.
  */
 function requireManagedPython(): string {
   if (suiteManagedPython !== null) return suiteManagedPython;
   const dir = uvPythonDir();
   const uv = lookupProgram("uv", process.env).file;
   if (dir === null || uv === null) {
-    throw new Error(`the first-run Create cases need uv and its own Python ${PIN}: ${uv === null ? "no uv on PATH" : "`uv python dir` answered nothing"}`);
+    throw new Error(`the suite's workspace build and the first-run Create cases need uv and its own Python ${PIN}: ${uv === null ? "no uv on PATH" : "`uv python dir` answered nothing"}`);
   }
   const scratch = tempDir("os-client-uvfind-");
   try {
@@ -185,7 +228,7 @@ function requireManagedPython(): string {
     const probe = spawnSync(uv, ["python", "find", "--no-project", "--no-config", "--system", "--managed-python", PIN], { cwd: scratch, env, encoding: "utf8" });
     const found = (probe.stdout ?? "").trim();
     if (probe.status !== 0 || found === "") {
-      throw new Error(`the first-run Create cases need uv's own Python ${PIN} in ${dir}; \`uv python find --managed-python ${PIN}\` found none there: ${(probe.stderr ?? "").trim().split("\n")[0]}`);
+      throw new Error(`the suite's workspace build and the first-run Create cases need uv's own Python ${PIN} in ${dir}; \`uv python find --managed-python ${PIN}\` found none there: ${(probe.stderr ?? "").trim().split("\n")[0]}`);
     }
     suiteManagedPython = found;
     return found;
@@ -235,13 +278,15 @@ function releasedExecutable(): string {
   return found;
 }
 
-async function launch(env: Record<string, string>): Promise<{ app: ElectronApplication; page: Page; logs: string[] }> {
+/** The app, launched with the suite's environment and `env` over it; a variable `env` gives as undefined is removed. */
+async function launch(env: Record<string, string | undefined>): Promise<{ app: ElectronApplication; page: Page; logs: string[] }> {
   const requested = process.env.OS_CLIENT_E2E_EXECUTABLE;
   const packaged = requested === "release" ? releasedExecutable() : requested;
+  const merged = { ...(process.env as Record<string, string>), ...isolatedHome(), OS_CLIENT_LOG_STDERR: "1", ...env };
   const app = await electron.launch({
     executablePath: packaged ?? (require("electron") as string),
     args: [...(packaged ? [] : [CLIENT]), ...sandboxArgs()],
-    env: { ...(process.env as Record<string, string>), ...isolatedHome(), OS_CLIENT_LOG_STDERR: "1", ...env },
+    env: Object.fromEntries(Object.entries(merged).filter((entry): entry is [string, string] => entry[1] !== undefined)),
     timeout: 90_000,
   });
   const logs: string[] = [];
@@ -450,9 +495,9 @@ function assetsFixtures(workspace: string): void {
 
 /**
  * The Idea view's fixtures (os-ui/frontend/plugins/fixtures/README.md): the
- * project's own idea_graph.md is deleted in the copy of nanochat_cpu, so the view
- * first shows its empty state there, and the tests then write the mockup's graph
- * into the copy; what they pin is the fixture's, never the live file's.
+ * project's own idea_graph.md is deleted in the workspace's nanochat_cpu, so the
+ * view first shows its empty state there, and the tests then write the mockup's
+ * graph into it; what they pin is the fixture's, never the live file's.
  * Malformed, hostile, and changing files go to a project of their own, made from
  * the template (its empty idea_graph.md overwritten) with the frozen nanochat_cpu
  * skeleton, so they never change what the first checks.
@@ -484,19 +529,32 @@ function gitFixtures(workspace: string): void {
 }
 
 /**
+ * A file beside the snapshot's folder that no plugin may read: os-ui/frontend/index.html, which a new workspace does
+ * not have, written so that Skills Hub's refusal of it is a refusal of a file that is there.
+ */
+const FRONTEND_FILE = "os-ui/frontend/index.html";
+
+function frontendFixture(workspace: string): void {
+  const file = join(workspace, ...FRONTEND_FILE.split("/"));
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, "<!doctype html>\n<title>an end-to-end fixture</title>\n");
+}
+
+/**
  * Skills Hub's fixtures (os-ui/PLUGINS.md Part 4, §5 C2), in the temporary
  * workspace only. The toggle cases click copy-form skills' copies, so the
- * installer renames a SKILL.md on every OS (the copy of the workspace
- * dereferences links on Windows, which would make a symlink-form skill's
- * install a folder the installer does not toggle): one in the copy's own
+ * installer renames a SKILL.md on every OS (a workspace built where links
+ * cannot be made holds copies, which would make a symlink-form skill's
+ * install a folder the installer does not toggle): one in the workspace's own
  * .claude/skills, and one of two projects' copies of another skill (its own
  * collection, e2e-projects), the other project's copy left as it is. The orphan is in a fixture project's .claude/skills: the generator
  * lists an orphan of the repository's own folders without installs, so only
  * one found in another target has the toggle the handler refuses (F2); a
  * second one there has a folder name of shell syntax (HOSTILE_ORPHAN). A hub
  * skill's description carries markup. A collection of its own holds three
- * skills with one name (TWINS), two of them byte for byte the same, as a copy
- * made the Windows way lists a collection's links to its own skills.
+ * skills with one name (TWINS), two of them byte for byte the same, as a
+ * checkout copied with its links replaced by folders lists a collection's
+ * links to its own skills.
  */
 /** A hub skill every workspace has: the page's commands run its script. The panel cases open it, and never toggle it. */
 const SHIPPED_SKILL = "research-skill-installer";
@@ -565,8 +623,8 @@ const WIKI_NOTE = "papers/e2e-reading-status";
 
 /**
  * The Paper Wiki's fixture, in the temporary workspace only: one paper note,
- * and the wiki's page (viz.html, which embeds the notes) rebuilt in the copy by
- * the copy's own generate_viz.py, run with the Python the app chooses and a
+ * and the wiki's page (viz.html, which embeds the notes) rebuilt in the workspace
+ * by the workspace's own generate_viz.py, run with the Python the app chooses and a
  * throwaway home, so the viewer lists the note whatever the wiki holds.
  */
 async function wikiFixtures(workspace: string): Promise<void> {
@@ -590,7 +648,7 @@ async function wikiFixtures(workspace: string): Promise<void> {
     const [bin, ...args] = python.prefix;
     const script = join(workspace, "research-skills-hub", "open-paper-skills", "paper-wiki-manager", "scripts", "generate_viz.py");
     const run = spawnSync(bin, [...args, script, wiki], { cwd: workspace, env: { ...(process.env as Record<string, string>), ...home }, encoding: "utf8" });
-    if (run.status !== 0) throw new Error(`generate_viz.py failed in the copy: ${run.stderr || run.stdout || run.error?.message}`);
+    if (run.status !== 0) throw new Error(`generate_viz.py failed in the workspace: ${run.stderr || run.stdout || run.error?.message}`);
   } finally {
     rmSync(home.HOME!, { recursive: true, force: true });
   }
@@ -711,6 +769,7 @@ describe("the final policy check's filter, without the app", () => {
 });
 
 describe("desktop client on a Research OS folder", () => {
+  let built: Built | undefined;
   let workspace: string;
   let userData: string;
   let sessions: string;
@@ -719,13 +778,18 @@ describe("desktop client on a Research OS folder", () => {
   let logs: string[];
 
   before(async () => {
-    workspace = copyWorkspace();
+    built = buildWorkspace({ example: true });
+    if (DEREFERENCE) built = dereferenceLinks(built);
+    workspace = built.workspace;
+    // The shape this row's build gave, for reading its log: links where the OS makes them, copies where it does not.
+    console.log(`the suite's workspace: built from ${TEMPLATE}; skill links ${built.linked.length}, written as copies ${built.copied.length}${DEREFERENCE ? " (OS_CLIENT_E2E_DEREFERENCE)" : ""}`);
     codeFixtures(workspace);
     skeletonFixtures(workspace);
     assetsFixtures(workspace);
     ideaFixtures(workspace);
     gitFixtures(workspace);
     skillsFixtures(workspace);
+    frontendFixture(workspace);
     await wikiFixtures(workspace);
     userData = tempDir("os-client-data-");
     sessions = tempDir("os-client-sessions-");
@@ -733,7 +797,7 @@ describe("desktop client on a Research OS folder", () => {
       OS_CLIENT_WORKSPACE: workspace,
       OS_CLIENT_USER_DATA: userData,
       OS_HARNESS_SESSIONS: sessions,
-      OS_HARNESS_CLAUDE: JSON.stringify([findPython(), join(workspace, "os-harness", "tests", "fake_claude.py")]),
+      OS_HARNESS_CLAUDE: JSON.stringify([findPython(), join(REPO, "os-harness", "tests", "fake_claude.py")]),
     }));
     if (TRACE) await app.context().tracing.start({ title: "desktop client on a Research OS folder", screenshots: true, snapshots: true });
   }, SLOW);
@@ -745,7 +809,7 @@ describe("desktop client on a Research OS folder", () => {
       await app?.close();
     }
     if (process.env.OS_CLIENT_E2E_KEEP !== "1") {
-      for (const dir of [workspace, userData, sessions, gitHome]) if (dir) rmSync(dir, { recursive: true, force: true });
+      for (const dir of [built?.parent, userData, sessions, gitHome]) if (dir) rmSync(dir, { recursive: true, force: true });
     }
   });
 
@@ -768,6 +832,8 @@ describe("desktop client on a Research OS folder", () => {
     assert.ok(existsSync(join(workspace, "os-ui", "frontend", "public", "state.json")), "the generator wrote state.json in the workspace");
     await screen(page, "home").getByRole("heading", { name: "Home", exact: true }).waitFor();
     await screen(page, "home").getByRole("heading", { name: "Projects", exact: true }).waitFor();
+    // The built workspace's example: its card on Home.
+    await screen(page, "home").getByRole("button", { name: `Open workspace: ${PROJECT}`, exact: true }).waitFor();
     assert.equal(await nav(page, "Home").getAttribute("aria-current"), "page");
     const title = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getTitle());
     assert.equal(title, "SuperResearch OS");
@@ -974,13 +1040,13 @@ describe("desktop client on a Research OS folder", () => {
   });
 
   /** The project's workspace with its Code tab open, and the Code view's frame. */
-  async function openCode(): Promise<{ ws: Locator; code: Frame }> {
+  async function openCode(project = PROJECT): Promise<{ ws: Locator; code: Frame }> {
     await nav(page, "Projects").click();
-    await screen(page, "projects").getByRole("button", { name: `Open workspace: ${PROJECT}` }).click();
+    await screen(page, "projects").getByRole("button", { name: `Open workspace: ${project}` }).click();
     const ws = screen(page, "workspace");
-    await ws.getByRole("heading", { name: PROJECT, exact: true }).waitFor();
+    await ws.getByRole("heading", { name: project, exact: true }).waitFor();
     await ws.getByRole("tab", { name: "Code" }).click();
-    const code = await pluginFrame(page, `app://code-view/index.html?project=${PROJECT}`);
+    const code = await pluginFrame(page, `app://code-view/index.html?project=${project}`);
     return { ws, code };
   }
   const pwned = async (code: Frame) => [await page.evaluate(() => (window as { __pwned?: unknown }).__pwned), await code.evaluate(() => (window as { __pwned?: unknown }).__pwned)];
@@ -1083,18 +1149,59 @@ describe("desktop client on a Research OS folder", () => {
     assert.ok(canary(await consoleLog()), "a CSP violation inside the Code view's frame is seen");
   });
 
-  test("the Code view's Changes: no repository, then a commit, its files and a diff", SLOW, async () => {
+  test("the Code view's Changes on a project with no commit: none in the workspace's repository, and no history to show with no repository at all", SLOW, async () => {
+    requireGit();
+    // A project made from the template has no .git of its own: its history is the workspace's, which a new workspace
+    // starts with no commit in.
+    const project = TEMPLATE_PROJECT;
+    assert.equal(existsSync(join(workspace, "projects-folder", project, ".git")), false, "the project has no repository of its own");
+    assert.ok(existsSync(join(workspace, ".git")), "the workspace has its repository");
+    const { code } = await openCode(project);
+    await code.getByRole("button", { name: "Changes", exact: true }).click();
+    const empty = code.getByText("No commit changes this project yet.", { exact: true });
+    const problem = code.getByText("Git cannot be used here");
+    await Promise.race([empty.waitFor(), problem.waitFor()]);
+    if (await problem.isVisible()) throw new Error(`the handler refused git: ${await code.locator(".placeholder p").textContent()}`);
+    assert.equal(await code.locator(".cmd").textContent(), `git log -- projects-folder/${project}`);
+    assert.equal(await code.locator(".commit").count(), 0);
+    await shot(page, "4a-no-commit-yet");
+
+    // No repository at all, as in a workspace that is not kept in Git: the workspace's .git moved out of it, then back.
+    const repository = join(workspace, ".git");
+    const aside = join(built!.parent, "workspace.git-aside");
+    renameSync(repository, aside);
+    try {
+      await code.locator(".cmdrow").getByRole("button", { name: "Reload" }).click();
+      await code.getByText("No history to show").waitFor();
+      await shot(page, "4-no-history-to-show");
+    } finally {
+      renameSync(aside, repository);
+    }
+    await code.getByRole("button", { name: "Try again" }).click();
+    await empty.waitFor();
+  });
+
+  test("the Code view's Changes: the example's one commit, then a commit, its files and a diff", SLOW, async () => {
     requireGit();
     const { code } = await openCode();
     await code.getByRole("button", { name: "Changes", exact: true }).click();
-    await code.getByText("No history to show").waitFor();
-    await shot(page, "4-no-history-to-show");
-
+    // The example as built: its own repository, with the one commit the template's manifest pins.
     const dir = join(workspace, "projects-folder", PROJECT);
+    const pinned = templateManifest().example;
+    const subject = pinned.message.split("\n")[0]!;
+    assert.equal(git(dir, ["rev-list", "HEAD"]).trim(), pinned.commit, "the example's one commit is the pin");
+    const problem = code.getByText("Git cannot be used here");
+    const first = code.locator(".commit").filter({ hasText: subject });
+    await Promise.race([first.waitFor(), problem.waitFor()]);
+    if (await problem.isVisible()) throw new Error(`the handler refused git: ${await code.locator(".placeholder p").textContent()}`);
+    assert.equal(await code.locator(".commit").count(), 1);
+    assert.equal(await code.locator(".commit .h").textContent(), pinned.commit.slice(0, 7));
+    assert.equal(await code.locator(".cmd").textContent(), `git -C projects-folder/${PROJECT} log -- .`);
+    await shot(page, "4b-the-example-s-one-commit");
+
     rmSync(join(dir, "Code", "e2e", "huge.txt"));
-    git(dir, ["init", "-q", "-b", "main"]);
     git(dir, ["add", "-A"]);
-    git(dir, ["commit", "-q", "-m", "e2e: the project as copied"]);
+    git(dir, ["commit", "-q", "-m", "e2e: the project with the suite's fixtures"]);
     writeFileSync(join(dir, "Code", "README.md"), `${readFileSync(join(dir, "Code", "README.md"), "utf8")}A line the e2e commit adds.\n`);
     writeFileSync(join(dir, "Code", "e2e", "pic.bin"), Buffer.concat([Buffer.from([0, 1, 2, 3]), Buffer.alloc(1000, 7)]));
     writeFileSync(join(dir, "Code", "e2e", ".hidden"), "a dot file\n");
@@ -1102,12 +1209,12 @@ describe("desktop client on a Research OS folder", () => {
     git(dir, ["commit", "-q", "-m", MARKUP_SUBJECT]);
     const hash = git(dir, ["rev-parse", "HEAD"]).trim();
 
-    await code.getByRole("button", { name: "Try again" }).click();
-    const problem = code.getByText("Git cannot be used here");
+    await code.locator(".cmdrow").getByRole("button", { name: "Reload" }).click();
     const commit = code.locator(".commit").filter({ hasText: MARKUP_SUBJECT });
     await Promise.race([commit.waitFor(), problem.waitFor()]);
     if (await problem.isVisible()) throw new Error(`the handler refused git: ${await code.locator(".placeholder p").textContent()}`);
-    assert.equal(await code.locator(".commit").count(), 2);
+    // The example's commit, the fixtures', and the one with markup in its subject.
+    assert.equal(await code.locator(".commit").count(), 3);
     assert.equal(await code.locator(".cmd").textContent(), `git -C projects-folder/${PROJECT} log -- .`);
     await commit.click();
     // Its files: a text file, a binary one with its sizes, and a dot file that is listed but not opened.
@@ -2489,8 +2596,8 @@ describe("desktop client on a Research OS folder", () => {
   /** The workspace takes at most 10 selections a second from a view. */
   const pause = () => page.waitForTimeout(1100);
 
-  test("the Assets view on nanochat_cpu as copied: four groups, nothing selected", SLOW, async () => {
-    // A look at the live project's copy, for the screenshot; what the suite pins is the frozen copy's, below.
+  test("the Assets view on nanochat_cpu as built: four groups, nothing selected", SLOW, async () => {
+    // A look at the example as the workspace was built with it, for the screenshot; what the suite pins is the frozen copy's, below.
     const width = await windowWidth(1440);
     try {
       const { as } = await openAssets(PROJECT);
@@ -3168,13 +3275,13 @@ describe("desktop client on a Research OS folder", () => {
       assert.equal(iv.url(), `app://idea-view/index.html?project=${PROJECT}`);
       await clearAsk(ws, PROJECT);
       // No idea_graph.md: the empty state, with the header line an agent writes.
-      assert.ok(!existsSync(file), "the copy has no idea_graph.md");
+      assert.ok(!existsSync(file), "the workspace's nanochat_cpu has no idea_graph.md");
       await iv.getByText("No idea file to draw", { exact: true }).waitFor();
       assert.equal(await iv.locator(".placeholder pre.header").textContent(), "| ID | Kind | Statement | Status | Links | Points to | Source |");
       assert.equal(await iv.locator(".subbar .vpath").textContent(), `projects-folder/${PROJECT}/idea_graph.md`);
       await shot(page, "idea-1-empty-state");
 
-      // The mockup's graph written into the copy, and Reload.
+      // The mockup's graph written into the workspace's nanochat_cpu, and Reload.
       const lines = ideaLines("mockup.idea_graph.md");
       writeFileSync(file, lines.join("\n"));
       await reloadIdea(iv);
@@ -3695,8 +3802,8 @@ describe("desktop client on a Research OS folder", () => {
    * app://skills-hub, as the Human Owner chose it from
    * os-ui/mockups/step2/skills.html: top C, panel 1, and today's three small
    * faults kept (Q4). Its toggle clicks are on copy-form fixtures' installs
-   * (skillsFixtures): one in this copy's .claude/skills and one in a fixture
-   * project's, each checked to be inside the copy first; no test clicks any
+   * (skillsFixtures): one in this workspace's .claude/skills and one in a fixture
+   * project's, each checked to be inside the workspace first; no test clicks any
    * other install.
    */
   interface SnapInstall {
@@ -3875,13 +3982,13 @@ describe("desktop client on a Research OS folder", () => {
   });
 
   test("Skills: disable then enable the copy-form fixture's one install through app://skills-hub's handler; the files change, and the page shows it as today's did", SLOW, async () => {
-    // The one install this suite clicks: repo-claude, copy form, in this copy's own .claude/skills.
+    // The one install this suite clicks: repo-claude, copy form, in this workspace's own .claude/skills.
     const { store } = snapshot();
     const repoClaude = store.targets.find((t) => t.name === "repo-claude")!;
     assert.equal(repoClaude.path, join(workspace, ".claude", "skills"));
     const install = store.collections.find((c) => c.name === SKILLS_COLLECTION)!.skills.find((s) => s.name === COPIED_SKILL)!.installs!;
     assert.deepEqual(install.map((i) => [i.target, i.path, i.form, i.disabled]), [["repo-claude", copiedInstall(), "copy", false]]);
-    assert.ok(copiedInstall().startsWith(workspace + sep), "inside the copy");
+    assert.ok(copiedInstall().startsWith(workspace + sep), "inside the workspace");
     // The global targets resolve in the suite's throwaway home, not the real one (isolatedHome); none is clicked.
     const globals = store.targets.filter((x) => x.scope === "global");
     assert.equal(globals.length, 3);
@@ -3930,7 +4037,7 @@ describe("desktop client on a Research OS folder", () => {
         [`project-claude:${mine}`, at(mine), "copy", false],
       ].sort(),
     );
-    for (const project of [mine, other]) assert.ok(at(project).startsWith(join(workspace, "projects-folder") + sep), `inside the copy: ${at(project)}`);
+    for (const project of [mine, other]) assert.ok(at(project).startsWith(join(workspace, "projects-folder") + sep), `inside the workspace: ${at(project)}`);
     const theirs = readFileSync(join(at(other), "SKILL.md"), "utf8");
     const untouched = () => {
       assert.equal(readFileSync(join(at(other), "SKILL.md"), "utf8"), theirs, `${other}'s install is as it was`);
@@ -4207,11 +4314,13 @@ describe("desktop client on a Research OS folder", () => {
     const { sh } = await openSkills();
     const status = (url: string, init?: RequestInit) => sh.evaluate(async ([u, i]) => (await fetch(u, i)).status, [url, init] as const);
     const rel = (p: string) => `./_os/files?path=${encodeURIComponent(p)}`;
+    // Every refused file is there in the workspace (FRONTEND_FILE by frontendFixture), so each 404 is a refusal.
+    for (const there of ["AGENTS.md", FRONTEND_FILE]) assert.ok(existsSync(join(workspace, ...there.split("/"))), there);
     assert.deepEqual(
       {
         snapshot: await status(rel("os-ui/frontend/public/state.json")),
         agents: await status(rel("AGENTS.md")),
-        index: await status(rel("os-ui/frontend/index.html")),
+        index: await status(rel(FRONTEND_FILE)),
         listing: await status(`./_os/list?path=${encodeURIComponent("os-ui/frontend/public")}`),
         plain: await status("/api/skills-hub/toggle", { method: "POST", headers: { "Content-Type": "text/plain" }, body: "{}" }),
         get: await status("/api/skills-hub/toggle"),
@@ -4258,10 +4367,10 @@ describe("desktop client on a Research OS folder", () => {
     for (let i = 0; i < 50 && !canary(await consoleLog()); i++) await page.waitForTimeout(100);
     assert.ok(canary(await consoleLog()), "a CSP violation inside Skills Hub's frame is seen");
     // Another origin's POST to the toggle never reaches the handler. The request it sends is a real one: from
-    // Skills Hub's own frame, the same body disables the copy's install (inside the copy), and it is enabled again.
+    // Skills Hub's own frame, the same body disables the copy's install (inside the workspace), and it is enabled again.
     // That answer's time bounds how long the handler would take, so the wait below cannot end before it would act.
     const skillFile = join(copiedInstall(), "SKILL.md");
-    assert.ok(skillFile.startsWith(join(workspace, ".claude", "skills") + sep), "inside the copy");
+    assert.ok(skillFile.startsWith(join(workspace, ".claude", "skills") + sep), "inside the workspace");
     const body = JSON.stringify({ skill: COPIED_SKILL, collection: SKILLS_COLLECTION, target: "repo-claude", enable: false });
     const own = async (enable: boolean) =>
       sh.evaluate(
@@ -4520,8 +4629,8 @@ describe("desktop client without a usable folder", () => {
 
 /* ------------------------------------------------------------------------------------------------------------------
    The first-run screens (design §6 S1, S2, S3, S6; the mockup os-ui/mockups/step3/workspace.html). Each case has its
-   own launch with no workspace open (a saved folder that does not exist), its own userData, sessions, throwaway home,
-   and targets in its own temporary folder. The folder chooser is stubbed in the main process; the trust question is
+   own launch with no workspace open (no folder named, an empty userData), its own sessions, throwaway home, and
+   targets in its own temporary folder. The folder chooser is stubbed in the main process; the trust question is
    counted there; and no `uv python install` ever runs (refuseFetch), so a missing pinned Python fails a case.
    ------------------------------------------------------------------------------------------------------------------ */
 
@@ -4535,22 +4644,25 @@ interface FirstRun {
 }
 
 /**
- * A launch with no workspace open. `creates`: a case that Creates, so first uv's own Python of the pin must be in the
- * suite's uv folder (requireManagedPython, which fails the case by name), and that folder is given to the launch.
- * `env` comes last: a case's own UV_PYTHON_INSTALL_DIR wins.
+ * A launch with no workspace open: no `--workspace` (no launch passes one), no OS_CLIENT_WORKSPACE (removed from the
+ * suite's own environment too), and an empty userData, so nothing is saved. `unusable`: OS_CLIENT_WORKSPACE names a
+ * folder that does not exist instead, whose sentence Welcome shows. `creates`: a case that Creates, so first uv's own
+ * Python of the pin must be in the suite's uv folder (requireManagedPython, which fails the case by name), and that
+ * folder is given to the launch. `env` comes last: a case's own UV_PYTHON_INSTALL_DIR wins. `dirs[0]` is a temporary
+ * folder for the case's own folders; `dirs[1]` is the userData.
  */
-async function launchFirstRun(options: { creates?: boolean; env?: Record<string, string> } = {}): Promise<FirstRun> {
+async function launchFirstRun(options: { creates?: boolean; unusable?: boolean; env?: Record<string, string> } = {}): Promise<FirstRun> {
   const pythons: Record<string, string> = {};
   if (options.creates) {
     requireManagedPython();
     pythons.UV_PYTHON_INSTALL_DIR = uvPythonDir()!;
   }
-  const gone = join(tempDir("os-client-gone-"), "my-workspace");
+  const place = tempDir("os-client-first-run-");
   const userData = tempDir("os-client-data-");
   const sessions = tempDir("os-client-sessions-");
   const uvPath = tempDir("os-client-uvpath-");
   const { app, page, logs } = await launch({
-    OS_CLIENT_WORKSPACE: gone,
+    OS_CLIENT_WORKSPACE: options.unusable ? join(place, "my-workspace") : undefined,
     OS_CLIENT_USER_DATA: userData,
     OS_HARNESS_SESSIONS: sessions,
     // The stand-in agents, for the check's agent rows and any turn: no real agent CLI ever runs.
@@ -4564,7 +4676,7 @@ async function launchFirstRun(options: { creates?: boolean; env?: Record<string,
   const home = throwawayHome!;
   await refuseFetch(app, uvPath);
   await page.getByTestId("desktop-welcome").waitFor({ timeout: 60_000 });
-  return { app, page, logs, home, dirs: [dirname(gone), userData, sessions, home, uvPath] };
+  return { app, page, logs, home, dirs: [place, userData, sessions, home, uvPath] };
 }
 
 /**
@@ -4875,10 +4987,38 @@ async function doctorAnswers(app: ElectronApplication, report: DoctorReport): Pr
 }
 
 describe("desktop client's first run: Welcome, New workspace, and the File menu", () => {
-  test("S1: each blocker disables New workspace… with its own sentence and link; Open a workspace… is disabled only without Python", SLOW, async () => {
+  test("S1 with no folder named and none saved: the development build shows Welcome and opens nothing, though its checkout has the three markers", SLOW, async () => {
+    // The checkout the suite runs from has the client's three markers (the product's has them, and this repository is a
+    // workspace besides), so a development run that fell back to its own checkout would open it here instead.
+    for (const marker of MARKERS) assert.ok(existsSync(join(REPO, ...marker.split("/"))), `the checkout has ${marker}`);
     let run: FirstRun | undefined;
     try {
       run = await launchFirstRun();
+      const { app, page, logs } = run;
+      if (process.env.OS_CLIENT_E2E_EXECUTABLE === undefined) {
+        const appPath = await app.evaluate(({ app: electronApp }) => electronApp.getAppPath());
+        assert.equal(realpathSync.native(appPath), realpathSync.native(CLIENT), "the development build runs from this checkout's os-ui/client");
+      }
+      const card = welcomeCard(page);
+      await card.getByRole("heading", { name: "Start with a workspace", level: 1 }).waitFor();
+      const info = await page.evaluate(() => window.osDesktop!.info());
+      assert.deepEqual({ workspace: info.workspace, problem: info.workspaceProblem }, { workspace: null, problem: null }, "no folder open, and none named to report");
+      for (const sentence of ["is not a Research OS folder", "does not exist or is not a folder."]) {
+        assert.equal(await card.getByText(sentence).count(), 0, sentence);
+      }
+      const settingsFile = join(run.dirs[1]!, "settings.json");
+      const saved = existsSync(settingsFile) ? (JSON.parse(readFileSync(settingsFile, "utf8")) as { workspace?: string | null; recentWorkspaces?: string[] }) : {};
+      assert.deepEqual({ workspace: saved.workspace ?? null, recent: saved.recentWorkspaces ?? [] }, { workspace: null, recent: [] }, "nothing saved");
+      assert.equal(/workspace .*; python: /.test(logs.join("")), false, "the log has no line of a workspace opened");
+    } finally {
+      await closeFirstRun(run);
+    }
+  });
+
+  test("S1: each blocker disables New workspace… with its own sentence and link; Open a workspace… is disabled only without Python", SLOW, async () => {
+    let run: FirstRun | undefined;
+    try {
+      run = await launchFirstRun({ unusable: true });
       const { app, page } = run;
       const card = welcomeCard(page);
       const newButton = card.getByRole("button", { name: "New workspace…", exact: true });

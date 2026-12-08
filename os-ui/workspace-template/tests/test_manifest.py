@@ -5,7 +5,6 @@ Run as CI does: uv run --no-project --python 3.12 -- python -m unittest discover
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import shutil
@@ -26,8 +25,9 @@ class CopiesTest(unittest.TestCase):
 
     def test_the_example_copies_its_idea_file_and_nothing_else(self):
         """Added in PR 7: a file added to example.copies goes into every workspace with the example, and into the
-        installer; only the idea file may be there."""
-        self.assertEqual(self.m["example"]["copies"], [s.IDEA])
+        installer; only the idea file may be there. Changed in PR 9: from its place in a workspace to its source
+        beside the example's folder in this template."""
+        self.assertEqual(self.m["example"]["copies"], {s.IDEA: s.IDEA_SOURCE[len(s.TEMPLATE_REL) + 1:]})
 
     def test_the_lists_are_sorted_and_disjoint(self):
         self.assertEqual(self.copies, sorted(set(self.copies)))
@@ -306,7 +306,8 @@ class EntryCheckTest(unittest.TestCase):
             "a short commit": lambda data: data["example"].update({"commit": "d38c161"}),
             "an author without an address": lambda data: data["example"].update({"author": "Someone"}),
             "a date that is not seconds and a zone": lambda data: data["example"].update({"date": "2026-11-26"}),
-            "copies not a list": lambda data: data["example"].update({"copies": "ideas/x.md"}),
+            "copies not a map": lambda data: data["example"].update({"copies": "ideas/x.md"}),
+            "copies a list as before PR 9": lambda data: data["example"].update({"copies": ["ideas/x.md"]}),
         }
         for name, change in cases.items():
             with self.subTest(case=name):
@@ -320,22 +321,23 @@ class EntryCheckTest(unittest.TestCase):
         self.assertEqual((reason, detail["rule"]), ("bad-manifest", "dotdot"))
 
     def test_the_example_files_are_not_read_without_the_example(self):
-        """A source with none of the example's files (the import kit's default export has no idea file) builds a
-        plan without it; asking for the example there is refused as a missing copy."""
-        self.assertFalse((self.src / s.IDEA).exists())
+        """A source with none of the example's files (this one has only the manifest's copies and the template's
+        own files) builds a plan without it; asking for the example there is refused as a missing copy, named by
+        its source (changed in PR 9: the source is no longer the copy's own path)."""
+        self.assertFalse((self.src / s.IDEA_SOURCE).exists())
         _, plan = self.plan()
         self.assertIsNone(plan.example)
         module = s.load_module(self.script, f"new_workspace_ex_{id(self)}")
         with self.assertRaises(module.Refused) as caught:
             module.read_plan(self.script, "nanochat_cpu")
-        self.assertEqual((caught.exception.reason, caught.exception.detail), ("bad-manifest", {"entry": s.IDEA, "rule": "missing"}))
+        self.assertEqual((caught.exception.reason, caught.exception.detail), ("bad-manifest", {"entry": s.IDEA_SOURCE, "rule": "missing"}))
         with self.assertRaises(module.Refused) as caught:
             module.read_plan(self.script, "another")
         self.assertEqual(caught.exception.reason, "unknown-example")
 
     def test_an_edition_must_replace_a_stub_and_the_example_folder_must_hold_nothing_else(self):
-        (self.src / "ideas").mkdir()
-        shutil.copy2(s.ROOT / "os-ui/workspace-template/stubs/ideas/log.md", self.src / s.IDEA)  # any file will do here
+        (self.src / s.IDEA_SOURCE).parent.mkdir()
+        shutil.copy2(s.ROOT / "os-ui/workspace-template/stubs/ideas/log.md", self.src / s.IDEA_SOURCE)  # any file will do here
 
         def check(change, rule, entry):
             s.edit_manifest(self.src, change)
@@ -349,6 +351,20 @@ class EntryCheckTest(unittest.TestCase):
               "edition-not-a-stub", "memory/other.md")
         check(lambda data: data["example"].update({"stubs": original["stubs"], "path": "projects-folder/templates"}),
               "file-and-folder", "projects-folder/templates")
+
+    def test_an_example_copy_at_a_path_the_workspace_already_gets_is_refused(self):
+        """Added in PR 9: an example's copy is written as a stub is, from its source in this folder, so one at the
+        path of a stub, of a stub its edition replaces, or of a copy is refused as a duplicate, never written over it."""
+        (self.src / s.IDEA_SOURCE).parent.mkdir()
+        shutil.copy2(s.ROOT / "os-ui/workspace-template/stubs/ideas/log.md", self.src / s.IDEA_SOURCE)  # any file will do here
+        source = s.IDEA_SOURCE[len(s.TEMPLATE_REL) + 1:]
+        for dest in ("ideas/log.md", "ideas/index.md", "os-harness/core.py"):
+            with self.subTest(dest=dest):
+                s.edit_manifest(self.src, lambda data: data["example"].update({"copies": {dest: source}}))
+                module = s.load_module(self.script, f"new_workspace_dup_{id(self)}_{dest.replace('/', '_')}")
+                with self.assertRaises(module.Refused) as caught:
+                    module.read_plan(self.script, "nanochat_cpu")
+                self.assertEqual((caught.exception.reason, caught.exception.detail), ("bad-manifest", {"entry": dest, "rule": "duplicate"}))
 
     def test_a_script_outside_os_ui_workspace_template_refuses(self):
         moved = self.tmp / "elsewhere" / "workspace-template"
@@ -398,7 +414,8 @@ class StubTest(unittest.TestCase):
     def test_no_file_a_workspace_gets_from_this_folder_has_a_name_a_packager_drops(self):
         """Added in PR 7: electron-builder's folder copy drops files named .gitkeep or .DS_Store, so none may be a
         source the installer carries (the desktop client's installer check holds the same rule)."""
-        sources = [*self.m["copies"]["files"], *self.m["example"]["copies"], *self.m["stubs"]["files"].values(), *self.m["example"]["stubs"].values()]
+        sources = [*self.m["copies"]["files"], *self.m["example"]["copies"].values(), *self.m["stubs"]["files"].values(),
+                   *self.m["example"]["stubs"].values()]
         self.assertEqual([rel for rel in sources if rel.split("/")[-1] in (".gitkeep", ".DS_Store")], [])
 
     def test_stub_links_resolve_inside_the_new_workspace(self):
@@ -417,40 +434,6 @@ class StubTest(unittest.TestCase):
             with self.subTest(stub=dest):
                 self.assertEqual([word for word in forbidden if word in text], [])
                 self.assertEqual([name for name in others if re.search(rf"`{re.escape(name)}`|/{re.escape(name)}/", text)], [])
-
-    def test_the_kit_rehearsal_stubs_have_the_same_shape(self):
-        """The template's stubs are the source of truth for a workspace's shape; the import kit's rehearsal
-        stubs (a placeholder workspace with the example) must keep the same headings, tables, and defaults."""
-        kit = s.KIT / "rehearsal-workspace"
-        if not kit.is_dir():
-            self.skipTest("os-build/import/rehearsal-workspace/ is absent (the import kit stays in the workspace repository)")
-        kit_stubs = {p.relative_to(kit).as_posix(): p.read_text(encoding="utf-8") for p in kit.rglob("*") if p.is_file()}
-        ours = {dest: data.decode("utf-8") for dest, data in self.stubs.items()}
-        self.assertEqual(sorted(set(kit_stubs) - set(ours)), [], "a kit stub with no template stub")
-
-        def headings(text, marks="#"):
-            return [line for line in text.splitlines() if re.match(rf"^{marks} ", line)]
-
-        def table_heads(text):
-            lines = text.splitlines()
-            return [(lines[i], lines[i + 1]) for i in range(len(lines) - 1)
-                    if lines[i].startswith("|") and re.match(r"^\|(---\|)+$", lines[i + 1])]
-
-        def policy(text):
-            section = text.split("## Research Policy", 1)[1].split("\n## ", 1)[0]
-            return [tuple(cell.strip() for cell in line.split("|")[1:3]) for line in section.splitlines()[4:] if line.startswith("|")]
-
-        mem_kit, mem_ours = kit_stubs["memory/MEMORY.md"], ours["memory/MEMORY.md"]
-        self.assertEqual(headings(mem_ours, "##"), headings(mem_kit, "##"))
-        self.assertEqual(table_heads(mem_ours), table_heads(mem_kit))
-        self.assertEqual(policy(mem_ours), policy(mem_kit))
-        self.assertEqual(json.loads(ours["memory/paper-sources.json"]), json.loads(kit_stubs["memory/paper-sources.json"]))
-        self.assertEqual(headings(ours["projects-folder/index.md"]), headings(kit_stubs["projects-folder/index.md"]))
-        for rel in kit_stubs:
-            if rel.startswith("paper-wiki/"):
-                with self.subTest(stub=rel):
-                    self.assertEqual(headings(ours[rel], "#{1,2}"), headings(kit_stubs[rel], "#{1,2}"))
-                    self.assertEqual(s.relative_links(ours[rel]), s.relative_links(kit_stubs[rel]))
 
 
 if __name__ == "__main__":

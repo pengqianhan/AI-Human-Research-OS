@@ -54,8 +54,7 @@ Desktop client → a run → Artifacts), or build one yourself (below).
 1. Open **SuperResearch OS**. On first start it shows **Start with a
    workspace**: **New workspace…** makes one in a folder you choose (with the
    example project `nanochat_cpu` while its box is ticked), and **Open a
-   workspace…** opens one you have (the folder containing `AGENTS.md`). A
-   development run (`npm start`) opens its own clone instead.
+   workspace…** opens one you have (the folder containing `AGENTS.md`).
 2. A folder you open is confirmed once: the app runs that folder's scripts
    (the snapshot generator now; os-harness and skill scripts when you use
    them). A workspace the app made itself opens without that question.
@@ -84,21 +83,28 @@ packages on first use). Building also needs, unlike running the app:
 - [uv](https://docs.astral.sh/uv/getting-started/installation/), with the
   pinned Python already installed (`uv python install "$(cat ../../.python-version)"`):
   the build never downloads one and uses no other Python;
-- Git 2.45 or later, in a checkout whose `HEAD` holds the example project (a
-  clone of this repository does).
+- Git 2.45 or later, in a checkout whose `HEAD` holds the example project at
+  `os-ui/workspace-template/examples/nanochat_cpu/` (a clone of this
+  repository does).
 
 Both serve the workspace template the installer carries (below). A build
 that misses one stops with one line that names it.
 
 ```bash
 npm ci
-npm start                 # build, then open the app on this checkout
+npm start                 # build, then start the app (it opens no workspace by itself: below)
 npm test                  # unit tests (node --test); a file fails, named, after 10 min (see ../frontend/README.md, Tests)
 npm run typecheck
-npm run test:e2e          # Playwright end-to-end; on Linux: xvfb-run -a npm run test:e2e
+npm run test:e2e          # Playwright end-to-end on a workspace it builds (after npm run build); on Linux: xvfb-run -a npm run test:e2e
 npm run package           # installers for this OS into release/
 npm run package:dir       # unpacked app only (fast)
 ```
+
+A development run opens a workspace as an installed app does, never the
+checkout it runs from: the folder given as `npm start -- --workspace <folder>`,
+else the one in `OS_CLIENT_WORKSPACE`, else the folder opened last. With none
+it shows **Start with a workspace**; a folder opened there with **Open a
+workspace…** is the one later starts open.
 
 Per-OS installers: `npx electron-builder --mac dmg --arm64` (or `--x64`) on
 macOS, `--win nsis --x64` (or `--arm64`) on Windows, `--linux deb AppImage
@@ -296,7 +302,7 @@ Useful variables:
 | `OS_CLIENT_LOG_STDERR=1` | copy the log to stderr |
 | `OS_CLIENT_E2E_EXECUTABLE` | run the E2E suite against a packaged app (`release` = the unpacked one in `release/`) |
 | `OS_CLIENT_E2E_NO_SANDBOX=1` | tests only: start Electron with `--no-sandbox` (automatic as root) |
-| `OS_CLIENT_E2E_DEREFERENCE=1` | tests only: copy the workspace as the E2E suite does on Windows, links replaced by what they point at |
+| `OS_CLIENT_E2E_DEREFERENCE=1` | tests only: the E2E suite's workspace with its skill links replaced by copies of what they point at, as `new_workspace.py` writes them where links cannot be made |
 | `OS_CLIENT_E2E_TRACE=<file.zip>` | tests only: write a Playwright trace of the main E2E suite; the trace holds the whole launch environment, so keep it private and never upload one |
 
 The log is `<userData>/logs/main.log` (**Help → Show Log File**): where the
@@ -436,7 +442,18 @@ runner; `desktop.yml` runs it alone on every row. It gives its children
 `UV_PYTHON_PREFERENCE=only-managed` too, with an empty install folder, so a
 runner's Python on `PATH` cannot answer the find and the fetch runs.
 
-The end-to-end cases that Create need uv's own Python of the pin in the
+The end-to-end suite opens a workspace it builds itself, with the example,
+in a new folder under the temporary folder: the build's
+`out/workspace-template/` (so `npm run build` first), whose
+`new_workspace.py` it runs with `-I -B` and a throwaway home; with no
+repository beside that template, the example comes from its bundle. The
+suite reads no workspace of the checkout: what its cases need beyond a new
+workspace they write into the built one. From the checkout it reads only
+product files: the stand-in agents in `os-harness/tests/`, the plugins'
+fixtures, the Paper view's vendor list, and the pin; and one S1 case checks
+that the checkout's three markers exist, so that its Welcome shows a
+development run not falling back to the checkout it runs from. That build,
+and the end-to-end cases that Create, need uv's own Python of the pin in the
 folder `uv python dir` names in the suite's environment (or
 `UV_PYTHON_INSTALL_DIR`); without it they fail by name rather than skip. The
 suite pins itself to uv's own Python, and gives the app's find a `PATH` of

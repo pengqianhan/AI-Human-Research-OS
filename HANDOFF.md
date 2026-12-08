@@ -316,7 +316,10 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       workspace at the root (the generator: "memory/MEMORY.md not found"), and the
       end-to-end suite cannot start without one. The unit tests and the
       frontend's and client's builds and tests already pass there; with the
-      placeholder workspace everything passes (end-to-end 83 of 83). Also to
+      placeholder workspace everything passes (end-to-end 83 of 83). **From
+      PR 9 (below) the condition runs to its last line on the real import,
+      and the rehearsal mode and its placeholder workspace are gone from the
+      kit.** Also to
       mend before the import: 77 relative links in 25 exported files point at
       files that stay here (`HANDOFF.md`, `os-build/GOAL.md`, ADR-0003, and
       workspace files; the check lists them). The rename is in code (row "App
@@ -456,10 +459,13 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       from outside, and CI builds and checks a workspace with and without
       the example (row "Example project in a new workspace" in Decisions).
       A second agent attacked it in three passes; the pull request lists
-      them. **Until PR 9 moves the example,** a commit that changes a file
-      under `projects-folder/nanochat_cpu/` must set the new pin in the
+      them. **From PR 9 the example's source is the product's copy,**
+      `os-ui/workspace-template/examples/nanochat_cpu/`: a commit that
+      changes a file there must set the new pin in the
       [manifest](os-ui/workspace-template/manifest.json), or CI fails and
-      prints it (README, "When the example changes"). **A limit of both stages, closed on the Human Owner's word of
+      prints it (README, "When the example changes"). A commit to this
+      workspace's own `projects-folder/nanochat_cpu/` changes neither the
+      example nor its pin. **A limit of both stages, closed on the Human Owner's word of
       2026-12-02 (「Python 自己建空仓库」, pull request #83, merged):** when
       the target's parent is a folder another agent can write, a `.git`
       holding only a config, planted in the build folder, made `git init`
@@ -595,9 +601,8 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       check finishes during a run. **Fix round 4** closes the first three
       (the form is handed the record that opened it; a throw from the hook
       is logged and goes no further) and was checked by the directing
-      agent with no fifth attack pass. **Next for PR 8:** read CI at the
-      pushed tip, then the pull request leaves draft for the Human Owner
-      to merge. **Accepted by the Human Owner on 2026-12-06
+      agent with no fifth attack pass. **CI at `531c115`, the tip, was green on all
+      eight checks, read row by row; pull request #84 is merged.** **Accepted by the Human Owner on 2026-12-06
       (「按拟的来」):** the six sentences the mockup has none for, as the
       words module has them. **Waiting on the Human Owner from PR 8:**
       whether the failed-fetch sentence keeps "Check your internet
@@ -609,7 +614,67 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       end-to-end suite writes the unpackaged Electron's own preferences
       file, `~/Library/Preferences/com.github.Electron.plist`, whatever
       `HOME` is set to (found in the third pass; true of every such run
-      before it). Next,
+      before it).
+      **PR 9 (pull request #85, branch `step3-suite-workspaces`), on the
+      Human Owner's word of 2026-12-07 (「开始 PR 9」), in this repository's
+      order, built in three stages** (rows "PR 9: the example's product
+      copy", "The product's source as a workspace", and "Where the
+      product's `verify.sh` builds" in Decisions). *Stage 1:* the example
+      and its idea file have a byte copy under
+      [`os-ui/workspace-template/examples/`](os-ui/workspace-template/examples/),
+      which is what `new_workspace.py`, the client's build, and the import
+      read. It is a copy, not a move: this workspace's own
+      `projects-folder/nanochat_cpu/` and idea file are untouched, no
+      product file reads them any more, and taking them out of this
+      repository's tracking is W10, which waits for its own word. The
+      manifest's `example.copies` is now a map from a file's place in the
+      workspace to its source in the template folder. *Stage 2:* the
+      end-to-end suite builds the workspace it opens from the build's
+      `out/workspace-template` and the example's bundle, instead of copying
+      this checkout, and the packaged smoke pattern names three real cases
+      (its first alternative had matched none since a rename on 2026-11-22,
+      so the smoke ran two). **CI at `20f6665` (stages 1 and 2) was green
+      on all eight checks, read row by row:** 98 end-to-end cases on Linux
+      and macOS, 96 and the same two named skips on Windows, the smoke's
+      three cases by name on all six rows. *Stage 3:* a development run no
+      longer opens the checkout it sits in (with nothing named or saved it
+      shows Welcome; `checkoutOf` is gone, and no rule refuses the product's
+      source); the product's `verify.sh` edition builds a new workspace
+      under the temporary folder with `check_workspace.py` and checks the
+      brand copies, and has no paper-wiki or installed-skills check of its
+      own; the product's `ci.yml` edition reads no workspace at the root;
+      the import condition's script makes a disposable repository from the
+      export for the lines that need one; and the kit's rehearsal mode is
+      removed. **The import condition ran to `import condition: met` on the
+      real import at `c0ac442`, as written** but for two substitutions (each
+      `npm ci` replaced by a copy of `node_modules`, uv offline), end-to-end
+      99 of 99 inside it. **Attack pass (2026-12-08, at `6a516f9`):** 37
+      hostile `example.copies` manifests refused before anything is
+      written, every planted file in an export failed by name, every
+      mutation of the builder caught. It found that the condition had lost
+      its directly run workspace check (restored, in the disposable
+      repository, where `own-content` runs), that the README's `GIT`
+      variable was not read by the kit (removed; the README now says which
+      `git` runs and warns of the macOS shim), that `verify.sh` hid a
+      skipped check and left its folder on SIGQUIT (it prints skips and
+      traps QUIT), and that the product's `verify.sh` builds and runs a
+      workspace where another program that can write the temporary folder
+      can change it mid-run (stated in the script's header as its
+      precondition; row in Decisions, **to settle before the import**). The
+      attack pass did not run the end-to-end suite. **Found, not fixed, all
+      older than this pull request:** a hostile manifest's copy under
+      `paper-wiki/` is refused only at the render step, after writes that
+      are then removed; a FIFO in an export hangs `import_check.py`;
+      `check_workspace.py` ends in a traceback, after its FAIL line, when a
+      file the tree names is missing; a first-run end-to-end case that
+      never reaches Welcome leaves its app running; a signal `verify.sh`
+      does not trap (SIGPROF on macOS) leaves its folder. **For PR 11
+      (documents):** [CONTRIBUTING.md](CONTRIBUTING.md) is copied to the
+      product byte for byte, and two of its sentences (the installed-skills
+      check on Windows; committing `paper-wiki/viz.html`) are true only
+      here. **Next for PR 9:** read CI at the pushed tip, which is the only
+      evidence for stage 3 off macOS, then the pull request leaves draft.
+      Next,
       in this repository: step 3's remaining pull requests, each page after
       its mockup. Every step 3 pull request that adds or removes a product file
       updates [`os-build/import/manifest.json`](os-build/import/manifest.json)
@@ -742,7 +807,9 @@ packaged app's smoke run.
   floor, the ask bar's extra lines (in "Selected text on screen"), and how
   the Paper view reads. Next is the Human Owner's run of the client checklist
   in [os-ui/client/README.md](os-ui/client/README.md) on a fresh build of
-  `main` (`npm ci`, then `npm start`, in `os-ui/client`), which covers the
+  `main` (`npm ci`, then `npm start`, in `os-ui/client`; from PR 9 a
+  development run opens no workspace by itself, so open this repository
+  once with **Open a workspace…**), which covers the
   Code and Paper views, then S8. Step 2's Idea, Skeleton, and Assets views
   follow the alternatives the Human Owner chose in
   [`os-ui/mockups/step2/views.html`](os-ui/mockups/step2/views.html) (Step 2
@@ -1171,6 +1238,9 @@ and third-party plugins may not ship host-side code although Q29 said 「允许�
 | Installer carries the workspace template | On the Human Owner's word of 2026-12-01 (「开始 PR 7」) for design §7's PR 7. Defaults taken by the agents, reported, not yet confirmed: the build makes the example's bundle with uv and the pinned Python only, with no system-Python fallback, so building the client needs uv, that Python, and Git in a checkout; the project template's three `.gitkeep` files reach a workspace as stubs, because the packager drops that name from every folder it copies, so `--refresh` no longer restores them and `check_workspace.py`'s `own-content` lets a file holding only whitespace equal a tracked one; the Windows desktop rows check out with `core.autocrlf false` rather than a `.gitattributes` rule; the installer check holds bundles by place and every other file of `out/` to the file Git tracks, runs in the build's own job, and trusts code that runs during the build or the check (a separate job on a fresh checkout would not; not built); no rule about source maps inside the renderer's assets | Remove the template block in `scripts/build.mjs`, `scripts/workspace-template.ts` and `scripts/check-installer.ts` with their tests, the `extraResources` entry and the `files` exclusion in `electron-builder.yml`, the client step in `ci.yml` and in the kit's edition, and the template and installer steps in `desktop.yml`. The three stubs can stay, or return to the manifest's `copies` with their `stubs/` files removed |
 | Empty repository written by Python | On the Human Owner's word of 2026-12-02 (「Python 自己建空仓库」), chosen over passing only Git 2.55's `hook.reference-transaction.enabled=false`, which would have left Apple Git 2.54 open. No Git runs `init` for a new workspace, its example, or a project: [`project_git.py`](research-skills-hub/open-paper-skills/research-project-manager/scripts/project_git.py)'s `make_empty_repository` writes what a guarded `git init` writes, and the clean-init check still decides. Git is still found and held to 2.45 first, so the events, steps, and reasons keep their names. Defaults taken by the agents, reported, not yet confirmed: an entry already in the way is `git-not-clean` (`not-clean` for a project) and another refusal of the OS is `cannot-write` (`failed`); the reason texts that still say "Git" are left as they are; `init_command` stays as the oracle a test runs on every desktop row; on Windows the writer writes `symlinks = false` without probing and marks `.git` hidden, as Git for Windows 2.56.1 was seen to do on two CI rows. A second agent attacked it in two passes and could not make a program run; what it found beside the claim (a folder link can still end a build `done`, as before the change) is in the template README's Limits. | Restore the three `_run(init_command…)` calls (one in `project_git.py`, two in [`new_workspace.py`](os-ui/workspace-template/new_workspace.py)) and the known-limit test, and put the first sub-bullet back in the template README's Limits. |
 | PR 8 screens | Chosen by the Human Owner on 2026-12-02 from the revised clickable mockup [`os-ui/mockups/step3/workspace.html`](os-ui/mockups/step3/workspace.html), after each item was set out in full, by accepting its three recommendations (「全按推荐」). **The folder's place (F): C, warn.** Where the folder that will hold the new workspace is in a temporary folder or inside another workspace, the page shows a warning and Create stays enabled; nothing is refused for it. Not chosen: A (one line always, no check) and B (the same rule with Create disabled). **The Folder field: Choose… only.** The path comes from the app's own chooser and stays in the main process; the renderer never sends one. **The new sentences: as the mockup draws them** (those tagged "new" there), kept in one module, [`src/lib/newWorkspace.ts`](os-ui/frontend/src/lib/newWorkspace.ts). The directing agent's own defaults, for the pull request to list: the app's own Git below 2.45, when its version can be read, refuses before anything starts; the Python is the one `uv python find --no-project --no-config --system` names for the template's pin, started by the app itself with `-I -B` from an empty start folder under the app's user-data folder, so that no `.venv` above it answers, and uv may fetch the pin at Create; without uv, a system Python of 3.12 or later; on quit the app waits up to 30 s for a running build, then stops it. The warning sees only those two kinds of place: any other folder another program can write gets none. **Six sentences the mockup has none for** (a workspace made but not confirmed, or made somewhere else than chosen; a run that stopped after it began; a build folder that may remain; a place the app's own look refuses; a fetch of Python that failed): accepted as drafted on 2026-12-06 (「按拟的来」). **The directing agent's defaults, not in the mockup and adding no word** (fix round 3): after a load, New workspace shows by itself when a run is going or ended in a failure no page has shown; during a run the Open items are disabled and every other open is refused in the main process. | B is the same rule with Create disabled; the end-to-end tests' temporary targets then need a seam. Typing a path is one more argument on the bridge with its own checks in the main process. A sentence is a one-file edit in the words module. The two defaults are `opensByItself` in the frontend's `firstRun.ts` and `openRoutes` in the client's `workspace.ts`. |
+| PR 9: the example's product copy | On the Human Owner's word of 2026-12-07 (「开始 PR 9」) for design §7's PR 9, built in this repository's order. Defaults taken by the agents, reported, not yet confirmed: the example moves to `os-ui/workspace-template/examples/` as a **byte copy**, with its idea file beside it, because the Human Owner's own `projects-folder/nanochat_cpu/` and idea file leave this repository's tracking only at W10, on its own word; until then the 74 files are tracked twice, and a commit to the workspace's own copy changes neither the example nor its pin. The template manifest's `example.copies` is a map from place to source and its `format` stays 1 (only the scripts shipped beside it read it); an example copy at a path the workspace already gets is refused as `duplicate` (it was dropped silently). The end-to-end suite builds from the build's `out/workspace-template`, the folder the app itself uses, so the example comes from the bundle. The kit's rehearsal mode and placeholder workspace are removed, as the counterpart here of the design's "the transitional workspace leaves the root" | Delete `os-ui/workspace-template/examples/` and point `example.source` and `example.copies` back at the workspace's paths (commits `ec6fd7c`, `e599693`); for the rehearsal mode, revert `6a516f9` |
+| The product's source as a workspace | Asked on 2026-12-07 with both options in full; the Human Owner chose 「仍能手动打开」. PR 9 only removes the development run's fallback to the checkout it sits in (design §5.7's option B). The design's default, option A (any folder holding `os-ui/client/package.json` is refused with "This is the SuperResearch OS source, not a workspace"), is **not built**: this repository holds that file until the product's files leave it (W-R), so the rule would refuse the Human Owner's own workspace for that whole stretch, which the design did not say. Until the rule lands, the product's own checkout opened by hand opens as a workspace with nothing in it and no clear refusal | Add the one rule to `missingMarkers` in `os-ui/client/src/main/workspace.ts` with its cases, when the product's files leave this repository (W-R) or in the product repository once no workspace holds the client's source |
+| Where the product's `verify.sh` builds | Default taken by the directing agent on 2026-12-08, put to the Human Owner the same day and **not yet answered; to settle before the import** (the edition runs nowhere until then). The product's `verify.sh` builds and checks its new workspace in a new folder under the temporary folder, with the precondition in its header: the result is evidence only where nobody else writes that folder, else run it with `TMPDIR` naming a folder only you write. The attack pass showed a program that can write the temporary folder changing the workspace's generator mid-run, three times of three, with the check still passing. Kept because the workspace template's tests and the end-to-end suite have built and run workspaces under the temporary folder since before PR 9, so moving this one check does not remove the exposure. The alternative offered (「改到仓库内」): build in an ignored folder inside the product's checkout | Build under an ignored folder of the checkout instead: a line in the product's `.gitignore` edition, and a check that `new_workspace.py` accepts a target inside its source |
 
 ## Deviations from the original plan
 
