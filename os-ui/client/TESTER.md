@@ -29,8 +29,8 @@ The app has no model of its own: the agent's work runs on **your own** Claude Co
 
 ## The steps
 
-Nobody has yet run steps 4 to 8 end to end with a real agent, and the example has run only on
-Windows. Where the screen differs from "you should see", please note it.
+Steps 4 to 8 are new and have had little testing with a real agent, and the example has been
+timed only on Windows. Where the screen differs from "you should see", please note it.
 
 1. Open the app. You should see **Start with a workspace** and, under **Prerequisites**, a row per
    thing it needs; Claude Code and Codex read "Checked once a workspace is open." for now.

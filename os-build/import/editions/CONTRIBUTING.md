@@ -58,7 +58,8 @@ failure.
 On Windows, a checkout with `core.autocrlf=true` fails the installer check,
 which holds each file to the bytes Git tracks
 ([os-ui/client/README.md](os-ui/client/README.md), "The installer check").
-Clone with `git clone -c core.autocrlf=false`, or rely on CI for that check.
+Turn `core.autocrlf` off before you clone, as the desktop workflow does on
+Windows, or rely on CI for that check.
 
 ## Conventions
 

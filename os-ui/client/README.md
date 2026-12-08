@@ -677,6 +677,7 @@ what you saw.
 ```text
 os-ui/client/
   DESIGN.md              # plan and settled design
+  TESTER.md              # the sheet a tester gets with an installer
   electron-builder.yml   # packaging targets per OS
   scripts/build.mjs      # frontend build + esbuild bundles → out/
   scripts/workspace-template.ts  # assembles out/workspace-template/; the rows' probes
