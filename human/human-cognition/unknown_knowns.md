@@ -20,7 +20,7 @@ timestamp: 2026-07-04T00:00:00+12:00
 - cog-20261122-001 - Reading surface before conversation: for the desktop layout, chose the document-first mockup over the conversation-centred one the agent recommended; low confidence.
 - cog-20261126-001 - OpenResearch as the worked example for product mechanics: when a mechanism is open (the Git binding, the bundled demo, whether the app commits), points the agent to how OpenResearch does it, while keeping the decision their own.
 - cog-20261127-002 - The product is its code, not its paper trail: a file belongs in the product repository only if building, running, or understanding the app needs it; planning, history, and superseded artifacts stay out or are deleted.
-- cog-20261127-003 - One name everywhere: when the app was renamed, had the address no user sees renamed too, against the agent's advice to keep it for a smaller change; since 2026-11-30 also a fix found to be needed in another component; medium confidence.
+- cog-20261127-003 - One name everywhere: when the app was renamed, had the address no user sees renamed too, against the agent's advice to keep it for a smaller change; since 2026-11-30 also a fix found to be needed in another component, and since 2026-12-09 a known loose end mended before the import instead of after; medium confidence.
 - cog-20261130-001 - A safeguard has to buy more than it costs: withdrew a protection they had ordered the same day, once a test showed its gain was narrower and it added cost elsewhere; low confidence.
 
 ## Entries
@@ -219,19 +219,20 @@ timestamp: 2026-07-04T00:00:00+12:00
 - content: When a thing is renamed, the human wants the new name to hold in the parts nobody sees as well as the parts shown, and counts that consistency as worth a larger change. The agent had weighed only who would see the old name and how many lines the change touches. The same holds for a fix: told that a flaw just fixed in one component is also in another, they have it fixed there too rather than leave a known gap.
 - source: inferred
 - confidence: medium
-- evidence: 2026-11-27, choosing from the rename mockup, the human accepted every recommendation except one. The mockup proposed keeping the app's internal address, because it touches 112 lines and no user sees it; they answered 「应用内部地址也改为app://superresearch-os 吧，这样可以保持一致性」. At a moment when the change was still free (nobody had the app installed). Later the same day, asked about the two internal names the rename had left (a shell marker and the client name sent to Codex), they answered 「都改名」. 2026-11-30, told that the desktop client ran the same macOS `/usr/bin` shim the skill and the harness had just stopped running, and asked whether to change it as well, they answered 「要，一并改」.
+- evidence: 2026-11-27, choosing from the rename mockup, the human accepted every recommendation except one. The mockup proposed keeping the app's internal address, because it touches 112 lines and no user sees it; they answered 「应用内部地址也改为app://superresearch-os 吧，这样可以保持一致性」. At a moment when the change was still free (nobody had the app installed). Later the same day, asked about the two internal names the rename had left (a shell marker and the client name sent to Codex), they answered 「都改名」. 2026-11-30, told that the desktop client ran the same macOS `/usr/bin` shim the skill and the harness had just stopped running, and asked whether to change it as well, they answered 「要，一并改」. 2026-12-09, asked whether 26 links and three addresses in the product that still pointed at the workspace repository should be mended before the import or in the product's first pull request after it, with the agent recommending after (one pull request and one nine-minute rerun fewer) and each option's cost stated, they answered 「导入前先改」.
 - created: 2026-11-27
-- last_updated: 2026-11-30
+- last_updated: 2026-12-09
 - status: active
 - domain: naming and fixes in the Research OS product
-- scope: Identifiers derived from the product's name, at a rename made before anyone depends on the old ones. No claim about renames that would break installed copies or stored data, or about names outside the product. For fixes: a flaw already fixed elsewhere in the product, offered as one further change. No claim that every such fix is kept whatever it costs: see cog-20261130-001.
+- scope: Identifiers derived from the product's name, at a rename made before anyone depends on the old ones. No claim about renames that would break installed copies or stored data, or about names outside the product. For fixes: a flaw already fixed elsewhere in the product, offered as one further change. Since 2026-12-09 also a known loose end ahead of a first appearance (the product repository's first commit), where mending it first cost one more pull request and a rerun. No claim that every such fix is kept whatever it costs: see cog-20261130-001.
 - evidence_type: explanation
-- last_verified: 2026-11-30
+- last_verified: 2026-12-09
 - freshness: current
 - responsibility_relevance:
   - When a rename leaves an internal identifier on the old name, put it to the human as a choice with its cost, and do not recommend keeping it on the ground that it is invisible.
   - Expect "rename" for such leftovers unless the cost is real, and say what the cost is.
   - When a fix leaves the same flaw in another component, name it and ask; expect "fix it there too".
+  - When a known loose end can be closed before or after a first release, import, or publication, state both with their costs and do not assume the cheaper order: once, the human paid for closing it first.
 - related:
   - [cog-20261127-002](unknown_knowns.md#cog-20261127-002-the-product-is-its-code-not-its-paper-trail)
   - [cog-20261130-001](unknown_knowns.md#cog-20261130-001-a-safeguard-has-to-buy-more-than-it-costs)
