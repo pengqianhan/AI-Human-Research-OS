@@ -15,7 +15,7 @@ folder; it creates no repository and pushes nothing.
 | [export.py](export.py) | Writes the product tree from `--commit` into `--dest` |
 | [import_check.py](import_check.py) | Checks a written tree against the commit and the manifest, reports relative links whose target did not come along, and searches it for personal data |
 | [importkit.py](importkit.py) | Code the two scripts share |
-| [editions/](editions/) | The product editions of the six split files |
+| [editions/](editions/) | The product editions of the seven split files |
 
 ## What the export holds
 
