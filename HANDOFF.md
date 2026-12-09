@@ -812,9 +812,10 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       (`95bfb5d`).
       **The product stands alone, on the Human Owner's word of 2026-12-09**
       (row "The product stands alone" in Decisions). The product
-      repository's first pull request (a draft, branch `stand-alone`, two
-      commits on `7ebcf20`) does it: the 26 lines in 12 files that cited
-      this repository keep their fact and lose the citation (the name stood
+      repository's first pull request (branch `stand-alone`, two commits
+      on `7ebcf20`; merged by the Human Owner on 2026-12-09, merge commit
+      `f572a44`) did it: the 26 lines in 12 files that cited this
+      repository keep their fact and lose the citation (the name stood
       31 times on 30 lines in 14 files; the four lines left are sample
       labels in two mockups, put to the Human Owner); the README's line
       naming the source commit and `os-ui/README.md`'s paragraph on this
@@ -825,8 +826,13 @@ below). GOAL.md §3's table is left as its 2026-07-04 snapshot and says so.
       workspace template's unit suites (15 and 245 tests), a link check of
       the changed documents (the same 171 relative links, the same targets),
       and the searches for the name and for personal data in the added
-      lines, the commit messages, and the pull request's text. Its CI has
-      not been read. The first commit and its message stay as they are
+      lines, the commit messages, and the pull request's text. Its CI was
+      read once before the merge, on the Human Owner's word (「读 CI」):
+      `checks` and the six desktop rows passed at `cd2aab5`, no row's log
+      holds a `not ok` line, and every row's test counts equal the first
+      CI's. The runs the merge started on the product's `main` were in
+      progress when this was written and have not been read. The first
+      commit and its message stay as they are
       (「在产品仓库改」), so the product's history still says where it was
       imported from. **From that pull request's merge, the product's open
       work and decisions are recorded in its own `HANDOFF.md`, not here**;
