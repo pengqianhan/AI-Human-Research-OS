@@ -160,8 +160,9 @@ repository, `SuperResearch-OS`, under the same GitHub account as this one. It
 was imported from this repository without history. The copies here, under
 `os-ui/`, `os-harness/`, and the five skills the app ships, are no longer
 where it is developed and will be removed; this repository stays its owner's
-research workspace and keeps the plans and the record
-([HANDOFF.md](HANDOFF.md)).
+research workspace and keeps the plans and the record up to the import
+([HANDOFF.md](HANDOFF.md)). From the import on, the app's repository keeps
+its own.
 
 Decision records: [ADR-0003](docs/adr/0003-subscription-cli-harness.md)
 (subscription-CLI harness), [ADR-0004](docs/adr/0004-root-agent-as-skill.md)
