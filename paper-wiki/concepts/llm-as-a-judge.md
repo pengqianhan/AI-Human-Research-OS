@@ -5,7 +5,7 @@ description: Using a language model to score, rank, or select other model output
 tags:
 - evaluation
 - llm-agents
-timestamp: 2026-11-30T00:00:00Z
+timestamp: 2026-12-11T00:00:00Z
 ---
 
 # Definition
@@ -67,6 +67,7 @@ LLM-as-a-judge uses a language model as the evaluator of candidate outputs — s
 * [TwinLab-Bench](../papers/2611.26248.md) - a DeepSeek-flash judge agent scores lab reports against hidden later records, citing report text or request numbers per rubric item and re-checking full-credit core items twice; swapping in Opus 5.5 agrees on pass in 19 of 20 runs (kappa 0.83).
 * [AgentRoboCritic](../papers/2611.26613.md) - VLM critics judge each robot action's outcome and failure mode from frames, the task goal and the agent's local intent; GPT-6 Astra agrees best with 400 human labels (kappa 0.600 on failure mode) and labels the analysis set, and a LoRA-tuned Muse-Glimmer-30B trained on its labels reaches 74.24% failure-mode accuracy at over 30 times lower cost.
 * [Agent Learning from Single-Feedback Deployment Experience](../papers/2611.35765.md) - three judge roles: Gemma4-31B-IT with a hidden rubric simulates the user, and the frozen 4B base model writes a rubric from the live attempt and feedback, then scores reruns against it (median of three); within-group Spearman correlation with the external judge is 0.816 with the feedback anchor and 0.677 without.
+* [TWMI-Bench](../papers/2612.13699.md) - an LLM judge scores answer accuracy and an MLLM judge scores trajectory intent and step correctness; the trajectory judge (Qwen3.5-397B-A17B, also an evaluated model) reaches Pearson r = 0.832 with humans on 300 trajectories.
 
 # Notes
 

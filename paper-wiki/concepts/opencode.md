@@ -7,7 +7,7 @@ tags:
 - coding-agents
 - agent-harness-engineering
 - agent-harness
-timestamp: 2026-11-23T00:00:00Z
+timestamp: 2026-12-11T00:00:00Z
 ---
 
 # Definition
@@ -25,6 +25,7 @@ OpenCode (OpenCode Contributors, 2025) is an open-source coding-agent framework 
 * [SparseRead](../papers/2608.22237.md) - one of three frameworks (v1.17.14) in the portability test, connected through a thin plugin adapter; median token reduction 65.2% across six models.
 * [Intent Contracts](../papers/2611.24025.md) - all three authorization interfaces (blind review, intent-visible review, contract execution) and the reference conditions are one OpenCode plugin sharing models, planner prompts and logging; the plugin's file-tool checks enforce declared write prefixes, but shell writes are not confined.
 * [Freehand](../papers/2612.02442.md) - one of the harnesses Freehand is compared against.
+* [OpticsLab](../papers/2612.13082.md) - runs GLM-5.3 in OpenCode with only the laboratory tools exposed.
 
 # Notes
 

@@ -6,7 +6,7 @@ tags:
 - agent-benchmarks
 - agent-evaluation
 - behavioral-evaluation
-timestamp: 2026-11-30T00:00:00Z
+timestamp: 2026-12-11T00:00:00Z
 ---
 
 # Scope
@@ -48,6 +48,9 @@ This topic tracks papers where the main object is *measurement* of LLM agents: n
 * [GUI-JEV](../papers/2611.35786.md) - OSWorld-JEV: 129 desktop tasks in six categories, each with a native evaluator and an execution-verified solution that needs no typing, reported with per-step time; the authors' model trains on about 100,000 examples from the same task family.
 * [OS-Omni](../papers/2611.34232.md) - a versioned cross-platform benchmark (Windows, Ubuntu, macOS, iOS, Android, Web, plus desktop-phone workflows) that checks durable final state rather than screenshots.
 * [Fantastic ML Discoveries](../papers/2612.03329.md) - an expert-verified benchmark of 48 ML research tasks; frontier agents often beat the human state of the art, mostly by adding breadth rather than depth.
+* [OpticsLab](../papers/2612.13082.md) - grades laboratory episodes deterministically against hidden simulator state and requires a calibrated error bar on every claim; the top-model ranking reverses when the calibration threshold is relaxed.
+* [Spec2Repo](../papers/2612.13254.md) - 150 repository-generation tasks graded per capability through the public interface only; the best configuration passes 91.9% of tests but delivers 73.2% of capabilities and resolves 13 tasks.
+* [TWMI-Bench](../papers/2612.13699.md) - 1,349 multi-image tasks under Direct, Tool, Tool Search, and Code protocols over 61 visual tools, with judge-scored trajectories that accept equivalent tools and reorderings; the best system reaches 62.86%.
 
 # Synthesis
 

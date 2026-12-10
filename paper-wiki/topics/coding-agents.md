@@ -6,7 +6,7 @@ tags:
 - coding-agents
 - software-engineering
 - agent-benchmarks
-timestamp: 2026-11-30T00:00:00Z
+timestamp: 2026-12-11T00:00:00Z
 ---
 
 # Scope
@@ -22,6 +22,7 @@ This topic tracks agents whose job is to change software: fixing, extending, or 
 * [RepoFactory](../papers/2611.21152.md) - 10,159 full-repository generation environments built from real Python projects and evolved with static proxies for coupling and scope; fine-tuning Qwen3.5-35B-A3B on teacher trajectories raises NL2Repo-Bench from 23.8 to 46.4.
 * [Maco-RL](../papers/2611.34703.md) - trains one 27B policy with RL on issue-resolution and multi-file feature-development tasks alongside terminal and office tasks (SWE-bench Verified 70.2 to 79.0 for Qwen3.8-27B), and documents agents fetching fixes with `git show` or copying target code from build directories and package caches until those leaks were removed.
 * [OpenGame](../papers/2604.18394.md) - an agentic coding framework for multi-file web games that reuses template families and a verified debugging protocol, scored by build health, visual usability, and intent alignment.
+* [Spec2Repo](../papers/2612.13254.md) - agents build a library from a behavioral specification and an empty workspace; 79.2% of runs submit with their own tests passing, yet those runs deliver no more capabilities than average, because the tests share the implementation's reading of the specification.
 
 # Synthesis
 

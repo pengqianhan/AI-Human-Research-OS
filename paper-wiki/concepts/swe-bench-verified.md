@@ -7,7 +7,7 @@ tags:
 - benchmarks
 - software-engineering
 - llm-agents
-timestamp: 2026-11-30T00:00:00Z
+timestamp: 2026-12-11T00:00:00Z
 ---
 
 # Definition
@@ -29,3 +29,4 @@ SWE-bench evaluates coding agents on resolving real GitHub issues from open-sour
 * [The Last Mile to the Real World (HEELO)](../papers/2611.07461.md) - near ceiling for Dev-Primitives (97.0% with GPT-5.6 Sol against 96.2% for mini-SWE-agent); a 100-task sample tests per-task Harness Primitives (80.5% Pass@1 against 79.0% for Codex).
 * [RepoFactory](../papers/2611.21152.md) - transfer check for repository-generation SFT: Qwen3.5-35B-A3B goes from 65.8 to 72.2 under a Claude Code harness.
 * [Maco-RL](../papers/2611.34703.md) - all 500 tasks with an adapted SWE-Agent, one attempt: 67.4 to 68.6 for Qwen3.5-27B (interval includes zero) and 70.2 to 79.0 for Qwen3.8-27B; reports an agent using `git show` to retrieve a task's fix.
+* [Spec2Repo](../papers/2612.13254.md) - cites an audit of SWE-bench Verified in which 35.5% of examined problems had tests enforcing implementation details and 18.8% had tests checking unstated behavior.

@@ -7,7 +7,7 @@ tags:
 - benchmarks
 - scientific-reasoning
 - ai-for-science
-timestamp: 2026-11-05T00:00:00Z
+timestamp: 2026-12-11T00:00:00Z
 ---
 
 # Definition
@@ -20,6 +20,7 @@ FrontierScience evaluates expert-level scientific reasoning in frontier language
 * [Apodex 1.1](../papers/2608.23283.md) - FrontierScience-Research is among its public-benchmark comparison tables, where its Agent Team is the highest-scoring system in its own table; Axion's table lists it at 55.0 (ReAct) and 63.3 (Agent Team).
 * [Into the Unknown](../papers/2610.19159.md) - cited as a benchmark with an existing anchor, where the task is graded against a reference, in contrast with its own open-ended research setting.
 * [FrontierPhysics](../papers/2611.06910.md) - a comparison row in its Table 1 (FrontierScience-Research, 60 tasks, 20 in physics), described as reasoning and QA rather than end-to-end research.
+* [OpticsLab](../papers/2612.13082.md) - lists FrontierScience in its comparison table as a static question-answering evaluation without interaction or a scored error bar.
 
 # Notes
 

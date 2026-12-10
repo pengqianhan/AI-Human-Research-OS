@@ -210,3 +210,6 @@
 * [Freehand: The Bitter Lesson Comes to Agent Harnesses](2612.02442.md) - a harness that gives the model a shell, its own memory, and a meter instead of prompts and preset tools; it reports better scores at lower cost than first-party harnesses.
 * [Lumine 2: An Open Generalist Agent for Completing Full-Length AAA Games](2612.02332.md) - an open game agent that works from raw pixels and reports completing whole AAA storylines in real time on one consumer GPU.
 * [Fantastic ML Discoveries and Where to Find Them](2612.03329.md) - an expert-verified benchmark of 48 ML research tasks where frontier agents mostly add breadth rather than depth.
+* [OpticsLab: Can LLM Agents Run Laboratory Experiments?](2612.13082.md) - a simulated optics-laboratory benchmark that requires a calibrated error bar; the best of 18 models passes 55.0% of 200 tasks.
+* [Spec2Repo: Benchmarking Coding Agents on Software Generation from Behavioral Specifications](2612.13254.md) - a 150-task benchmark graded per capability through the public interface; agents stop when their own tests pass.
+* [TWMI-Bench: Benchmarking Active Visual Agents across Multiple Images](2612.13699.md) - 1,349 multi-image tasks over 61 visual tools, where tool access helps only models that plan cross-image operations.

@@ -6,7 +6,7 @@ tags:
 - ai-for-science
 - scientific-discovery
 - experiments
-timestamp: 2026-11-20T00:00:00Z
+timestamp: 2026-12-11T00:00:00Z
 ---
 
 # Scope
@@ -29,6 +29,7 @@ This topic tracks papers about AI systems used to plan, run, and revise scientif
 * [FrontierPhysics](../papers/2611.06910.md) - evaluates agents on end-to-end physics research in nine domains, from a PI-style brief through literature, experiments, and a manuscript, with tasks and rubrics authored by the original researchers; the best configuration passes 46 of 168 rollouts.
 * [Sage-Taiyi](../papers/2611.12762.md) - five expert-guided collaborations carry its proposals into experiments and simulations: a cobalt-catalysed carbonylation optimized from trace to 84% yield, a photocatalytic amination from 13% to 69%, a metamaterial filter, a cast magnesium alloy at 342 MPa, and a compressor impeller at 91.5% CFD efficiency.
 * [TwinLab-Bench](../papers/2611.26248.md) - 52 tasks from real lab records (physical sciences, life sciences, engineering) in which the agent designs its own experiments within a budget and a per-lab TwinLab agent answers from the records and record-fitted calculators; the best of 13 models, Claude Fable 5.2, averages 45.0 of 100, and the most common failure is accepting a mechanism without a discriminating test.
+* [OpticsLab](../papers/2612.13082.md) - 20 simulated tabletop-optics laboratories with injected instrument errors (backlash, drift, offsets, damage); a task passes only if the result meets its specification and every reported error bar covers the hidden true value, and the best of 18 models, Claude Opus 5.5, passes 55.0% of 200 tasks while procedure scores run 28.5 to 63.9 points above pass rates.
 
 # Synthesis
 
@@ -41,6 +42,8 @@ AutoSciBench takes the evaluation role ASI-Bench and SWE-bench Science play, but
 FrontierPhysics joins ASI-Bench and AutoSciBench as outside measurement, and its tasks come from contributors' real projects rather than generated problems, with rubrics written by the people who did the work. Its audit locates failures where this topic's systems mostly do not aim: agents usually know the physics but validate against their own assumptions and miss what an expert would check first, such as Rydberg decay as an error source. That is one configuration's profile, GPT-6 Astra, so it is a hypothesis for other models rather than a finding about them. PhyBench and FrontierPhysics both test physical reasoning, but PhyBench simulates a laboratory for an embodied agent, whereas FrontierPhysics runs in compute sandboxes, with any apparatus simulated as software, as in its Rydberg example (reader comparison).
 
 Sage-Taiyi adds wet-lab and engineering outcomes to a topic whose evidence is mostly computational, but the division of labour matters for reading them. The system proposes routes and defines the search space, experts choose the route, and a separate optimizer (Bayesian optimization in the chemistry cases) finds the conditions over tens of experiments; no case has a control such as experts alone or the optimizer on an expert-defined space. The clearest instance of the agent revising its own search is in simulation: after a first optimization failed, it named a fixed substrate thickness as the bottleneck, and relaxing it raised the design reward from 0.253 to 0.822. These cases show that such a system can be integrated into real projects, not how much of the result it caused (reader observation).
+
+OpticsLab extends the hidden-reference design of PhyBench and AutoSciBench with a requirement those do not make: the agent must also report an uncertainty, and the task fails if the true value lies outside it. This separates two failure sources that other benchmarks in this topic merge. Gemini 4 Neon and GPT-6.2 Sol reach the physical target more often than Claude Opus 5.5 but fail on error bars that count only fit scatter, so the ranking depends on whether calibration is required. Compared with TwinLab-Bench, where an LLM twin answers from lab records, OpticsLab computes each observation from a physics engine with injected instrument errors, at the cost of covering one domain; its own check against real data found the default simulation less noisy than the real instrument.
 
 # Open Questions
 
