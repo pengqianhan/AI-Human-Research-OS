@@ -9,7 +9,7 @@ tags:
 - agent-skill-libraries
 - agent-self-evolution
 - learning-from-experience
-timestamp: 2026-11-16T00:00:00Z
+timestamp: 2026-12-11T00:00:00Z
 ---
 
 # Definition
@@ -23,6 +23,7 @@ Agent Workflow Memory (AWM; Wang, Mao, Fried, and Neubig, arXiv:2409.07429, 2024
 * [From Traces to Agentic Worlds (Trace2Env)](../papers/2610.06100.md) - cited as trace-to-procedure distillation that serves the acting agent; Trace2Env distills traces into a worldbook for the simulated environment instead.
 * [WikiTrace](../papers/2611.14320.md) - baseline in offline mode on eight suites: 81.6 average against 79.5 without memory, 83.8 with nine build passes, still below injecting WikiTrace's insights alone (87.0).
 * [MIRIX-2.0](../papers/2611.12068.md) - strongest procedural-memory baseline: 73.6% on ALFWorld and 36.0% on WebShop with GPT-6 Luna, against 76.4% and 37.4% for MIRIX-2.0's distilled skills, overlapping on ALFWorld given MIRIX-2.0's 6.2-point spread.
+* [TokenEconomizer](../papers/2610.22732.md) - cites Agent Workflow Memory as workflow reuse from past trajectories; defines micro-skills as narrower than workflows, a single environment fact such as which test runner works.
 
 # Notes
 

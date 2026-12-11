@@ -6,7 +6,7 @@ tags:
 - recursive-self-improvement
 - ai-safety
 - agent-self-evolution
-timestamp: 2026-11-18T00:00:00Z
+timestamp: 2026-12-11T00:00:00Z
 ---
 
 # Scope
@@ -30,6 +30,7 @@ This topic tracks papers that treat recursive self-improvement (RSI) — an AI s
 * [Beneath the Surface](../papers/2611.07624.md) - tests whether harness evolution, RSI without weight updates, gives reliable, efficient, and transferable gains; finds coverage turnover in all sixteen lineages, frequent cost premiums, selective transfer, and select and gate rules that misjudge improvement potential.
 * [Self-Improvement Memory](../papers/2611.18856.md) - continues harness RSI after the benchmark or policy model changes, carrying a problem-keyed record of edits, rationale, predicted and observed outcomes, and provenance; from the same evolved harness it finishes highest in six cross-dataset and four Opus-to-Gemini settings and beats harness-only continuation by 2.36 points over ten paired coding runs.
 * [Do LLM Agents Still Need to Be Told How to Self-Improve?](../papers/2611.23219.md) - gives a frozen model only Read, Write, Bash, a Gameplay tool, and a budget, with no real games and no prescribed loop; the newest model in each of three families invents practice games, A/B-tests its notes, and improves held-out play, while older generations do not.
+* [RSI-Exam 1.0](../papers/2612.12838.md) - benchmarks what it calls a core component capability of RSI, a fixed model-harness system improving a working method so the gain holds on hidden inputs; across 80 tasks the best of 19 systems scores 48.7 out of 100, and self-modification is left to other benchmarks (Flex-RSI, RSI-Env).
 
 # Synthesis
 

@@ -9,7 +9,7 @@ tags:
 - agent-memory
 - agent-self-evolution
 - learning-from-experience
-timestamp: 2026-11-11T00:00:00Z
+timestamp: 2026-12-11T00:00:00Z
 ---
 
 # Definition
@@ -20,6 +20,7 @@ ExpeL (Zhao, Huang, Xu, Lin, Liu, and Huang, arXiv:2308.10144, 2023; "ExpeL: LLM
 
 * [Code2Skill](../papers/2609.05571.md) - re-implemented as one of three trajectory-derived baselines under a shared retrieval interface; Code2Skill's code-derived skills outperform it on all seven shared benchmarks.
 * [WikiTrace](../papers/2611.14320.md) - official implementation adapted to one offline pass over shared no-memory runs (successes only, no exemplar retrieval); 80.3 average over eight suites against 79.5 without memory, below No Memory on three suites, and the source of the paper's example of a wrong rule that breaks a solved task.
+* [TokenEconomizer](../papers/2610.22732.md) - cites ExpeL alongside Reflexion as natural-language experience reuse; its own experience is used for cost-control policies instead of task-solving guidance.
 
 # Notes
 

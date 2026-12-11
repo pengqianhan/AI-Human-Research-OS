@@ -6,7 +6,7 @@ tags:
 - autonomous-research
 - autonomous-optimization
 - hypothesis-refinement
-timestamp: 2026-11-20T00:00:00Z
+timestamp: 2026-12-11T00:00:00Z
 ---
 
 # Scope
@@ -31,6 +31,7 @@ This topic tracks systems that turn research objectives into iterative, agent-ru
 * [AutoMaster](../papers/2611.26510.md) - an LLM agent (Codex with GPT-6 Astra) runs five rounds of a post-training study through MCP tools: diagnose teacher and student trajectories, design and pilot skills, select demonstrations, train from the same checkpoint, read evaluation scores and trajectories, and record its final checkpoint choice.
 * [PaperOrchestra](../papers/2604.05018.md) - a five-stage multi-agent pipeline that turns unstructured research materials into LaTeX manuscripts, judged on a 200-paper benchmark against AI Scientist-v2 and a single-agent writer.
 * [Fantastic ML Discoveries](../papers/2612.03329.md) - expert-verified tasks at the ML research frontier for testing autonomous research agents.
+* [RSI-Exam 1.0](../papers/2612.12838.md) - 1,520 unattended 12-hour research rollouts with full version histories; the five highest-ranked systems select versions with a self-built held-out evaluation in 35 of 40 coded rollouts, against 9 of 40 for the five lowest-ranked.
 
 # Synthesis
 

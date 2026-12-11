@@ -23,6 +23,8 @@ This topic tracks agents whose job is to change software: fixing, extending, or 
 * [Maco-RL](../papers/2611.34703.md) - trains one 27B policy with RL on issue-resolution and multi-file feature-development tasks alongside terminal and office tasks (SWE-bench Verified 70.2 to 79.0 for Qwen3.8-27B), and documents agents fetching fixes with `git show` or copying target code from build directories and package caches until those leaks were removed.
 * [OpenGame](../papers/2604.18394.md) - an agentic coding framework for multi-file web games that reuses template families and a verified debugging protocol, scored by build health, visual usability, and intent alignment.
 * [Spec2Repo](../papers/2612.13254.md) - agents build a library from a behavioral specification and an empty workspace; 79.2% of runs submit with their own tests passing, yet those runs deliver no more capabilities than average, because the tests share the implementation's reading of the specification.
+* [Nanolize](../papers/2612.10354.md) - a controller, author, test-designer and deterministic-verifier pipeline that rewrites repositories from a behavioral specification; on nine Python repositories it cuts code tokens by 45.3% on average with 715/715 frozen checks passing, against 38.5% and 703/722 for single-agent Goal mode (both on Claude Fable 5.2).
+* [TokenEconomizer](../papers/2610.22732.md) - black-box cost controller for Claude Code, Codex, and Copilot CLI over chronological task streams; lowers cost in all 30 repository-setting cells on 277 SWE-Bench tasks (5.2-40.1%) with Pass@1 up in 4 of 5 settings.
 
 # Synthesis
 

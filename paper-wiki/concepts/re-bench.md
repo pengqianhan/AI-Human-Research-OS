@@ -8,7 +8,7 @@ tags:
 - ai-research-automation
 - long-horizon-agents
 - human-baseline
-timestamp: 2026-11-17T00:00:00Z
+timestamp: 2026-12-11T00:00:00Z
 ---
 
 # Definition
@@ -19,6 +19,7 @@ RE-Bench (Research Engineering Benchmark v1, arXiv:2411.15114) measures frontier
 
 * [Accelerate Bench](../papers/2611.20882.md) - names RE-Bench closest in format (improve a working solution within up to eight hours) and differs by scoring runtime ratios to the supplied baseline on private inputs instead of normalizing to an expert solution.
 * [ASI-Bench](../papers/2608.17271.md) - scores RE-Bench among eight prior benchmarks as execution-oriented ML engineering that does not withdraw human methodological guidance.
+* [RSI-Exam 1.0](../papers/2612.12838.md) - cites RE-Bench as an earlier benchmark that starts from a working method and compares agents with experts; RSI-Exam extends that setting to 80 tasks in six domains with scoring on hidden inputs.
 
 # Related
 

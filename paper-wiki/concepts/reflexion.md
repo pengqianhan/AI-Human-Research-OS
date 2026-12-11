@@ -7,7 +7,7 @@ tags:
 - agent-self-evolution
 - learning-from-experience
 - agent-memory
-timestamp: 2026-11-10T00:00:00Z
+timestamp: 2026-12-11T00:00:00Z
 ---
 
 # Definition
@@ -29,6 +29,7 @@ Reflexion (Shinn, Cassano, Labash, Gopinath, Narasimhan, and Yao, "Reflexion: La
 * [The Last Mile to the Real World (HEELO)](../papers/2611.07461.md) - cited as harness-level verbal feedback across attempts.
 * [Sage-Taiyi](../papers/2611.12762.md) - cited as retaining task feedback as verbal reflections, among cognitive-science-inspired agent designs.
 * [ReproBridge](../papers/2611.08452.md) - cited as reusable experience kept as verbal feedback, beside Voyager's executable skills.
+* [TokenEconomizer](../papers/2610.22732.md) - cites Reflexion as prior reuse of completed executions as verbal lessons, and contrasts its own micro-skills as one-line operational facts checked by executable detectors.
 
 # Notes
 

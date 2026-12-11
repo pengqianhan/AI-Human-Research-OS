@@ -7,7 +7,7 @@ tags:
 - harness-evolution
 - coding-agents
 - repository-understanding
-timestamp: 2026-11-20T00:00:00Z
+timestamp: 2026-12-11T00:00:00Z
 ---
 
 # Scope
@@ -74,6 +74,7 @@ This topic tracks work on the executable software layer around a foundation mode
 * [Self-Improvement Memory](../papers/2611.18856.md) - memory for the harness optimizer: inherited harness mechanisms are kept, revised, or removed using their recorded rationale and outcomes when the benchmark or policy model changes.
 * [CompoundingKernel](../papers/2611.19230.md) - a kernel-search harness changed only at more than a dozen warm restarts, with all search memory in per-problem archives outside the agents; lessons include one gate-able change per launch, robustness checks only where sends are decided, passing large parents as files (88% to 96% less first-prompt context), and no measured lift from making reference skills mandatory.
 * [Freehand](../papers/2612.02442.md) - a harness that gives the model only a shell, its own memory, and a cost meter; it reports beating first-party harnesses in all 11 settings at 49% lower cost.
+* [TokenEconomizer](../papers/2610.22732.md) - external controller that adapts the prompt prefix, loaded tools, and stopping policy through interfaces the harness already exposes; tool pruning alone saves 13.2% and 17.7% in the two Claude Code settings.
 
 # Synthesis
 

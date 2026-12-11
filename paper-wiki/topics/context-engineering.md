@@ -6,7 +6,7 @@ tags:
 - context-engineering
 - llm-agents
 - agent-reliability
-timestamp: 2026-11-12T00:00:00Z
+timestamp: 2026-12-11T00:00:00Z
 ---
 
 # Scope
@@ -34,6 +34,8 @@ This topic tracks the design and runtime management of agent context: instructio
 * [CarryOn](../papers/2610.18784.md) - folds history into continuation carriers that reference files, documents, or application state the agent already changed (or store source-backed findings), plus an execution context of open goals and constraints and a live tail; with Claude Opus 4.7 it raises the OSWorld 2.0 partial score from 43.9% to 49.7% at 51.9% fewer tokens, and beats a same-principle summary rewritten at every fold (55.93% against 50.93% on 40 tasks).
 * [OpenVLHarness](../papers/2610.26860.md) - renders each tool output into a compact observation (overlay, description, normalized boxes) and keeps masks, arrays, images, and URLs in a registry exposed only as handles and descriptors through per-turn Environment Updates; reusable image handles add 3.1 and 4.5 points over a text-only memory variant on Qwen3-VL-8B and 32B.
 * [SparseRead](../papers/2608.22237.md) - controls what external content is admitted before it enters context: the agent states a Read Intent, gets bounded anchored evidence with per-slot coverage, and a gate caps sparse exposure at one full view before falling back; 15.7 to 92.9% fewer tokens across six models and five scenarios with score preserved or improved in 29 of 30 settings.
+* [Nanolize](../papers/2612.10354.md) - lowers agent token cost by shrinking the repository itself instead of compressing prompts or trajectories; on Detectron2, agents using the rewrite spend 36.5% fewer tokens on understanding tasks and 35.1% fewer on end-to-end execution.
+* [TokenEconomizer](../papers/2610.22732.md) - treats the per-turn instruction prefix and tool schemas as cost to be earned by trace evidence; profiling finds 16 of 23 loaded tool schemas never called, and masking 19 cuts a first-request prompt from 43,351 to 16,295 tokens.
 
 # Synthesis
 

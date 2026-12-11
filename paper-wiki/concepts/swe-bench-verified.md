@@ -30,3 +30,5 @@ SWE-bench evaluates coding agents on resolving real GitHub issues from open-sour
 * [RepoFactory](../papers/2611.21152.md) - transfer check for repository-generation SFT: Qwen3.5-35B-A3B goes from 65.8 to 72.2 under a Claude Code harness.
 * [Maco-RL](../papers/2611.34703.md) - all 500 tasks with an adapted SWE-Agent, one attempt: 67.4 to 68.6 for Qwen3.5-27B (interval includes zero) and 70.2 to 79.0 for Qwen3.8-27B; reports an agent using `git show` to retrieve a task's fix.
 * [Spec2Repo](../papers/2612.13254.md) - cites an audit of SWE-bench Verified in which 35.5% of examined problems had tests enforcing implementation details and 18.8% had tests checking unstated behavior.
+* [Nanolize](../papers/2612.10354.md) - does not evaluate on it; cites a token-consumption analysis (Bai et al., 2026) finding that repeated file inspection accounts for substantial input-token use on SWE-bench Verified, as motivation for shrinking repositories.
+* [TokenEconomizer](../papers/2610.22732.md) - draws 199 of its 277 SWE-Bench stream tasks and all 60 cost-profiling tasks from the Verified split, run in base-commit order within six repositories.

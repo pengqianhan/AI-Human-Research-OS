@@ -7,7 +7,7 @@ tags:
 - benchmarks
 - reproducibility
 - research-replication
-timestamp: 2026-11-10T00:00:00Z
+timestamp: 2026-12-11T00:00:00Z
 ---
 
 # Definition
@@ -18,6 +18,7 @@ CORE-Bench (Siegel et al., 2024, arXiv:2409.11363) measures how accurately AI ag
 
 * [ReproBridge](../papers/2611.08452.md) - external check of its refined artifacts on 45 CORE-Bench Hard capsules: 62.2% success from raw code, 68.9% from VERITAS's patched code and fix log, and 73.3% from a refined artifact, with spend per successful capsule falling from $8.43 to $4.34.
 * [ASI-Bench](../papers/2608.17271.md) - lists CORE-Bench with PaperBench and ReplicationBench as research-replication benchmarks in its survey of prior benchmarks.
+* [RSI-Exam 1.0](../papers/2612.12838.md) - cites CORE-Bench with PaperBench as testing whether an agent can reproduce published work, the task-completion setting it contrasts with improving a working method.
 
 # Related
 

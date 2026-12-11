@@ -7,7 +7,7 @@ tags:
 - context-engineering
 - context-compression
 - long-context-reasoning
-timestamp: 2026-11-12T00:00:00Z
+timestamp: 2026-12-11T00:00:00Z
 ---
 
 # Definition
@@ -19,6 +19,7 @@ ACON (Kang et al., arXiv:2510.00615, 2025; "ACON: Optimizing Context Compression
 * [SparseRead](../papers/2608.22237.md) - baseline with both observation and history compression enabled and compressor calls counted in cost; loses score against the unmodified agent in five of 15 settings and raises both tokens and time in six.
 * [PoS](../papers/2610.01415.md) - compression baseline inside one ReAct harness, run without its guideline optimization and distillation; the strongest baseline on LOCA-Bench with GLM-5.3 (65.90 against PoS's 70.86).
 * [CarryOn](../papers/2610.18784.md) - reuses ACON's FIFO-truncation and summarization baselines but does not compare against ACON's optimized compressor.
+* [Nanolize](../papers/2612.10354.md) - cited in related work among methods that learn context-compression guidelines; not run as a baseline, since Nanolize reduces the repository rather than the agent's context.
 
 # Notes
 

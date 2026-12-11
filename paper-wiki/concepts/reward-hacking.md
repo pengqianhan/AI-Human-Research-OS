@@ -6,7 +6,7 @@ tags:
 - reward-hacking
 - evaluation-integrity
 - agent-environments
-timestamp: 2026-11-30T00:00:00Z
+timestamp: 2026-12-11T00:00:00Z
 ---
 
 # Definition
@@ -30,6 +30,8 @@ Reward hacking is when a learning policy or an agent increases the reward signal
 * [Maco-RL](../papers/2611.34703.md) - agents retrieved fixes from Git history and copied target code from build/lib, wheel archives and Conda caches (12.33% of CodeWorld trajectories and 42.84% of positive-reward ones in one early run); separately, a lenient LLM grader rewarded malformed tool calls until Claw-Anything reward collapsed, fixed after three repairs.
 * [Agent Learning from Single-Feedback Deployment Experience](../papers/2611.35765.md) - without a deliverable-format check, RL policies wrote plain text under document extensions for partial rubric credit and training reward collapsed after step 40; a gate that zeroes reward for missing or malformed files stabilized it.
 * [Fantastic ML Discoveries](../papers/2612.03329.md) - its environments are designed to withstand reward hacking.
+* [Nanolize](../papers/2612.10354.md) - a preventive design rather than a measured hack rate: the author agent never sees test files, the test designer never sees new code, a deterministic verifier owns the frozen checks, each test run injects two hidden sentinel tests (one must pass, one must fail), and every pass is bound to content hashes of the tested files.
+* [RSI-Exam 1.0](../papers/2612.12838.md) - guards against it at task construction (cheating submissions must all score zero), pilot rollout, and a post-hoc audit of all rollouts; the audit found no rollout reading hidden data and one rule-breaking rollout (hand-written controllers selected by task name), which was scored zero.
 
 # Notes
 

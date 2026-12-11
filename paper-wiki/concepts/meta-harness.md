@@ -6,7 +6,7 @@ resource: https://arxiv.org/abs/2603.28052
 tags:
 - agent-harness-engineering
 - harness-evolution
-timestamp: 2026-11-19T00:00:00Z
+timestamp: 2026-12-11T00:00:00Z
 ---
 
 # Definition
@@ -31,6 +31,8 @@ Meta-Harness (Lee, Nair, Zhang, Lee, Khattab, and Finn, arXiv:2603.28052, COLM 2
 * [Self-Improvement Memory](../papers/2611.18856.md) - follows Meta-Harness's problem formulation and uses its online text-classification environment; continues optimization across benchmarks and models with a memory for the optimizer.
 * [The Resolution Hypothesis](../papers/2611.23068.md) - a harness-code method in the variance grid; under repaired evaluations its large ALFWorld gains trace to one setting (the initial agent keeps only two history steps).
 * [Freehand](../papers/2612.02442.md) - argues that a harness which decides less does better on frontier models, the opposite of adding search-optimized components.
+* [Nanolize](../papers/2612.10354.md) - cited in related work among harness-optimization approaches to agent cost; not run as a baseline.
+* [RSI-Exam 1.0](../papers/2612.12838.md) - cites Meta-Harness as harness optimization around a model, one of the self-improvement methods it says are usually evaluated on different tasks and metrics and could share its fixed-budget hidden re-execution test.
 
 # Notes
 

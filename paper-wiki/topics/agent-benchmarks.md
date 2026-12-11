@@ -51,6 +51,7 @@ This topic tracks papers where the main object is *measurement* of LLM agents: n
 * [OpticsLab](../papers/2612.13082.md) - grades laboratory episodes deterministically against hidden simulator state and requires a calibrated error bar on every claim; the top-model ranking reverses when the calibration threshold is relaxed.
 * [Spec2Repo](../papers/2612.13254.md) - 150 repository-generation tasks graded per capability through the public interface only; the best configuration passes 91.9% of tests but delivers 73.2% of capabilities and resolves 13 tasks.
 * [TWMI-Bench](../papers/2612.13699.md) - 1,349 multi-image tasks under Direct, Tool, Tool Search, and Code protocols over 61 visual tools, with judge-scored trajectories that accept equivalent tools and reorderings; the best system reaches 62.86%.
+* [RSI-Exam 1.0](../papers/2612.12838.md) - 80 research tasks (35 public, 45 private) scored by one sealed re-execution on hidden inputs, on a scale anchored at starter 0, reference 60, ceiling 100; every one of 19 systems loses 8.1% to 20.4% of its visible score on hidden inputs.
 
 # Synthesis
 

@@ -10,7 +10,7 @@ tags:
 - agent-self-evolution
 - agent-harness-engineering
 - evolutionary-search
-timestamp: 2026-11-20T00:00:00Z
+timestamp: 2026-12-11T00:00:00Z
 ---
 
 # Definition
@@ -31,6 +31,7 @@ The Darwin Gödel Machine (Zhang, Hu, Lu, Lange, and Clune, arXiv:2505.22954; IC
 * [Harness-S](../papers/2611.04277.md) - cited for branching from an archive of executable agents, as its directional harness evolution does.
 * [Beneath the Surface](../papers/2611.07624.md) - cited as self-modification that evolves its own coding agent; HyperAgents, an extension of it, is one of the four audited methods.
 * [CompoundingKernel](../papers/2611.19230.md) - adopts DGM's archive with parent sampling, kept as one archive per GPU-kernel problem so that many lineages grow in parallel; an LLM controller rather than a fixed rule picks the parent.
+* [RSI-Exam 1.0](../papers/2612.12838.md) - cites the Darwin Gödel Machine as a method in which the agent modifies its own code; RSI-Exam instead holds each model-harness system fixed for a 12-hour run and scores the method it improves.
 
 # Notes
 
