@@ -19,7 +19,7 @@ timestamp: 2026-07-04T00:00:00+12:00
 - cog-20261121-001 - The running product outranks its documents: checks the agent's claims about a reference product against the installed app and answers with screenshots; medium confidence.
 - cog-20261122-001 - Reading surface before conversation: for the desktop layout, chose the document-first mockup over the conversation-centred one the agent recommended; low confidence.
 - cog-20261126-001 - OpenResearch as the worked example for product mechanics: when a mechanism is open (the Git binding, the bundled demo, whether the app commits), points the agent to how OpenResearch does it, while keeping the decision their own.
-- cog-20261127-002 - The product is its code, not its paper trail: a file belongs in the product repository only if building, running, or understanding the app needs it; planning, history, and superseded artifacts stay out or are deleted.
+- cog-20261127-002 - The product is its code, not its paper trail: a file belongs in the product repository only if building, running, or understanding the app needs it; planning, history, superseded artifacts, and pointers back to where it was built stay out or are deleted; its own record from the import on lives in it.
 - cog-20261127-003 - One name everywhere: when the app was renamed, had the address no user sees renamed too, against the agent's advice to keep it for a smaller change; since 2026-11-30 also a fix found to be needed in another component, and since 2026-12-09 a known loose end mended before the import instead of after; medium confidence.
 - cog-20261130-001 - A safeguard has to buy more than it costs: withdrew a protection they had ordered the same day, once a test showed its gain was narrower and it added cost elsewhere; low confidence.
 
@@ -194,22 +194,23 @@ timestamp: 2026-07-04T00:00:00+12:00
 
 ## cog-20261127-002 The product is its code, not its paper trail
 
-- content: The human holds a boundary the agent had not: the product repository is the client's code and what it ships, and the record of how it was planned and built is not part of the product. An artifact that pictures or documents an earlier form of the system belongs to that earlier system, and one nothing uses any more is deleted, not carried along. They state the boundary by reacting to a concrete item that crosses it, not as a rule in advance.
+- content: The human holds a boundary the agent had not: the product repository is the client's code and what it ships, and the record of how it was planned and built is not part of the product. An artifact that pictures or documents an earlier form of the system belongs to that earlier system, and one nothing uses any more is deleted, not carried along. They state the boundary by reacting to a concrete item that crosses it, not as a rule in advance. The boundary covers references as well as files: once the product exists on its own, they want it to read as a fresh start that does not point back at where it was built. It is a boundary against the trail of how the product came to be, not against the product keeping a record of its own work from then on.
 - source: inferred
 - confidence: medium
-- evidence: 2026-11-27, after an import rehearsal whose inventory classed the development record (HANDOFF, step designs, old ADRs, a screenshot) as going with the product, the human corrected one item and named the criterion: 「superagent-os是客户端相关的代码，旧截图应该是human ai research os 的截图，这个截图完全不用放在superagent-os 里的」. Asked next for a rule, they accepted "only what building, testing, running, and understanding the app needs", and that the product repository has no HANDOFF. In the same session, unprompted, on an old mockup the agent had proposed to check before deciding: 「os-ui/mockup.html 已经完全没用了,可以删除」. The rule's wording was the agent's and was accepted with a batch of recommendations (see cog-20260923-002), so the boundary's exact line is less certain than its direction.
+- evidence: 2026-11-27, after an import rehearsal whose inventory classed the development record (HANDOFF, step designs, old ADRs, a screenshot) as going with the product, the human corrected one item and named the criterion: 「superagent-os是客户端相关的代码，旧截图应该是human ai research os 的截图，这个截图完全不用放在superagent-os 里的」. Asked next for a rule, they accepted "only what building, testing, running, and understanding the app needs", and that the product repository has no HANDOFF. In the same session, unprompted, on an old mockup the agent had proposed to check before deciding: 「os-ui/mockup.html 已经完全没用了,可以删除」. The rule's wording was the agent's and was accepted with a batch of recommendations (see cog-20260923-002), so the boundary's exact line is less certain than its direction. 2026-12-09, after the import, reading the product's README they asked whether its line naming the source commit was needed, and then, against the agent's account of why it was useful: 「我倾向于删除，然后也不要指向AI-Human-Research-OS这个仓库，SuperResearch-OS 构建好之后，它作为全新的起点，以后的构建我都会在SuperResearch-OS」. Told this meant the product needs a hand-off record of its own (reversing "the product repository has no HANDOFF"), they went ahead (「在产品仓库改」), and chose to leave the first commit's message, which names the source, as it is rather than import again.
 - created: 2026-11-27
-- last_updated: 2026-11-27
+- last_updated: 2026-12-09
 - status: active
 - domain: repository layout and scope of the Research OS product
-- scope: What belongs in the product repository against this workspace repository, and whether superseded artifacts are kept. No claim about how they treat research records, results, or papers, where the repository's rules preserve originals.
+- scope: What belongs in the product repository against this workspace repository, and whether superseded artifacts are kept, and whether the product's documents cite the workspace. Their wish for no pointer back stopped short of rewriting Git history. No claim about how they treat research records, results, or papers, where the repository's rules preserve originals.
 - evidence_type: explanation
-- last_verified: 2026-11-27
+- last_verified: 2026-12-09
 - freshness: current
 - responsibility_relevance:
   - When sorting files between the product and the workspace, class by what the app needs, and leave out anything that only records how it came to be; when unsure, leave it out and say so.
   - Show a sorting as a short list of concrete files per class before building on it: the human corrects from examples, and a class name such as "development record" hid the disagreement for a day.
   - When an artifact is superseded, ask whether to delete it, instead of proposing to carry or re-check it.
+  - Do not add provenance lines, source citations, or "see the other repository" pointers to the product; state the fact where it is needed. Record the product's open work and decisions in the product's own hand-off file.
 - related:
   - [cog-20261121-001](unknown_knowns.md#cog-20261121-001-the-running-product-outranks-its-documents)
   - [cog-20260923-002](known_knowns.md#cog-20260923-002-recommended-defaults-in-grilling-rounds-are-accepted-without-close-reading)
