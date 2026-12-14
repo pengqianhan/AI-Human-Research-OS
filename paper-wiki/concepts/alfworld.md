@@ -7,7 +7,7 @@ tags:
 - benchmarks
 - embodied-text-environments
 - long-horizon-agents
-timestamp: 2026-11-19T00:00:00Z
+timestamp: 2026-12-14T00:00:00Z
 ---
 
 # Definition
@@ -29,6 +29,7 @@ ALFWorld (Shridhar et al., arXiv:2010.03768, ICLR 2021) aligns text-game version
 * [MIRIX-2.0](../papers/2611.12068.md) - held-out procedural-memory test after learning from 39 training tasks: 76.4 ± 6.2% with GPT-6 Luna against 73.6% for AWM and 69.4% without memory; Clean and Heat improve while Pick, Look, and Pick Two fall below no memory.
 * [The Resolution Hypothesis](../papers/2611.23068.md) - variance grid benchmark needing about 19 runs per method to detect a 3.4 pp margin; no grader shortcut found.
 * [AnyS1](../papers/2611.23751.md) - 134 unseen tasks run through six compiled programs; delegating every enumerable step to the 4B model without a gate drops success from 96.3% to 40.3%, while the gated versions hold 95.5%.
+* [CoWISE](../papers/2612.18226.md) - 93.07% (7B) and 92.70% (9B) on 274 test tasks; the agent alone does as well at 7B and loses only 0.4 points when irrelevant descriptions are added.
 
 # Notes
 

@@ -6,7 +6,7 @@ tags:
 - world-models
 - agent-environments
 - environment-simulation
-timestamp: 2026-11-20T00:00:00Z
+timestamp: 2026-12-14T00:00:00Z
 ---
 
 # Scope
@@ -21,6 +21,7 @@ This topic tracks papers where a learned generative model plays the environment 
 * [AgentGarten](../papers/2610.12374.md) - engine code holds state and rules; a real-time video model renders first-person frames from exported depth or normals, so rendering errors cannot enter the state.
 * [Memento 3](../papers/2610.11794.md) - a boundary case: the world model is LLM-written code compiled from a natural-language rulebook, learned online from the real environment and used only for planning, with every accepted version required to reproduce all recorded transitions exactly.
 * [TwinLab-Bench](../papers/2611.26248.md) - a coding agent stands in for a real laboratory, answering each experiment from that lab's raw records or deterministic calculators fitted to them, with noise, state, budget and scarce materials enforced by code; it deviates from the record on 2% of replayed requests against 41% for a language model given only the task description.
+* [CoWISE](../papers/2612.18226.md) - a world model that advises the agent before each real action and is rewarded by task outcome, with no term for matching the real observation.
 
 # Synthesis
 
@@ -31,6 +32,8 @@ The evaluation criteria differ accordingly. Trace2Env argues that success inside
 Memento 3 sits outside the line the other papers draw. Its model does not replace the environment for training or evaluation; the agent keeps acting in the real one and uses the model to plan between real actions. It still answers this topic's question about what the model is trusted with, and more strictly than the others: the executable is trusted only after cell-exact replay of the full interaction record, a criterion close to Trace2Env's replay transfer, applied online and to a model the agent wrote itself.
 
 [TwinLab-Bench](../papers/2611.26248.md) is the first paper here whose environment stands in for physical measurements, not software or games. Like CompoWorld and AgentGarten it keeps the state that matters out of the model: recorded values and deterministic calculators hold the numbers, and the language model only finds the basis, runs the calculator, and formats the reading. Its pilot puts a number on why the split matters: a language model playing the lab from the task description deviates from the record on 41% of requests, and still 14% when given the raw materials, while the agent backed by records and calculators deviates on 2%.
+
+Like Memento 3, [CoWISE](../papers/2612.18226.md) uses a model to advise an agent that still acts in the real environment, but it applies the opposite test. Memento 3 trusts its model only after exact replay of past interactions; CoWISE never checks its trained predictions against reality and keeps whatever helps the agent succeed. That is reasonable for advice, where a partial but relevant statement can be better than a complete one. It would not be enough for the simulators in this topic, whose states must hold up when an agent trains inside them (reader comparison).
 
 # Open Questions
 

@@ -8,7 +8,7 @@ tags:
 - recursive-self-improvement
 - ai-research-automation
 - long-horizon-agents
-timestamp: 2026-12-11T00:00:00Z
+timestamp: 2026-12-14T00:00:00Z
 ---
 
 # Definition
@@ -20,6 +20,7 @@ RSI-Exam (version 1.0, arXiv:2612.12838) is a benchmark of 80 research tasks in 
 * [RSI-Exam 1.0](../papers/2612.12838.md) - the benchmark paper; the best of 19 model-harness systems scores 48.7 out of 100, and every system scores lower on hidden than on visible inputs.
 * [TerminalHorizon](../papers/2610.13166.md) - runs four 12-hour RSI-Exam case studies comparing a base and a fine-tuned model; which benchmark version it used was not checked.
 * [RRSI](../papers/2609.24972.md) - cites RSI-Exam as one framing of recursive self-improvement in its related work.
+* [RSI-Compass](../papers/2612.18769.md) - classes RSI-Exam 1.0 as a benchmark of a fixed research system, with full marks for long-horizon tasks and audited isolation and none for self-improvement.
 
 # Related
 

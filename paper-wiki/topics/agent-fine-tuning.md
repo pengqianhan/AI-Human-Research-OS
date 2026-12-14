@@ -7,7 +7,7 @@ tags:
 - reinforcement-learning
 - evolution-strategies
 - credit-assignment
-timestamp: 2026-11-30T00:00:00Z
+timestamp: 2026-12-14T00:00:00Z
 ---
 
 # Scope
@@ -56,6 +56,7 @@ This topic tracks methods that update an LLM agent's parameters — as opposed t
 * [Duopra](../papers/2611.25773.md) - trains a full-duplex speech model to act: protocol SFT, then streaming RL (Dr. GRPO, groups of eight rollouts) with time-anchored, outcome-tiered rewards for complete grounded execution, then refitting only the thinker-to-talker projector to undo speech degradation; FDB v3 Pass@1 goes 26.0% (SFT) to 26.7% (first RL stage) to 47.7%.
 * [Maco-RL](../papers/2611.34703.md) - direct mixed-task RL (RLOO, 8 rollouts per instance) on code repair, terminal, office and feature-development tasks with every task type in every update and Tri-Buffer Sampling (20/60/20 across never-solved, sometimes-solved and earlier-stage instances); Qwen3.5-27B goes 43.6 to 60.1 and Qwen3.8-27B 61.4 to 67.0 on a five-benchmark average, and one mixed model beats three specialists (68.41 against 64.28) at similar compute.
 * [Agent Learning from Single-Feedback Deployment Experience](../papers/2611.35765.md) - SRE: with one live run and one feedback per task, reruns the task seven times from a saved snapshot, scores the reruns with a rubric the frozen base model writes from the live attempt and its feedback, and applies GRPO-style updates on those self-rewards only; 41.22 against 36.95 for single-rollout REINFORCE++ on DEAL-RS (38.40 when compute-matched), with K = 3 and 5 below it.
+* [CoWISE](../papers/2612.18226.md) - trains one backbone as agent and world model with GRPO, giving reviewed world-model predictions a quarter of the agent's advantage; best average over four environments at 7B and 9B, with most of the gain kept when the agent acts alone.
 
 # Synthesis
 
@@ -99,6 +100,8 @@ Harness-S works on the same all-failure groups that dynamic sampling in DAPO dis
 [Actor, Judge, or Teacher?](../papers/2611.17167.md) and [Agent-R2](../papers/2611.08219.md), from the same group, put a judge into GRPO at two different grains. Agent-R2 keeps one outcome reward per rollout, a rubric score for the deliverable, and gets its largest measured gain from that RL stage (5.5 GDPval points over an SFT control with the same data). The other paper keeps the environment's outcome reward and adds a per-action score from a frozen decision model shown the whole trajectory. Both report that what the judge is asked matters: rubric against no rubric is worth 1.5 points in one run, and a contribution question against an outcome question is the difference between helping and hurting on ALFWorld. Neither reports training-seed variance, and the per-step paper's baseline is another paper's GRPO, so the sizes are less certain than the directions.
 
 Maco-RL and SRE both work on the same GRPO-family weakness, a group that gives no usable advantage, from opposite ends of scale. [Maco-RL](../papers/2611.34703.md) trains 27B models on about 21,000 instances and handles all-fail groups by quota: never-solved instances get a fixed 20% of rollouts, and sometimes-solved ones get 60%, weighted toward a 2-in-8 success rate. That is close to MAI-Gym's policy-adaptive budgets, with an added replay buffer for earlier stages. Its stability finding is separate from sampling: with a lagging rollout policy, alternating single-task updates collapsed while mixing all task types in each update did not. Set against One to More, More to One, which found a category see-saw inside pooled SWE RL and answered with specialists plus distillation, Maco-RL reports that one mixed model beats three specialists at similar compute, but its own Stage 1 lowered FeatureBench by 9.3 points before that task type joined the mix, so the see-saw question stays open for types outside the mix (reader observation). [Agent Learning from Single-Feedback Deployment Experience](../papers/2611.35765.md) has no group at all to begin with: one live rollout and one feedback per task. It manufactures a group by rerunning from a snapshot and scoring with the frozen base model, and its diagnostics give this topic a measured cost of self-assigned rewards: ranking agreement of 0.816 with the external judge, and a warning that external and self-assigned rewards must not share a normalization group. Its gain over single-rollout RL shrinks from 4.27 to 2.82 points once compute is matched and disappears at group sizes of 3 and 5.
+
+[CoWISE](../papers/2612.18226.md) changes who receives credit, not how it is spread over steps. The trajectory advantage from GRPO also goes, scaled by 0.25, to a second role in the same backbone that predicts action outcomes. Its ablations suggest caution about the source of the gain: with that credit set to zero, the method still keeps about 84% of its ALFWorld improvement over GRPO and 42% on WebShop (reader calculation), and no baseline gives GRPO the same supervised cold start.
 
 # Open Questions
 

@@ -7,7 +7,7 @@ tags:
 - reinforcement-learning
 - credit-assignment
 - agent-fine-tuning
-timestamp: 2026-11-14T00:00:00Z
+timestamp: 2026-12-14T00:00:00Z
 ---
 
 # Definition
@@ -22,6 +22,7 @@ GiGPO (Feng, Xue, Liu, and An, arXiv:2505.10978, NeurIPS 2025) targets the credi
 * [ActionOPD](../papers/2610.19820.md) - cited for same-state grouping across trajectories with return-based advantages; ActionOPD instead scores same-state candidates against a shared teacher sample set, without estimating returns.
 * [What Does Multi-Turn RL Really Improve](../papers/2611.06483.md) - stabilizes FrozenLake across turn budgets but behaves like GRPO on BFCL, where reliable step signals are absent; BudgetMix also adds remaining budget to its anchors.
 * [Actor, Judge, or Teacher?](../papers/2611.17167.md) - takes GiGPO's splits, settings, and reported GRPO numbers as its baseline and cites its same-state grouping as rollout-structure credit; GiGPO's own results are not in the comparison table.
+* [CoWISE](../papers/2612.18226.md) - the strongest 7B baseline (65.90 average against 73.78) and the source of the prompts, step limits, and history lengths.
 
 # Notes
 

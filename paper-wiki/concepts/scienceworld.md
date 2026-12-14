@@ -8,7 +8,7 @@ tags:
 - embodied-text-environments
 - long-horizon-agents
 - scientific-reasoning
-timestamp: 2026-12-11T00:00:00Z
+timestamp: 2026-12-14T00:00:00Z
 ---
 
 # Definition
@@ -22,6 +22,7 @@ ScienceWorld (Wang, Jansen, Côté, and Ammanabrolu, arXiv:2203.07540, EMNLP 202
 * [From Traces to Agentic Worlds (Trace2Env)](../papers/2610.06100.md) - SciWorld is simulated rather than played: a worldbook from 30 simulator-verified Measurement gold-path trajectories (1,119 turns) lets a language world model stand in for the environment on 40 tasks; 60% of simulated action sequences succeed on real replay (consistency ratio 0.706) against 45% (0.529) for a directly prompted simulator.
 * [WikiTrace](../papers/2611.14320.md) - ten of 30 task types with 100 test variations: 96.1 against 94.9 for the same insights alone and 83.7 without memory.
 * [OpticsLab](../papers/2612.13082.md) - cites ScienceWorld as a discovery environment built on scripted game rules, in contrast to observations computed from wave optics with instrument errors.
+* [CoWISE](../papers/2612.18226.md) - 67.65% (7B) and 78.52% (9B) on 405 test tasks, the one environment of four where an API model (GPT-6 Sol, 83.46%) stays ahead.
 
 # Notes
 

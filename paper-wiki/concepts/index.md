@@ -44,6 +44,7 @@
 * [GraphRAG](graphrag.md) - Microsoft's graph-based RAG that builds an LLM-extracted entity graph and community summaries over a corpus and answers global questions by map-reducing over them.
 * [GRPO](grpo.md) - Value-free RL algorithm that estimates advantage from a group of same-prompt responses rather than a learned critic.
 * [Harvey LAB](harvey-lab.md) - Harvey's 1,251-task legal-work benchmark across 24 practice areas, scored by an LLM judge against per-task criteria.
+* [HotpotQA](hotpotqa.md) - 113k Wikipedia-based multi-hop questions with sentence-level supporting facts, used as a short search task, a search-agent stress test, and a split-evidence communication task.
 * [Humanity's Last Exam](humanitys-last-exam.md) - 2,500-question expert-written multimodal academic benchmark built to stay hard for frontier LLMs; agent papers usually report its text-only subset.
 * [HyperAgents](hyperagents.md) - Self-referential agents whose meta agent can edit both the task agent and itself; an extension of the Darwin Gödel Machine.
 * [JobBench](jobbench.md) - 65 end-to-end professional job tasks in seven occupational domains, with deliverables judged against a weighted rubric.

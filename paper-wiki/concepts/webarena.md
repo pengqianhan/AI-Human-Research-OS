@@ -7,7 +7,7 @@ tags:
 - benchmarks
 - web-agents
 - browser-agents
-timestamp: 2026-11-10T00:00:00Z
+timestamp: 2026-12-14T00:00:00Z
 ---
 
 # Definition
@@ -23,6 +23,7 @@ WebArena (Zhou et al., arXiv:2307.13854) hosts fully functional, self-contained 
 * [From Traces to Agentic Worlds (Trace2Env)](../papers/2610.06100.md) - source of the Web worldbook: 50 gpt-5.6-sol trajectories on WebArena through the Playwright MCP interface; the simulator is then scored on AgentWorldBench's 200 Web records, 151 of which cannot be linked to a construction task (gain over its no-worldbook runtime +4.21 with gpt-5.6-sol, +5.00 with deepseek-v4.1-flash).
 * [MAI-Gym](../papers/2610.20939.md) - one of three web benchmarks in its one-command evaluation (812 tasks, 30-step limit, success rate), beside WebVoyager and OnlineMind2Web; its trained model is evaluated only on mobile and computer benchmarks.
 * [AutoVend](../papers/2610.36980.md) - cited among long-horizon benchmarks that lengthen the work toward a defined goal, as opposed to a fixed span of simulated time.
+* [RSI-Compass](../papers/2612.18769.md) - WebArena-Verified supplies the DualBrain-Web task: 45 hidden tasks over four containerized sites (shopping, shopping admin, Reddit, GitLab).
 
 # Notes
 

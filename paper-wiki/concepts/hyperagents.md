@@ -7,7 +7,7 @@ tags:
 - recursive-self-improvement
 - self-modification
 - harness-evolution
-timestamp: 2026-11-20T00:00:00Z
+timestamp: 2026-12-14T00:00:00Z
 ---
 
 # Definition
@@ -24,6 +24,7 @@ HyperAgents (Zhang, Zhao, Yang, Foerster, Clune, Jiang, Devlin, and Shavrina, ar
 * [Harness²](../papers/2610.14224.md) - cites Hyperagents in its recursive self-improvement related work as an editable meta-level procedure.
 * [Dream-RSI](../papers/2609.14858.md) - cites Hyperagents among systems that optimize the self-improvement procedure itself, the category Dream-RSI places itself in.
 * [CompoundingKernel](../papers/2611.19230.md) - takes the idea of an LLM meta agent above the task agents; here the meta agent is a per-problem controller that also runs the kernel search by choosing parents and directions for parallel children.
+* [RSI-Compass](../papers/2612.18769.md) - one of three outer loops evolving GLM 5.3 Flash on research tasks; gains on all five training tasks and four of five paired tasks, with a 2.82-point loss on Mixed40K.
 
 # Notes
 

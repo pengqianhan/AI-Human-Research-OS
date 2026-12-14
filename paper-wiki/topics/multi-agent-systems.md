@@ -6,7 +6,7 @@ tags:
 - multi-agent-systems
 - coordination
 - shared-state
-timestamp: 2026-11-16T00:00:00Z
+timestamp: 2026-12-14T00:00:00Z
 ---
 
 # Scope
@@ -42,6 +42,7 @@ This topic tracks papers where multiple agents coordinate reasoning, experimenta
 * [Aligning AI Teams](../papers/2611.17820.md) - a safety cost of teams: a PM and eight coders on the same Claude model pick less safe trade-offs than one agent on jointly infeasible safety and business goals; peer review and group chat do not reliably fix it, while a designated, empowered safety lead plus a PM-written safety document does on most models.
 * [MIRIX-2.0](../papers/2611.12068.md) - applies the multi-agent design to memory itself: a Meta Memory Manager routes each input to six typed writer agents, each owning one memory type's schema.
 * [PaperOrchestra](../papers/2604.05018.md) - a multi-agent paper-writing pipeline whose literature-review and manuscript-quality gains are judged by side-by-side autoraters and human reviewers.
+* [LatentCommBench](../papers/2612.03355.md) - tests agents that exchange hidden states or KV caches instead of text; in its main tables none beats a single model or the matching text workflow on average, and most receivers ignore message content.
 
 # Synthesis
 
@@ -61,6 +62,8 @@ AgentBaton adds a cost-driven form of collaboration: not agents with different r
 
 [Aligning AI Teams](../papers/2611.17820.md) adds a cost that the capability-focused papers here do not measure: decomposing work across same-model agents can drop system-level checks that a single agent performs, because each agent stays within its assigned module. Its interventions bear on design choices elsewhere in this topic. Critique and review steps, a common ingredient of multi-agent pipelines, did not restore safety, while making one agent responsible for the integrated system and writing the system-level goal down did. A shared group chat helped only partly, on two of five models, so more communication alone was not a substitute for assigned ownership in these tasks.
 
+[LatentCommBench](../papers/2612.03355.md) examines a design axis the papers above mostly take for granted: the channel itself. Most systems here pass text or structured documents. Its results favor that choice for small Qwen3 models, since text between the same agents is more accurate than hidden states or KV caches and thousands of times smaller, though slower in most comparisons. It also adds a check that applies to any coordination pattern: replace a message with one from another task and see whether the outcome changes. A single-model reference matters as much, because its four-agent text workflow scores below one model working alone (67.85 against 70.20).
+
 # Open Questions
 
 * How should shared state be represented so agents can reuse it without creating integration bottlenecks?
@@ -79,3 +82,4 @@ AgentBaton adds a cost-driven form of collaboration: not agents with different r
 * EvoTeam scopes handoff rules by team but shares skills across teams, and by the paper's reported differences a variant left with skill evolution alone scores below unevolved MAS on GAIA. Should skills be scoped too, and how should a team library decide when to merge or retire teams as a stream grows?
 * AgentBaton's handoff is one-way. In multi-agent systems where cheaper agents do most of the work, when is a return escalation to a strong model worth its recovery cost?
 * Teams that split a task into modules may lose system-level checks (Aligning AI Teams). Do capability-focused team designs in this topic, such as shared verified context or self-organizing teams, show the same diffusion of responsibility on tasks with a hidden safety trade-off?
+* Do the structured reports, shared contexts, and debates used in this topic pass a message-swap test like LatentCommBench's, or do some gains come from extra computation and not from what agents tell each other?

@@ -6,7 +6,7 @@ tags:
 - recursive-self-improvement
 - ai-safety
 - agent-self-evolution
-timestamp: 2026-12-11T00:00:00Z
+timestamp: 2026-12-14T00:00:00Z
 ---
 
 # Scope
@@ -31,6 +31,7 @@ This topic tracks papers that treat recursive self-improvement (RSI) — an AI s
 * [Self-Improvement Memory](../papers/2611.18856.md) - continues harness RSI after the benchmark or policy model changes, carrying a problem-keyed record of edits, rationale, predicted and observed outcomes, and provenance; from the same evolved harness it finishes highest in six cross-dataset and four Opus-to-Gemini settings and beats harness-only continuation by 2.36 points over ten paired coding runs.
 * [Do LLM Agents Still Need to Be Told How to Self-Improve?](../papers/2611.23219.md) - gives a frozen model only Read, Write, Bash, a Gameplay tool, and a budget, with no real games and no prescribed loop; the newest model in each of three families invents practice games, A/B-tests its notes, and improves held-out play, while older generations do not.
 * [RSI-Exam 1.0](../papers/2612.12838.md) - benchmarks what it calls a core component capability of RSI, a fixed model-harness system improving a working method so the gain holds on hidden inputs; across 80 tasks the best of 19 systems scores 48.7 out of 100, and self-modification is left to other benchmarks (Flex-RSI, RSI-Env).
+* [RSI-Compass](../papers/2612.18769.md) - separates one round of self-improvement from recursion and defines recursion as a difference-in-differences against a matched second-round control; v0.1 reports only the single-round tier, where evolving GLM 5.3 Flash helps in 13 of 15 transfer cells.
 
 # Synthesis
 
@@ -46,6 +47,8 @@ Beneath the Surface is an empirical check on the topic's central claim that an i
 
 Two papers added on 2026-11-18 push on the two parts of the loop this topic keeps separating. [Self-Improvement Memory](../papers/2611.18856.md) keeps the improver fixed (proposer and selector prompts and models do not change) and asks what it should remember when the setting changes; its answer, a per-problem record with predictions checked against outcomes, beats both no memory and diagnoses alone from the same inherited harness, which places it next to Harness² as a growing library read by a fixed improver, distinguished by recording failed and regressing attempts. [Do LLM Agents Still Need to Be Told How to Self-Improve?](../papers/2611.23219.md) removes the prescribed loop instead: a teacher with only file, shell, and gameplay tools decides what to practice, how to test its notes, and when to revise, and newer models do so well enough to transfer. The procedure there is self-constructed, but the object it updates is still text, over 20 updates, and the paper reports a plateau with larger budgets. Read together, they suggest the improver's memory (SIM) and the improver's procedure (self-organized learning) are both now partly delegable, while neither paper changes weights or the update mechanism across sessions (reader assessment).
 
+[RSI-Compass](../papers/2612.18769.md) supplies the control that this topic's empirical papers lack. A second round that improves an already improved system does not show recursion, because the original system might have gained as much from the same experience; the protocol therefore evolves both and compares the gains. It complements [RSI-Exam](../papers/2612.12838.md), which holds the system fixed and scores the artifact. Neither paper measures recursion yet: RSI-Exam leaves it to other benchmarks, and RSI-Compass has specified the test but not run it.
+
 # Open Questions
 
 * Is the Headroom-Closed Index stable under different choices of its entry-year-percentile anchor, or does it need cross-validation against an alternative progress metric before its cross-domain rankings (e.g., tool agents far behind mathematics) can be trusted quantitatively rather than only directionally?
@@ -60,3 +63,4 @@ Two papers added on 2026-11-18 push on the two parts of the loop this topic keep
 * Self-HPO's harness proposer is the policy being trained. With the solver and search set held fixed, does the trained policy propose better harnesses than the base policy, and if so, does RL on coding tasks teach harness writing or only change which failures there are to fix?
 * If current score misranks which agent will improve most, what signal should a recursive self-improvement loop use to choose what to build on, and can that signal itself be learned without overfitting the evolution tasks?
 * SIM reads its whole record into the proposer's prompt, and the self-organized teacher plateaus after about 20 updates. Is the limit on longer self-improvement the improver's capability or the size of the text it can carry, and would a retrieval or compression step for improvement history change either result?
+* When RSI-Compass's two-branch test is run, will any current method show a larger second-round gain than its matched control, and are the repeats enough to detect it when single-round transfer effects are already close to run-to-run noise?

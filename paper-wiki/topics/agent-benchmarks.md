@@ -6,7 +6,7 @@ tags:
 - agent-benchmarks
 - agent-evaluation
 - behavioral-evaluation
-timestamp: 2026-12-11T00:00:00Z
+timestamp: 2026-12-14T00:00:00Z
 ---
 
 # Scope
@@ -52,6 +52,8 @@ This topic tracks papers where the main object is *measurement* of LLM agents: n
 * [Spec2Repo](../papers/2612.13254.md) - 150 repository-generation tasks graded per capability through the public interface only; the best configuration passes 91.9% of tests but delivers 73.2% of capabilities and resolves 13 tasks.
 * [TWMI-Bench](../papers/2612.13699.md) - 1,349 multi-image tasks under Direct, Tool, Tool Search, and Code protocols over 61 visual tools, with judge-scored trajectories that accept equivalent tools and reorderings; the best system reaches 62.86%.
 * [RSI-Exam 1.0](../papers/2612.12838.md) - 80 research tasks (35 public, 45 private) scored by one sealed re-execution on hidden inputs, on a scale anchored at starter 0, reference 60, ceiling 100; every one of 19 systems loses 8.1% to 20.4% of its visible score on hidden inputs.
+* [RSI-Compass](../papers/2612.18769.md) - ten 2-8 hour research tasks in five Base-Near pairs that score how much an agent's own update transfers, with targets reset and system snapshots frozen between runs.
+* [LatentCommBench](../papers/2612.03355.md) - scores seven latent-communication methods on accuracy, latency, and bytes sent, and swaps messages between questions to test whether receivers use them.
 
 # Synthesis
 
