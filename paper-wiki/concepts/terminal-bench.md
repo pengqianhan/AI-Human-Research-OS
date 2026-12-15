@@ -8,7 +8,7 @@ tags:
 - shell-agents
 - coding-agents
 - agent-harness-engineering
-timestamp: 2026-12-11T00:00:00Z
+timestamp: 2026-12-15T00:00:00Z
 ---
 
 # Definition
@@ -50,6 +50,9 @@ Terminal-Bench evaluates AI agents on multi-step tasks performed through a comma
 * [AutoMaster](../papers/2611.26510.md) - v2.1 (89 tasks) is the Terminal benchmark for students fine-tuned on skill-guided teacher trajectories; AutoMaster reaches 28.09% (4B) and 35.58% (9B) against 22.47% and 26.59% for SFT on random successful trajectories.
 * [Maco-RL](../papers/2611.34703.md) - Terminal-Bench 2.1 (89 tasks, Terminus-2, three attempts) is one of five evaluation benchmarks, with TMax as the training source: 40.5 to 54.3 for Qwen3.5-27B and 68.9 to 72.3 for Qwen3.8-27B (interval for the latter includes zero).
 * [OpticsLab](../papers/2612.13082.md) - lists Terminal-Bench in its comparison table as an interactive software sandbox with nothing physical to measure.
+* [OpenPhysics-Bench](../papers/2612.18501.md) - builds its task-validation process (expert review, adversarial verifier tests, trajectory audits) on Terminal-Bench's principles.
+* [CAMEL Framework](../papers/2612.18082.md) - a CAMEL agent with Claude Sonnet 4.5 scores 46.5% on 2.0; GRPO on 400 and 1,376 synthesized environments raises Qwen3-8B's pass@16 on 1.0 from 2.9% to 4.9% and 11%.
+* [ArtRL](../papers/2612.21970.md) - main evaluation (2.1, 89 tasks, avg@5): Qwen3.5-9B from 22.2% to 40.2% with online task rewriting, against 31.0% for fixed tasks.
 
 # Notes
 

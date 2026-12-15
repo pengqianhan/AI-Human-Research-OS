@@ -6,7 +6,7 @@ tags:
 - reward-hacking
 - evaluation-integrity
 - agent-environments
-timestamp: 2026-12-11T00:00:00Z
+timestamp: 2026-12-15T00:00:00Z
 ---
 
 # Definition
@@ -32,6 +32,8 @@ Reward hacking is when a learning policy or an agent increases the reward signal
 * [Fantastic ML Discoveries](../papers/2612.03329.md) - its environments are designed to withstand reward hacking.
 * [Nanolize](../papers/2612.10354.md) - a preventive design rather than a measured hack rate: the author agent never sees test files, the test designer never sees new code, a deterministic verifier owns the frozen checks, each test run injects two hidden sentinel tests (one must pass, one must fail), and every pass is bound to content hashes of the tested files.
 * [RSI-Exam 1.0](../papers/2612.12838.md) - guards against it at task construction (cheating submissions must all score zero), pilot rollout, and a post-hoc audit of all rollouts; the audit found no rollout reading hidden data and one rule-breaking rollout (hand-written controllers selected by task name), which was scored zero.
+* [OpenPhysics-Bench](../papers/2612.18501.md) - 1,066 adversarial verifier cases found 3 false acceptances; expert review also found a criterion defect that let 12 runs beat the reference with physically heavier operators.
+* [ArtRL](../papers/2612.21970.md) - writes each rewritten task's verifier blind to the reference solution and policy attempts; on Impossible-LiveCodeBench the trained policy passes no unsolvable task and attempts hacks least.
 
 # Notes
 

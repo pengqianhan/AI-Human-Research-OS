@@ -6,7 +6,7 @@ tags:
 - agent-environments
 - environment-engineering
 - agent-reliability
-timestamp: 2026-11-18T00:00:00Z
+timestamp: 2026-12-15T00:00:00Z
 ---
 
 # Scope
@@ -41,6 +41,7 @@ This topic tracks papers where the main design object is not only the agent poli
 * [GTAGym](../papers/2611.13028.md) - template-based generator that samples route, actor, and aiming parameters within user ranges to produce RL instances with automatic reward and termination; LoRA GRPO on 50 generated on-foot tasks lifts held-out on-foot accuracy from 54.2% to 72.9% and native GTA V success from 15% to 23%.
 * [Agent-R2](../papers/2611.08219.md) - a task generator for office work grounded in real sources: O*NET-seeded workflows mined from web text, public files retrieved and verified as attachments, and instructions with 15-item rubrics checked against an expert solution; about 4k of 10k candidates survive, and a manual audit finds 85% completable from instruction and attachments.
 * [RepoFactory](../papers/2611.21152.md) - converts repositories into verifiable build-from-specification environments and improves them with a validity-gated objective over call-graph coupling and implementation scope, computed without solver rollouts; repair doubles yield from 33.8% to 69.4%.
+* [ArtRL](../papers/2612.21970.md) - executable tasks (environment, instruction, verifier, reference solution) that coding agents rewrite during RL; a separate agent writes each new verifier without seeing the solution, and a rewrite enters training only if the solution passes and an untouched workspace fails.
 
 # Synthesis
 
@@ -64,6 +65,8 @@ MAI-Gym separates a task's requirements from its verifier code explicitly. The s
 CoworkEnv applies the verifier-first discipline of this topic's code worlds to multi-service office work. Its unit is one specification from which the request, cross-service records, tool interfaces, and grader are all instantiated, and its grading-consistency gate runs each grader on synthetic records: the complete set of required calls must score 1, an empty record 0, and a forbidden call must zero the safety factor. That is MAI-Gym's initial-completed-reset test moved from end states to tool-call and audit records (reader connection), and it has the same limit: a grader that agrees with its own declared checks can still miss what the request means, which the paper concedes for a ticket-update check that ignores the resolution text. Against GraphForge, which anchors every rubric criterion to the files that verify it, CoworkEnv anchors checks to service audit records. Both report SFT gains on professional benchmarks (GraphForge on GDPVal-AA, CoworkEnv on Claw-Eval, which GraphForge cites), but with different students, teachers, and benchmarks, so the two construction choices have not been compared.
 
 ToolSpace changes which object comes first. Most factories here build a world and derive its tools and tasks; ToolSpace mines a graph of tool relations from recorded executions and only then decides what state must exist. Only 22.5% of its environments get a database, and the rest initialize from recorded snapshots or replay recorded returns, a mixed point on this topic's fidelity axis with real interfaces, synthetic databases, and cached observations (reader mapping). CompoWorld is the closest comparison, since both walk a dependency graph to compose cross-service tasks and both fine-tune Qwen3.6-35B-A3B, though ToolSpace does not cite it. CompoWorld samples service-level graphs and checks final-state rubrics, while ToolSpace mines tool-level edges and adds assertions on intermediate snapshots. ToolSpace reports larger gains from that backbone (AutomationBench 8.2 to 45.8 with SFT on 34,376 samples, against 10.33 to 32.33 with 3K SFT samples plus RL), but data size, teacher, and evaluation runs differ, so the mined-versus-sampled question stays open. Its ablation isolates part of it inside one pipeline: LLM-judged edges cost 6.8 points on average, about as much as removing state edges. Cached returns raise a question for RL in particular. The paper specifies replay for matching calls, so what an exploring policy receives for a query the corpus never recorded decides how far this design supports on-policy training (reader question).
+
+[ArtRL](../papers/2612.21970.md) treats the environment set as something maintained during training, not finished before it. Its seed audit is also a data point on synthesized terminal tasks: 39.2% of 5,431 [CalibForge](../concepts/calibforge.md) candidates were removed as leaked, unfairly graded, or non-reproducible before any training. Its fix for grading drift, a verifier author who never sees the reference solution or the policy's attempts, is a reusable rule for any pipeline in which one agent builds both a task and its checker.
 
 # Open Questions
 

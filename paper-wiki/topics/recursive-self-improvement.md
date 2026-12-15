@@ -6,7 +6,7 @@ tags:
 - recursive-self-improvement
 - ai-safety
 - agent-self-evolution
-timestamp: 2026-12-14T00:00:00Z
+timestamp: 2026-12-15T00:00:00Z
 ---
 
 # Scope
@@ -32,6 +32,7 @@ This topic tracks papers that treat recursive self-improvement (RSI) — an AI s
 * [Do LLM Agents Still Need to Be Told How to Self-Improve?](../papers/2611.23219.md) - gives a frozen model only Read, Write, Bash, a Gameplay tool, and a budget, with no real games and no prescribed loop; the newest model in each of three families invents practice games, A/B-tests its notes, and improves held-out play, while older generations do not.
 * [RSI-Exam 1.0](../papers/2612.12838.md) - benchmarks what it calls a core component capability of RSI, a fixed model-harness system improving a working method so the gain holds on hidden inputs; across 80 tasks the best of 19 systems scores 48.7 out of 100, and self-modification is left to other benchmarks (Flex-RSI, RSI-Env).
 * [RSI-Compass](../papers/2612.18769.md) - separates one round of self-improvement from recursion and defines recursion as a difference-in-differences against a matched second-round control; v0.1 reports only the single-round tier, where evolving GLM 5.3 Flash helps in 13 of 15 transfer cells.
+* [ArtRL](../papers/2612.21970.md) - frontier coding agents rewrite the training tasks of a smaller policy online from its rollouts; the paper calls this a concrete step toward RSI, though the rewriting model is not the one being trained.
 
 # Synthesis
 
@@ -64,3 +65,4 @@ Two papers added on 2026-11-18 push on the two parts of the loop this topic keep
 * If current score misranks which agent will improve most, what signal should a recursive self-improvement loop use to choose what to build on, and can that signal itself be learned without overfitting the evolution tasks?
 * SIM reads its whole record into the proposer's prompt, and the self-organized teacher plateaus after about 20 updates. Is the limit on longer self-improvement the improver's capability or the size of the text it can carry, and would a retrieval or compression step for improvement history change either result?
 * When RSI-Compass's two-branch test is run, will any current method show a larger second-round gain than its matched control, and are the repeats enough to detect it when single-round transfer effects are already close to run-to-run noise?
+* ArtRL's task author (Claude Opus 5.5) is not the policy it trains. Does online task rewriting still help when the policy rewrites its own tasks, which is what would make it recursive?

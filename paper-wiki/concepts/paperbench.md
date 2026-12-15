@@ -7,7 +7,7 @@ tags:
 - benchmarks
 - research-replication
 - autonomous-research
-timestamp: 2026-12-11T00:00:00Z
+timestamp: 2026-12-15T00:00:00Z
 ---
 
 # Definition
@@ -23,6 +23,7 @@ PaperBench (Starace et al., 2025, arXiv:2504.01848) evaluates whether an AI agen
 * [ReproBridge](../papers/2611.08452.md) - cited as rubric-scored reconstruction of code, execution, and results, in contrast to its binary task success on released artifacts.
 * [TwinLab-Bench](../papers/2611.26248.md) - follows PaperBench's rubric design with full and partial credit conditions, adding core items whose failure zeroes a run and separate items for conclusions and in-run verification.
 * [RSI-Exam 1.0](../papers/2612.12838.md) - cites PaperBench as a task-completion benchmark (replicating a published paper), in contrast to its own setting of improving a method that already works.
+* [OpenPhysics-Bench](../papers/2612.18501.md) - cites it for paper reproduction; nine of its 50 tasks are reproduction-scored.
 
 # Notes
 

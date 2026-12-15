@@ -7,7 +7,7 @@ tags:
 - reinforcement-learning
 - policy-gradient
 - credit-assignment
-timestamp: 2026-12-14T00:00:00Z
+timestamp: 2026-12-15T00:00:00Z
 ---
 
 # Definition
@@ -51,3 +51,5 @@ GRPO (Group Relative Policy Optimization), introduced in DeepSeekMath (Shao et a
 * [Duopra](../papers/2611.25773.md) - Dr. GRPO on the thinker's LoRA adapters over groups of eight full-duplex streaming rollouts that share scripted user audio and tool catalog, with a KL term toward the SFT checkpoint.
 * [Agent Learning from Single-Feedback Deployment Experience](../papers/2611.35765.md) - GRPO-style standardized advantages over seven offline reruns per task scored by the frozen base model; the live trajectory's external reward is kept out of the group because mixing reward sources gave it a negative advantage in 29 of 54 groups where it should be positive.
 * [CoWISE](../papers/2612.18226.md) - trains agent and world-model outputs of one backbone with a GRPO objective; plain GRPO is the main baseline (60.63 against 73.78 average at 7B).
+* [ArtRL](../papers/2612.21970.md) - group-normalized advantages make all-pass and all-fail groups useless, which triggers a task rewrite; late in training such groups are 12–17% of each step under ArtRL against 38–47% on fixed tasks.
+* [CAMEL Framework](../papers/2612.18082.md) - GRPO training of Qwen3-8B on synthesized terminal environments, used as evidence for environment scaling.

@@ -7,7 +7,7 @@ tags:
 - reinforcement-learning
 - evolution-strategies
 - credit-assignment
-timestamp: 2026-12-14T00:00:00Z
+timestamp: 2026-12-15T00:00:00Z
 ---
 
 # Scope
@@ -57,6 +57,7 @@ This topic tracks methods that update an LLM agent's parameters — as opposed t
 * [Maco-RL](../papers/2611.34703.md) - direct mixed-task RL (RLOO, 8 rollouts per instance) on code repair, terminal, office and feature-development tasks with every task type in every update and Tri-Buffer Sampling (20/60/20 across never-solved, sometimes-solved and earlier-stage instances); Qwen3.5-27B goes 43.6 to 60.1 and Qwen3.8-27B 61.4 to 67.0 on a five-benchmark average, and one mixed model beats three specialists (68.41 against 64.28) at similar compute.
 * [Agent Learning from Single-Feedback Deployment Experience](../papers/2611.35765.md) - SRE: with one live run and one feedback per task, reruns the task seven times from a saved snapshot, scores the reruns with a rubric the frozen base model writes from the live attempt and its feedback, and applies GRPO-style updates on those self-rewards only; 41.22 against 36.95 for single-rollout REINFORCE++ on DEAL-RS (38.40 when compute-matched), with K = 3 and 5 below it.
 * [CoWISE](../papers/2612.18226.md) - trains one backbone as agent and world model with GRPO, giving reviewed world-model predictions a quarter of the agent's advantage; best average over four environments at 7B and 9B, with most of the gain kept when the agent acts alone.
+* [ArtRL](../papers/2612.21970.md) - RL-only training in which a coding agent rewrites every task whose 12 rollouts all pass or all fail, from those rollouts, with a blind verifier author; Qwen3.5-9B rises from 22.2% to 40.2% on Terminal-Bench 2.1 against 31.0% for RL on the same 1,235 fixed seeds.
 
 # Synthesis
 
@@ -103,6 +104,8 @@ Maco-RL and SRE both work on the same GRPO-family weakness, a group that gives n
 
 [CoWISE](../papers/2612.18226.md) changes who receives credit, not how it is spread over steps. The trajectory advantage from GRPO also goes, scaled by 0.25, to a second role in the same backbone that predicts action outcomes. Its ablations suggest caution about the source of the gain: with that credit set to zero, the method still keeps about 84% of its ALFWorld improvement over GRPO and 42% on WebShop (reader calculation), and no baseline gives GRPO the same supervised cold start.
 
+[ArtRL](../papers/2612.21970.md) and [TerminalHorizon](../papers/2610.13166.md) both make terminal tasks harder until they teach, but at different times and for different learners. TerminalHorizon rebuilds tasks before training until an independent solver must do the intended work, then distills teacher trajectories by SFT. ArtRL rewrites tasks during RL from the live policy's own rollouts, so difficulty tracks that policy: one seed ends at 3.0K, 4.3K, and 6.5K solver tokens for the 9B, 35B, and 122B policies. ArtRL's offline SFT comparison found full reasoning traces from open-weight teachers useless for a 9B student (most attempts ran out of context), and only the shortest traces helped. That fits [AutoMaster](../papers/2611.26510.md)'s finding that, with the teacher fixed, how trajectories are shaped and selected changes the result. Neither ArtRL comparison gives an offline method the same Opus 5.5 budget.
+
 # Open Questions
 
 * Does evolution strategies' reported horizon-dependent advantage over policy-gradient RL hold on frontier-scale models and real (non-controlled) long-horizon tasks, not just the paper's controlled Sudoku crossover?
@@ -138,3 +141,4 @@ Maco-RL and SRE both work on the same GRPO-family weakness, a group that gives n
 * Duopra's RL stage that adds dependent calls and outcome-tiered rewards carries nearly all of its task gain, while the earlier stage only raises call frequency. Which reward terms matter, and does the same split appear for text-only tool agents?
 * Maco-RL's mixed model beats three specialists, while One to More, More to One finds specialists plus on-policy distillation beat pooled RL. On one task pool and compute budget, which wins, and does the answer depend on how different the task types are?
 * SRE needs seven self-scored reruns per task to beat single-rollout RL on the live trajectory, and its judges are the frozen base model. Does the required group size fall with a stronger self-judge, or when the live trajectory is added to the group with its reward mapped onto the self-reward scale?
+* Given the same frontier-model budget, does rewriting tasks online from the policy's rollouts beat using that model offline to clean and harden tasks, or to write trajectories, before training?

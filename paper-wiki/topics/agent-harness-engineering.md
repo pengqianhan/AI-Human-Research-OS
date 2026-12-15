@@ -7,7 +7,7 @@ tags:
 - harness-evolution
 - coding-agents
 - repository-understanding
-timestamp: 2026-12-11T00:00:00Z
+timestamp: 2026-12-15T00:00:00Z
 ---
 
 # Scope
@@ -75,6 +75,7 @@ This topic tracks work on the executable software layer around a foundation mode
 * [CompoundingKernel](../papers/2611.19230.md) - a kernel-search harness changed only at more than a dozen warm restarts, with all search memory in per-problem archives outside the agents; lessons include one gate-able change per launch, robustness checks only where sends are decided, passing large parents as files (88% to 96% less first-prompt context), and no measured lift from making reference skills mandatory.
 * [Freehand](../papers/2612.02442.md) - a harness that gives the model only a shell, its own memory, and a cost meter; it reports beating first-party harnesses in all 11 settings at 49% lower cost.
 * [TokenEconomizer](../papers/2610.22732.md) - external controller that adapts the prompt prefix, loaded tools, and stopping policy through interfaces the harness already exposes; tool pruning alone saves 13.2% and 17.7% in the two Claude Code settings.
+* [CAMEL Framework](../papers/2612.18082.md) - a harness reproduction of tau2-bench scores up to 7.9 points above the original on the same model, and the best tool-message format differs by model (user-assistant for Qwen3-32B, native tool calls for Qwen3.5-35B-A3B).
 
 # Synthesis
 
@@ -115,6 +116,8 @@ Hybrid Computer Use isolates one harness component, the tool interface, and show
 Harness-S turns the output of harness search into training support instead of a deployed artifact. It evolves 19 siblings of one base harness and keeps every valid one, because each repairs different failures, then calls them only when all base-harness rollouts on a task fail, so the policy learns from their successes and is evaluated without them. That differs from Self-HPO, which alternates harness search and RL and deploys the co-evolved pair, and it shares a finding with Recursive Self-Rewrite: the union of several harnesses solves more tasks than any one, and the gain can be moved into weights (reader comparison). Its measurements of locality (an edit repairs some tasks and breaks others) and nonstationarity (a sibling's advantage over the base harness can reverse as the policy trains) also bear on single-harness optimizers such as Meta-Harness: a harness tuned against one checkpoint may stop being best after the next update. The evidence is mostly AppWorld at 4B, and nearly all Table 1 means sit on single-run granularity (reader check).
 
 Two 11-09 papers pull in different directions on what a harness should be. Beneath the Surface shows that evolving one harness for a whole benchmark mixes gains with regressions and that changes interfere when combined; HEELO's Harness Primitives avoid committing to one harness by composing validated control operations per task, and its theory says per-task composition beats the best fixed harness only when selection errors cost less than the heterogeneity gap. Both find that specific, dependency-closed changes beat generic advice (Beneath the Surface's Components against reminders; HEELO's primitives against read-only access to the same components). The comparisons differ in strength: Beneath the Surface reports gains and losses per task over eight passes, while HEELO's per-family results are mostly against single baselines, and its largest Terminal-Bench 4.0 gain is against Codex rather than the stronger Claude Code (reader comparison).
+
+[CAMEL Framework](../papers/2612.18082.md) adds two harness-effect observations from outside a harness-optimization paper. Reimplementing tau2-bench inside CAMEL with the same tools, databases, and user simulator raises GPT-5's retail Pass^4 from 58.80% to 66.67%, so a "reproduction" is itself a harness change. And on 200 HotpotQA questions, how tool calls are written back into the coordinator's history moves LLM-judged accuracy by 10.5 points for one model and 2.5 in the other direction for another. Both support this topic's view that the harness is part of the evaluated system.
 
 # Open Questions
 

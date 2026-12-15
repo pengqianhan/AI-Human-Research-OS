@@ -7,7 +7,7 @@ tags:
 - search-agents
 - reinforcement-learning
 - tool-use
-timestamp: 2026-11-14T00:00:00Z
+timestamp: 2026-12-15T00:00:00Z
 ---
 
 # Definition
@@ -23,6 +23,7 @@ Search-R1 (Jin et al., 2025) extends R1-style reinforcement learning for reasoni
 * [Axion 1.0](../papers/2611.03233.md) - cited as extending RL to reasoning interleaved with retrieval; Axion's own RL stage replaces an outcome-only reward with partial credit for verified intermediate targets.
 * [SteerDistill](../papers/2611.13410.md) - follows the Search-R1 setup for its Search QA benchmark (NQ and HotpotQA training, exact match on seven datasets, three passages per query).
 * [DeepStress](../papers/2607.13920.md) - one of 12 stress-tested systems: 0.80 correct with reliable documents, 78 to 80% at every trustworthiness level, and an incorrect rate rising from 19.5% to 79.2% when all documents are irrelevant, with almost no abstention.
+* [CAMEL Framework](../papers/2612.18082.md) - its PopQA baselines (Search-R1-instruct 0.397) are copied for comparison with a multi-agent RAG workflow at 0.403.
 
 # Notes
 

@@ -8,7 +8,7 @@ tags:
 - tool-use
 - reasoning-and-acting
 - baselines
-timestamp: 2026-12-14T00:00:00Z
+timestamp: 2026-12-15T00:00:00Z
 ---
 
 # Definition
@@ -26,6 +26,7 @@ ReAct (Yao et al., arXiv:2210.03629, "ReAct: Synergizing Reasoning and Acting in
 * [EvoTeam](../papers/2610.39813.md) - a ReAct single agent is the first baseline for its evolved multi-agent teams.
 * [The Last Mile to the Real World (HEELO)](../papers/2611.07461.md) - a matched-backbone tool-use baseline for Tool Primitives and one of heelo.dev's four ways to call tools.
 * [CoWISE](../papers/2612.18226.md) - prompting baseline, averaging 22.80 (7B) and 31.89 (9B) over four environments.
+* [CAMEL Framework](../papers/2612.18082.md) - the single-agent baseline in its deep-research harness comparison; ChatAgent bounds ReAct steps with a max-iteration setting.
 
 # Notes
 

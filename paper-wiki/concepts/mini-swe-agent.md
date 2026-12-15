@@ -6,7 +6,7 @@ tags:
 - coding-agents
 - agent-harness-engineering
 - agent-harness
-timestamp: 2026-12-11T00:00:00Z
+timestamp: 2026-12-15T00:00:00Z
 ---
 
 # Definition
@@ -26,6 +26,8 @@ mini-swe-agent is a minimal agent harness associated with the SWE-agent project;
 * [AgentBaton](../papers/2610.35959.md) - v2.4.0 is the scaffold for every model and handoff, chosen for its linear history and shell-only actions.
 * [The Last Mile to the Real World (HEELO)](../papers/2611.07461.md) - the seed harness (2.4.6) that Harness Primitives compose onto, at 73.0% Pass@1 on 100 SWE-bench Verified tasks, and a same-backbone baseline for Dev-Primitives.
 * [Spec2Repo](../papers/2612.13254.md) - uses mini-swe-agent v2.4.6 as the minimal scaffold for six models; Claude Opus 5 reaches its best FCR (73.2%) under it, against 72.0% under Claude Code.
+* [CAMEL Framework](../papers/2612.18082.md) - compared harness on Terminal-Bench 2.0 with Claude Sonnet 4.5 (42.5%).
+* [ArtRL](../papers/2612.21970.md) - one of four harnesses unseen in training where ArtRL's policy still beats fixed-task RL.
 
 # Notes
 

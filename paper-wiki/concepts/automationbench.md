@@ -8,7 +8,7 @@ tags:
 - tool-use
 - working-agents
 - workflow-automation
-timestamp: 2026-11-05T00:00:00Z
+timestamp: 2026-12-15T00:00:00Z
 ---
 
 # Definition
@@ -23,6 +23,7 @@ AutomationBench (Shepard and Salimans, 2026) evaluates agents on workflows that 
 * [BizBench](../papers/2610.20424.md) - cited for scoring final application states without prescribing tool-call sequences; BizBench keeps that freedom but adds checks at consequential steps, such as whether a transfer was approved before execution.
 * [CoworkEnv](../papers/2610.24960.md) - cited among benchmarks of multi-application work and workflow constraints; its synthesized training tasks likewise span several services with business rules and distractor records.
 * [ToolSpace](../papers/2611.05036.md) - the largest gain among seven benchmarks: Qwen3.6-35B-A3B from 8.2 to 45.8 and GLM-5.2 from 29.3 to 54.7. Its AutomationBench Pro (300 tasks from longer walks over linked outside tools) drops seven frontier models by 11.3 to 38.2 points, for example Claude Opus 5.5 from 59.2 to 26.3.
+* [ArtRL](../papers/2612.21970.md) - held-out test: full pass rises from 10.6% to 21.7% at 9B, against 16.2% for fixed-task RL.
 
 # Notes
 

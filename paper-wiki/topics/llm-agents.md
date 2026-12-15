@@ -6,7 +6,7 @@ tags:
 - llm-agents
 - skills
 - verification
-timestamp: 2026-12-11T00:00:00Z
+timestamp: 2026-12-15T00:00:00Z
 ---
 
 # Scope
@@ -42,6 +42,7 @@ This topic tracks papers about LLM agents that execute tasks, build reusable ski
 * [The Last Mile to the Real World (HEELO)](../papers/2611.07461.md) - names the step from reaching a resource to applying it in context as the main failure of real-world agents and addresses it with self-applying primitives; on 46 live tasks, Claude Code and Codex complete 9 each alone and 39 and 35 through HEELO's MCP server, though standalone agents lacked account access.
 * [Intent Contracts](../papers/2611.24025.md) - splits a tool-using agent into a strong untrusted planner with no tools and a small trusted executor that writes every call from a checked natural-language contract; the executor can carry out the authorized part of a step, which a whole-command reviewer cannot.
 * [TWMI-Bench](../papers/2612.13699.md) - tool access raises GPT-5.4 Thinking by 11.16 points and lowers Thyme by 4.92; reference trajectories contain 888 multi-image tool calls while most models make fewer than 100.
+* [CAMEL Framework](../papers/2612.18082.md) - the 2026 description of CAMEL: ChatAgent, Workforce, browser and terminal toolkits, MCP in both directions, RL environments, and data generation, with systems built on it for 10 benchmarks and 18 applications.
 
 # Synthesis
 

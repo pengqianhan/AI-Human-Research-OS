@@ -8,7 +8,7 @@ tags:
 - software-engineering
 - coding-agents
 - agent-harness-engineering
-timestamp: 2026-11-18T00:00:00Z
+timestamp: 2026-12-15T00:00:00Z
 ---
 
 # Definition
@@ -26,6 +26,7 @@ SWE-bench Pro evaluates coding agents on enterprise-style, repository-level soft
 * [Doc2Harness](../papers/2610.20344.md) - cited, not run: an example of software-engineering benchmarks that judge output with the task's unit tests, a criterion the paper argues does not transfer to harnesses, where one feature can be built many ways and the harness cannot finish a downstream task alone.
 * [Self-HPO](../papers/2610.22791.md) - out-of-distribution benchmark on the public set (642 tasks) after Python-only training: 58.3% to 65.2% (Self-HPO) and 66.0% (Opus 4.8 proposer), while SFT on Opus 4.8 trajectories falls to 49.1%.
 * [RepoFactory](../papers/2611.21152.md) - transfer check for repository-generation SFT: Qwen3.5-35B-A3B goes from 42.4 to 47.6 under a Claude Code harness.
+* [ArtRL](../papers/2612.21970.md) - held-out transfer test for terminal-trained policies: 57.2% at 9B against 54.1% for fixed-task RL and 40.3% for the base model.
 
 # Notes
 

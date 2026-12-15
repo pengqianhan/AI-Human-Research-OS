@@ -8,7 +8,7 @@ tags:
 - agent-harness-engineering
 - terminal-agents
 - coding-agents
-timestamp: 2026-12-14T00:00:00Z
+timestamp: 2026-12-15T00:00:00Z
 ---
 
 # Definition
@@ -30,6 +30,8 @@ Terminus 2 is a general-purpose harness for terminal tasks distributed with Harb
 * [AgentSWE](../papers/2610.13361.md) - the starter agent of its Terminal-Bench Optimization task, which coding agents are commissioned to improve; the unchanged starter's held-out score ranges from 2.5 to 35.0 across five evaluations, which the paper reports as evaluation noise.
 * [Self-Improvement Memory](../papers/2611.18856.md) - Terminus-2 seeds the coding domain and the ten-pair study: ten independent TB2.1 source runs, each continued on TB4 with and without SIM (mean 21.70 vs 19.33).
 * [RSI-Compass](../papers/2612.18769.md) - a variant called Recovering Terminus 2, running GLM 5.3 Flash, is the starting harness that agents improve on two biomedical analysis tasks (seed scores 73.33 and 47.61).
+* [CAMEL Framework](../papers/2612.18082.md) - compared harness on Terminal-Bench 2.0 with Claude Sonnet 4.5 (42.8% against 46.5% for the CAMEL agent).
+* [ArtRL](../papers/2612.21970.md) - the training harness for all RL runs; the trained policy is then tested in four other harnesses.
 
 # Notes
 

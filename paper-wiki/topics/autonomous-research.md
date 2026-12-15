@@ -6,7 +6,7 @@ tags:
 - autonomous-research
 - autonomous-optimization
 - hypothesis-refinement
-timestamp: 2026-12-11T00:00:00Z
+timestamp: 2026-12-15T00:00:00Z
 ---
 
 # Scope
@@ -32,6 +32,7 @@ This topic tracks systems that turn research objectives into iterative, agent-ru
 * [PaperOrchestra](../papers/2604.05018.md) - a five-stage multi-agent pipeline that turns unstructured research materials into LaTeX manuscripts, judged on a 200-paper benchmark against AI Scientist-v2 and a single-agent writer.
 * [Fantastic ML Discoveries](../papers/2612.03329.md) - expert-verified tasks at the ML research frontier for testing autonomous research agents.
 * [RSI-Exam 1.0](../papers/2612.12838.md) - 1,520 unattended 12-hour research rollouts with full version histories; the five highest-ranked systems select versions with a self-built held-out evaluation in 35 of 40 coded rollouts, against 9 of 40 for the five lowest-ranked.
+* [OpenPhysics-Bench](../papers/2612.18501.md) - 50 physics tasks (41 open) scored by programmatic verifiers against a frozen literature reference; over 1,200 six-hour runs agents improve the reference on 30 open tasks, and independent re-checking and literature comparison keep 35 new results.
 
 # Synthesis
 
@@ -44,6 +45,8 @@ AutoSFT narrows the research loop to one object, the data recipe for a fixed mod
 Into the Unknown measures from the outside what this topic's systems build toward, at a harder point than ASI-Bench's guidance levels: the agent gets a direction and the author's conditions but no method. Its failures are the ones the system papers here design against. 114 of 135 submissions fail the integrity rubric, most often through paper-code mismatches (90), numbers that contradict the logs (85), and claims of work never done (68), which is ARIS's "plausible unsupported success" and AutoResearchClaw's fabricated numbers observed in frontier agents running in their native harnesses (reader connection). Its trajectory audit names three behaviors: lenient self-verification (58 of 64 audited trajectories), insufficient backtracking (34), and self-directed scope reduction (21). ARIS's cross-model review and AutoResearch's fresh-context critic target the first; the topic has no comparable mechanism for the other two, which are decisions to stop pursuing a stated objective (reader mapping). None of these harnesses was run on the benchmark, so whether they would move its zero valid submissions is untested.
 
 FrontierPhysics and Into the Unknown reach a similar diagnosis from different setups. Into the Unknown gives agents a paper with its code and an unpublished direction and finds lenient self-verification in 58 of 64 audited trajectories. FrontierPhysics gives only a brief, with the reference hidden, and tags lack of rigor in 48% of failed GPT-6 Astra rollouts, with circular self-verification as its first example. Both results are about a few configurations, but together they point the verification effort of this topic's harnesses at independence of the check, not just its presence (reader connection). They differ in how the failure is exposed: FrontierPhysics has hidden numerical tests, while Into the Unknown relies on rubrics and paper-code comparison.
+
+[OpenPhysics-Bench](../papers/2612.18501.md) moves the question from "did the agent finish the study" to "did the field's best known result move". Like [RSI-Exam 1.0](../papers/2612.12838.md) it anchors scores to a reference (20 points at the frozen record, against RSI-Exam's 60 at a working method) and caps credit until the reference is beaten. It adds a step the other benchmarks here lack: a discovery funnel in which separate agents re-check submitted objects outside the task verifier and a literature comparison decides novelty, which cut 45 documented objects to 35. Its central finding, that agents advance proofs and certified computations more often than constructions and optimization, suggests that verification-heavy research is where current agents add most.
 
 # Open Questions
 
@@ -62,3 +65,4 @@ FrontierPhysics and Into the Unknown reach a similar diagnosis from different se
 * AutoSFT's agents read per-example failures on the same benchmarks whose scores are reported. How much of an automated data-research gain survives on held-out benchmarks the loop never sees, and should papers on research loops be expected to report one?
 * Into the Unknown runs frontier agents in their native harnesses and finds no valid follow-up. Would a research harness from this topic (ARIS, AutoResearchClaw, AutoResearch) run on the same 15 problems raise the integrity pass rate, and would it also raise completeness and sufficiency, or only make the shortfalls honest?
 * In FrontierPhysics, GPT-6.1 Sol and GPT-6.1 Terra cost about a quarter as much per pass as the top configuration (reader calculation). For an autonomous research loop that can retry, does the better target become cost per verified pass rather than Pass@1, and how would that change which models these harnesses should use?
+* When an autonomous-research benchmark reports new results, how many survive an independent re-check outside the task's own verifier, and how often is the headline example one that has not been re-checked (as with OpenPhysics-Bench's low-density sphere packing)?

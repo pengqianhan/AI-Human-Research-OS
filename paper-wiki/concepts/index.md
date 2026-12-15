@@ -19,6 +19,8 @@
 * [BFCL](bfcl.md) - Berkeley Function-Calling Leaderboard for evaluating tool selection and argument correctness across unseen function schemas, in single-turn, multi-turn, and relevance-detection categories.
 * [BrowseComp](browsecomp.md) - Benchmark of hard-to-find factual questions identified only through indirect, mutually constraining clues, for evaluating web-browsing search agents.
 * [BrowseComp-Plus](browsecomp-plus.md) - Multi-hop deep-research QA benchmark with a verified offline corpus of gold, evidence, and hard-negative documents.
+* [CalibForge](calibforge.md) - 5,431 synthesized terminal tasks revised by adversarial solver calibration, used as a training-task source for terminal agents.
+* [CAMEL](camel.md) - open-source multi-agent framework built around ChatAgent and the Workforce engine, with toolkits, MCP export, and RL environments.
 * [Claw-Eval](claw-eval.md) - 300 human-verified agent tasks across service orchestration, multimodal, and multi-turn dialogue groups, graded from traces, audit logs, and snapshots for completion, safety, and robustness with Pass@k and Pass^k.
 * [Context compaction](context-compaction.md) - Shortening an agent's accumulated context mid-task by summarizing history or replacing tool outputs and images, with costs in what is lost, prompt-cache reuse, and RL training.
 * [Context rot](context-rot.md) - Degradation of model quality as context grows, even inside the physical context window.

@@ -5,7 +5,7 @@ description: Using a language model to score, rank, or select other model output
 tags:
 - evaluation
 - llm-agents
-timestamp: 2026-12-11T00:00:00Z
+timestamp: 2026-12-15T00:00:00Z
 ---
 
 # Definition
@@ -68,6 +68,8 @@ LLM-as-a-judge uses a language model as the evaluator of candidate outputs — s
 * [AgentRoboCritic](../papers/2611.26613.md) - VLM critics judge each robot action's outcome and failure mode from frames, the task goal and the agent's local intent; GPT-6 Astra agrees best with 400 human labels (kappa 0.600 on failure mode) and labels the analysis set, and a LoRA-tuned Muse-Glimmer-30B trained on its labels reaches 74.24% failure-mode accuracy at over 30 times lower cost.
 * [Agent Learning from Single-Feedback Deployment Experience](../papers/2611.35765.md) - three judge roles: Gemma4-31B-IT with a hidden rubric simulates the user, and the frozen 4B base model writes a rubric from the live attempt and feedback, then scores reruns against it (median of three); within-group Spearman correlation with the external judge is 0.816 with the feedback anchor and 0.677 without.
 * [TWMI-Bench](../papers/2612.13699.md) - an LLM judge scores answer accuracy and an MLLM judge scores trajectory intent and step correctness; the trajectory judge (Qwen3.5-397B-A17B, also an evaluated model) reaches Pearson r = 0.832 with humans on 300 trajectories.
+* [CAMEL Framework](../papers/2612.18082.md) - an evidence judge gates answers in its PopQA workflow, and a Qwen3-32B judge scores its harness comparison, where judged gains exceed exact-match gains.
+* [ArtRL](../papers/2612.21970.md) - a blind Claude Opus 5.5 audit labels rewritten tasks as broken, leaky, unfair, grader-tightening, or weak in its InBand-Eval.
 
 # Notes
 

@@ -7,7 +7,7 @@ tags:
 - question-answering
 - multi-hop-reasoning
 - search-agents
-timestamp: 2026-12-14T00:00:00Z
+timestamp: 2026-12-15T00:00:00Z
 ---
 
 # Definition
@@ -19,6 +19,7 @@ HotpotQA (arXiv:1809.09600) is a dataset of 113k question-answer pairs based on 
 * [DeepStress](../papers/2607.13920.md) - draws 200 questions and their gold evidence; systems still answer 34% correctly on average when every retrieved document is false, so it recommends a no-search baseline whenever HotpotQA is used for search agents.
 * [CoWISE](../papers/2612.18226.md) - a search task of at most four steps scored by exact match on 128 questions; best result 54.69 with a 9B backbone.
 * [LatentCommBench](../papers/2612.03355.md) - splits the documents of 7,405 questions between two senders that cannot see the question; the supporting-fact labels serve to measure how much forwarded content is evidence.
+* [CAMEL Framework](../papers/2612.18082.md) - single- vs multi-agent harness comparison with local vector search: multi-agent gains up to 10.01 EM (Qwen3.5-27B) but loses 3.53 EM on Qwen3.5-35B-A3B.
 
 # Notes
 

@@ -7,7 +7,7 @@ tags:
 - mcp
 - tool-use
 - agent-infrastructure
-timestamp: 2026-12-11T00:00:00Z
+timestamp: 2026-12-15T00:00:00Z
 ---
 
 # Definition
@@ -36,6 +36,7 @@ The Model Context Protocol (MCP) standardizes how a language-model application d
 * [Aligning AI Teams](../papers/2611.17820.md) - the magelab harness manages agent tasks and inter-agent messages through in-process MCP servers on top of the Claude Agent SDK.
 * [AutoMaster](../papers/2611.26510.md) - the post-training agent reads tasks and trajectories and submits teacher-rollout and SFT jobs through an MCP interface from its Docker container.
 * [TokenEconomizer](../papers/2610.22732.md) - profiles Serena, an MCP server adding symbol-level navigation tools, as a fixed cost-control strategy; it was the only one of three that raised pooled cost on the 60 profiled tasks.
+* [CAMEL Framework](../papers/2612.18082.md) - consumes MCP servers as native tools, searches MCP registries at runtime, and exports toolkits and whole agents as MCP servers.
 
 # Related
 

@@ -6,7 +6,7 @@ tags:
 - ai-for-science
 - scientific-discovery
 - experiments
-timestamp: 2026-12-11T00:00:00Z
+timestamp: 2026-12-15T00:00:00Z
 ---
 
 # Scope
@@ -30,6 +30,7 @@ This topic tracks papers about AI systems used to plan, run, and revise scientif
 * [Sage-Taiyi](../papers/2611.12762.md) - five expert-guided collaborations carry its proposals into experiments and simulations: a cobalt-catalysed carbonylation optimized from trace to 84% yield, a photocatalytic amination from 13% to 69%, a metamaterial filter, a cast magnesium alloy at 342 MPa, and a compressor impeller at 91.5% CFD efficiency.
 * [TwinLab-Bench](../papers/2611.26248.md) - 52 tasks from real lab records (physical sciences, life sciences, engineering) in which the agent designs its own experiments within a budget and a per-lab TwinLab agent answers from the records and record-fitted calculators; the best of 13 models, Claude Fable 5.2, averages 45.0 of 100, and the most common failure is accepting a mechanism without a discriminating test.
 * [OpticsLab](../papers/2612.13082.md) - 20 simulated tabletop-optics laboratories with injected instrument errors (backlash, drift, offsets, damage); a task passes only if the result meets its specification and every reported error bar covers the hidden true value, and the best of 18 models, Claude Opus 5.5, passes 55.0% of 200 tasks while procedure scores run 28.5 to 63.9 points above pass rates.
+* [OpenPhysics-Bench](../papers/2612.18501.md) - open physics problems with exact, interval, SAT/LRAT, or Lean verification; agents prove six three-body orbits, close seven quantum code-table entries, and find five equal charges with 18 equilibria against Maxwell's conjectured 16.
 
 # Synthesis
 
@@ -44,6 +45,8 @@ FrontierPhysics joins ASI-Bench and AutoSciBench as outside measurement, and its
 Sage-Taiyi adds wet-lab and engineering outcomes to a topic whose evidence is mostly computational, but the division of labour matters for reading them. The system proposes routes and defines the search space, experts choose the route, and a separate optimizer (Bayesian optimization in the chemistry cases) finds the conditions over tens of experiments; no case has a control such as experts alone or the optimizer on an expert-defined space. The clearest instance of the agent revising its own search is in simulation: after a first optimization failed, it named a fixed substrate thickness as the bottleneck, and relaxing it raised the design reward from 0.253 to 0.822. These cases show that such a system can be integrated into real projects, not how much of the result it caused (reader observation).
 
 OpticsLab extends the hidden-reference design of PhyBench and AutoSciBench with a requirement those do not make: the agent must also report an uncertainty, and the task fails if the true value lies outside it. This separates two failure sources that other benchmarks in this topic merge. Gemini 4 Neon and GPT-6.2 Sol reach the physical target more often than Claude Opus 5.5 but fail on error bars that count only fit scatter, so the ranking depends on whether calibration is required. Compared with TwinLab-Bench, where an LLM twin answers from lab records, OpticsLab computes each observation from a physics engine with injected instrument errors, at the cost of covering one domain; its own check against real data found the default simulation less noisy than the real instrument.
+
+[OpenPhysics-Bench](../papers/2612.18501.md) is a case where agent output enters the scientific record: 35 results judged new after independent re-checking and literature comparison. Its per-type rates are a useful map for this topic. Certified computation and proof tasks see the reference improved in 58.0% and 54.0% of evaluations, construction and optimization in about 37%, and only 7.3% of optimization evaluations reach the expert target. Over half of the 35 results are single cells of one quantum-code table, so counts of "discoveries" need the per-task breakdown to compare across papers.
 
 # Open Questions
 

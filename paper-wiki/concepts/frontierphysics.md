@@ -8,7 +8,7 @@ tags:
 - ai-for-science
 - physics
 - rubric-grading
-timestamp: 2026-11-05T00:00:00Z
+timestamp: 2026-12-15T00:00:00Z
 ---
 
 # Definition
@@ -18,6 +18,7 @@ FrontierPhysics (v0.1) gives an agent a high-level brief resembling a principal 
 # Papers
 
 * [FrontierPhysics](../papers/2611.06910.md) - introduces it: 26 configurations with three trials per task; best Pass@1 is 27.4% (Claude Opus 5.5, in Claude Code), and an expert audit of GPT-6 Astra rollouts finds nine false failures of 168.
+* [OpenPhysics-Bench](../papers/2612.18501.md) - cites it as an end-to-end physics research benchmark and contrasts its own focus on verified progress past a frozen reference on open problems.
 
 # Notes
 
