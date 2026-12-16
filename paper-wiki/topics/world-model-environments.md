@@ -6,7 +6,7 @@ tags:
 - world-models
 - agent-environments
 - environment-simulation
-timestamp: 2026-12-14T00:00:00Z
+timestamp: 2026-12-16T00:00:00Z
 ---
 
 # Scope
@@ -22,6 +22,7 @@ This topic tracks papers where a learned generative model plays the environment 
 * [Memento 3](../papers/2610.11794.md) - a boundary case: the world model is LLM-written code compiled from a natural-language rulebook, learned online from the real environment and used only for planning, with every accepted version required to reproduce all recorded transitions exactly.
 * [TwinLab-Bench](../papers/2611.26248.md) - a coding agent stands in for a real laboratory, answering each experiment from that lab's raw records or deterministic calculators fitted to them, with noise, state, budget and scarce materials enforced by code; it deviates from the record on 2% of replayed requests against 41% for a language model given only the task description.
 * [CoWISE](../papers/2612.18226.md) - a world model that advises the agent before each real action and is rewarded by task outcome, with no term for matching the real observation.
+* [Just-in-Time Worlds (JiT-World)](../papers/2612.22951.md) - coding agents build the world as 3D boxes chunk by chunk ahead of the user and write programs for LLM-driven NPCs; the engine keeps all state and a streaming video model renders from projected 2D boxes, so off-screen changes appear when the camera returns.
 
 # Synthesis
 
@@ -35,6 +36,8 @@ Memento 3 sits outside the line the other papers draw. Its model does not replac
 
 Like Memento 3, [CoWISE](../papers/2612.18226.md) uses a model to advise an agent that still acts in the real environment, but it applies the opposite test. Memento 3 trusts its model only after exact replay of past interactions; CoWISE never checks its trained predictions against reality and keeps whatever helps the agent succeed. That is reasonable for advice, where a partial but relevant statement can be better than a complete one. It would not be enough for the simulators in this topic, whose states must hold up when an agent trains inside them (reader comparison).
 
+[JiT-World](../papers/2612.22951.md) takes [AgentGarten](../papers/2610.12374.md)'s split, engine state with a video model as renderer, and moves the proxy from depth or normals to 2D boxes. Boxes say only where an entity is and how large, leaving shape and motion to the video model, which makes them about 9x faster for an agent to write than coarse meshes (1.52 s against 14.09 s per chunk) and learnable from boxes tracked in ordinary videos. The price is that the state no longer fixes appearance: what an entity looks like comes from text and retrieved history, so state-to-pixel fidelity is a new thing to measure, and the paper shows it only qualitatively (reader note). Like AgentGarten it is a world built for people to explore rather than one in which agents are trained, but its NPCs are themselves LLM agents acting on engine state.
+
 # Open Questions
 
 * Is replay transfer (Trace2Env's W2R and consistency ratio) the right general criterion for a simulated environment, and can it be applied when no real environment is available to replay in?
@@ -43,3 +46,4 @@ Like Memento 3, [CoWISE](../papers/2612.18226.md) uses a model to advise an agen
 * When a model must simulate behavior never seen in traces or code, how should uncertainty be exposed to the acting agent rather than hidden behind a confident observation?
 * Memento 3 accepts a learned code model only when it replays the interaction record exactly. Could the same gate be applied to the trace-built or coding-agent-built environments in this topic (Trace2Env, CompoWorld) before agents train in them, and what replaces it when observations are too rich to match exactly?
 * TwinLab-Bench confines extrapolation to nearby settings with a written basis and shows that swapping one plausible extrapolation for another rarely changes outcomes. How far from recorded conditions can a record-backed twin answer before its readings stop being informative, and can that boundary be detected automatically per request?
+* When the proxy between state and renderer is as coarse as a 2D box, how often does the rendered view contradict the stored state (wrong object, wrong position after an off-screen move), and how should that be measured?

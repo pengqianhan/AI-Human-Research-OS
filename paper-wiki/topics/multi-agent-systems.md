@@ -6,7 +6,7 @@ tags:
 - multi-agent-systems
 - coordination
 - shared-state
-timestamp: 2026-12-15T00:00:00Z
+timestamp: 2026-12-16T00:00:00Z
 ---
 
 # Scope
@@ -44,6 +44,7 @@ This topic tracks papers where multiple agents coordinate reasoning, experimenta
 * [PaperOrchestra](../papers/2604.05018.md) - a multi-agent paper-writing pipeline whose literature-review and manuscript-quality gains are judged by side-by-side autoraters and human reviewers.
 * [LatentCommBench](../papers/2612.03355.md) - tests agents that exchange hidden states or KV caches instead of text; in its main tables none beats a single model or the matching text workflow on average, and most receivers ignore message content.
 * [CAMEL Framework](../papers/2612.18082.md) - an open-source framework whose Workforce decomposes tasks into a subtask tree, assigns workers through asynchronous channels, and retries or reassigns failures; in its one controlled comparison a multi-agent deep-research harness beats a single ReAct agent on LLM-judged accuracy in all 12 cells but on exact match in 10.
+* [More Agents, More Echo](../papers/2612.24280.md) - in hidden-profile tasks, agents repeat the facts they all share, so shared facts outweigh unique ones and accuracy falls as agents are added (30.0% to 10.2% from 4 to 17 Gemma agents); broadcasting 8-byte fact fingerprints so each agent relays only what others lack keeps Gemma at 91 to 95% at every agent count.
 
 # Synthesis
 
@@ -67,6 +68,8 @@ AgentBaton adds a cost-driven form of collaboration: not agents with different r
 
 [CAMEL Framework](../papers/2612.18082.md) shows how hard it is to credit gains to more agents. Its GAIA chain (single agent 37.58, role-playing 58.18, Workforce 60.61 with GPT-4o) is offered as agent-number scaling, but the Workforce row adds pass@3 and replanning, and a GPT-5 ablation shows retry alone worth 18.87 points on Level 1. Its controlled single- vs multi-agent harness comparison gives a smaller, mixed effect: +3.30 exact match and +11.75 LLM-judge accuracy on average, with exact match falling in two cells. Like LatentCommBench's single-model reference, this argues for reporting a single agent with the same budget and retries next to any multi-agent number.
 
+[More Agents, More Echo](../papers/2612.24280.md) gives a mechanism for a pattern several papers here report: more agents can make a system worse. When every agent holds the same facts, each added agent repeats them once more, so a decision that counts claims drifts toward common knowledge however good each agent is. Its fix is not a better coordinator but visible holdings, the machine form of "who knows what", and it runs on top of other protocols, including the latent relays that [LatentCommBench](../papers/2612.03355.md) found weak (with the back-channel, [LatentMAS](../concepts/latentmas.md) gains only 3 to 5 points, the least of any protocol). Its evidence comes from tasks built so that unique facts decide the answer; the reworded-holdings condition (Gemma 28.5% to 71.2%) is a better guide to what the idea gives when facts are not verbatim copies (reader note).
+
 # Open Questions
 
 * How should shared state be represented so agents can reuse it without creating integration bottlenecks?
@@ -87,3 +90,4 @@ AgentBaton adds a cost-driven form of collaboration: not agents with different r
 * Teams that split a task into modules may lose system-level checks (Aligning AI Teams). Do capability-focused team designs in this topic, such as shared verified context or self-organizing teams, show the same diffusion of responsibility on tasks with a hidden safety trade-off?
 * Do the structured reports, shared contexts, and debates used in this topic pass a message-swap test like LatentCommBench's, or do some gains come from extra computation and not from what agents tell each other?
 * How much of the gain reported for multi-agent workflows such as CAMEL's Workforce survives when the single-agent baseline gets the same retries, replanning, and number of samples?
+* Does relaying only what recipients lack still help when some shared facts carry signal and some unique facts are wrong, as in real team work rather than hidden-profile tasks?

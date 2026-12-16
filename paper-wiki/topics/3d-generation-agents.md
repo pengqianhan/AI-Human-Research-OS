@@ -7,7 +7,7 @@ tags:
 - procedural-modeling
 - multimodal-agents
 - verifier-gated-generation
-timestamp: 2026-11-16T00:00:00Z
+timestamp: 2026-12-16T00:00:00Z
 ---
 
 # Scope
@@ -23,6 +23,7 @@ This topic tracks papers where an agent produces 3D content (a scene, an open wo
 * [HARMONY](../papers/2609.26793.md) - reconstructs a compositional indoor scene from a single photo: a VLM calibrates a metric room and camera, places objects in hierarchical, depth-first order so each is unoccluded, and after each stage renders the scene and compares it with the input, while silhouette and VGGT point-cloud evidence fix position and scale. Its verifier is fidelity to one observed view, not physics or intent.
 * [LMBuild](../papers/2610.04292.md) - a benchmark rather than a method: agents retrieve, create (as CSG programs), and place parts for 200 named objects, declare joints, materials, and an assembly order, and are scored on 12 metrics from connectivity to MuJoCo-simulated operability; frontier APIs reach near-perfect collision scores but at most 42.7 on kinematics and 22.1 on operability, and three revision rounds with a rule-based checker add only about 2%.
 * [VibePrevisBench](../papers/2611.15789.md) - adds time to agent-built scenes: from a script, photos, a continuation frame, or a reference video, a coding agent writes a Blender program for a multi-shot, multi-person 4D scene and its graybox proxy video; a replayed, chance-corrected rule check against hidden facts plus a blind VLM screen check put the best of 11 agents at 77.7 overall, with camera height and move the most common failure.
+* [Just-in-Time Worlds (JiT-World)](../papers/2612.22951.md) - a construction agent writes regional plans and 3D box layouts per chunk as the user explores, the engine enforces support, collision, and passage and returns infeasible interiors for revision, and a video model renders the boxes; boxes take 1.52 s per chunk against 14.09 s for Three.js coarse meshes.
 
 # Synthesis
 
@@ -42,4 +43,5 @@ LMBuild tests this topic's central bet from the outside. Its environment resembl
 * LMBuild finds stronger models gain from creating their own parts while weaker ones do better with a fixed catalog. Would the method papers here (Procedura's free CSG authoring, VibeWorlding's fixed asset library) reverse their relative advantage when run on a weaker backbone, and would scoring them on LMBuild's affordance and operability levels change how they compare?
 * SceneMosaic's local-unit decomposition is what makes combinatorial variant generation cheap — does the same decompose-then-recombine structure transfer to VibeWorlding's open-world asset placement or Procedura's typed-mate CAD assemblies, where "locality" may be harder to define than in a room-scale indoor scene, and would it buy either paper a similar diversity-at-low-cost benefit?
 * VibePrevisBench finds agents turn uncommon camera requests (low angles, orbits) into common ones in every model. Is that a perception failure on the reference or a generation default, and would an explicit per-item check against the brief fix it?
+* JiT-World's agents write only boxes and leave geometry to a video model. For which uses (rendered exploration, simulation, export) is box-level 3D construction enough, and when must agents still produce explicit geometry?
 

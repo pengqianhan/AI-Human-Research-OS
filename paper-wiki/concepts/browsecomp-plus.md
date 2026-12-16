@@ -8,7 +8,7 @@ tags:
 - long-context-reasoning
 - multi-hop-qa
 - retrieval
-timestamp: 2026-12-15T00:00:00Z
+timestamp: 2026-12-16T00:00:00Z
 ---
 
 # Definition
@@ -28,6 +28,7 @@ Evaluations typically sample a subset of tasks and provide a subset of the corpu
 * [DeepStress](../papers/2607.13920.md) - 200 of its questions, with its human-verified evidence grounding the simulator's factual documents; correctness falls to about zero when all documents are irrelevant or false, and no-search accuracy is 0.00 to 0.02, so it tests evidence use where HotpotQA does not.
 * [RSI-Compass](../papers/2612.18769.md) - supplies the DualBrain-Retrieval task: agents build a retrieval harness over its 100,195 documents, tested on 100 hidden questions with a cost-adjusted score.
 * [CAMEL Framework](../papers/2612.18082.md) - its multi-agent research harness raises EM by 0.85 to 8.44 points over a single ReAct agent across four Qwen models.
+* [More Agents, More Echo](../papers/2612.24280.md) - builds BC-HP, a hidden-profile version: gold evidence documents are spread one per agent and passages supporting a wrong answer are shared; the fingerprint back-channel reaches 89.0% with Gemma 4 E4B against 79.1% for Reveal-All.
 
 # Notes
 

@@ -5,7 +5,7 @@ description: Using a language model to score, rank, or select other model output
 tags:
 - evaluation
 - llm-agents
-timestamp: 2026-12-15T00:00:00Z
+timestamp: 2026-12-16T00:00:00Z
 ---
 
 # Definition
@@ -70,6 +70,8 @@ LLM-as-a-judge uses a language model as the evaluator of candidate outputs — s
 * [TWMI-Bench](../papers/2612.13699.md) - an LLM judge scores answer accuracy and an MLLM judge scores trajectory intent and step correctness; the trajectory judge (Qwen3.5-397B-A17B, also an evaluated model) reaches Pearson r = 0.832 with humans on 300 trajectories.
 * [CAMEL Framework](../papers/2612.18082.md) - an evidence judge gates answers in its PopQA workflow, and a Qwen3-32B judge scores its harness comparison, where judged gains exceed exact-match gains.
 * [ArtRL](../papers/2612.21970.md) - a blind Claude Opus 5.5 audit labels rewritten tasks as broken, leaky, unfair, grader-tightening, or weak in its InBand-Eval.
+* [CertMem](../papers/2612.24625.md) - judges MEME with Claude Haiku 5.5 and the official prompts, chosen because no evaluated backbone shares its provider; it agrees with 140 of 144 released human labels.
+* [Just-in-Time Worlds (JiT-World)](../papers/2612.22951.md) - GPT Astra rates action completion and visual quality (0 to 4) and GPT-6.1 Sol scores construction layouts; its visual-quality lead rests on this single rater while VBench ranks it second lowest.
 
 # Notes
 

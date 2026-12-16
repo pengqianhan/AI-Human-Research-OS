@@ -6,7 +6,7 @@ tags:
 - agent-memory
 - long-term-memory
 - retrieval
-timestamp: 2026-11-18T00:00:00Z
+timestamp: 2026-12-16T00:00:00Z
 ---
 
 # Scope
@@ -33,6 +33,7 @@ This topic tracks papers about persistent memory systems for LLM agents: how sal
 * [WikiTrace](../papers/2611.14320.md) - keeps every distilled insight linked to a diagnosis of its source run and to the raw trajectory, and prompts the agent to open them when an insight lacks detail, conflicts with another, or comes from a failed run; 90.2 average on eight suites against 87.0 for the same insights alone, with Regression down from 6.5% to 4.5%.
 * [MIRIX-2.0](../papers/2611.12068.md) - keeps complete typed records as the system of record and indexes episodic and semantic ones with n-ary frames that cite their source rows; retrieval runs under per-operator budgets and AutoDream merges duplicate entity anchors without rewriting any record; 91.4% on LoCoMo (0.4 points over a rerun of HyperMem) and 72.6% on LongMemEval-S (14.3 points over it), from single runs.
 * [Self-Improvement Memory](../papers/2611.18856.md) - memory for the optimizer rather than the task agent: entries keyed by harness problem hold each attempted fix, its pre-registered prediction, its measured outcome, and where it was tested, read in full by proposer and selector.
+* [CertMem](../papers/2612.24625.md) - stores extracted facts as versions under keys, dependency rules, and deletions, ordered by a partial priority (trust, then valid time), and answers only what holds in every preferred repair, otherwise saying why it is undetermined; 1.0 to 14.0% wrong answers across 18 settings against up to 57% for baselines including Mem0 and Zep's invalidation rule.
 
 # Synthesis
 
@@ -51,6 +52,8 @@ The multimodal memory survey supplies a frame for this topic's systems, which ar
 EvoMemState sits between Zep's temporal graph and MemAdapter's post-retrieval control. Like Zep, it keeps superseded facts and marks them rather than deleting them, which Mem0's DELETE decisions do not; like MemAdapter, it adds a step that tells the answer model how each retrieved memory may be used. Its version of that step is a small policy trained by the answer model's score gain, and the ablation shows that the training is what helps: untrained rules leave the overall score unchanged (53.2 against 53.0 without rules, 59.9 with trained ones). Its complete-retrieval advantage over the best baselines is small (0.680 against 0.669 on LoCoMo-Refined), so most of the improvement is in use, the utilization question the multimodal memory survey says end-task accuracy cannot answer (reader mapping). The comparison is weakened by baselines that retrieve almost nothing in its pipeline (Mem0's hit rate is 0.110), and its LoCoMo judge scores (at most 46.4) are not comparable with the 77.7-87.1% reported by other papers here.
 
 [MIRIX-2.0](../papers/2611.12068.md) takes a position close to [EvoMemState](../papers/2611.03743.md) and opposite to fact-rewriting pipelines such as [Mem0](../papers/2504.19413.md): stored records are never rewritten, and consolidation only changes the index (it merges entity anchors). Against binary-triple graphs such as [Zep](../papers/2501.13956.md)'s Graphiti, it keeps n-ary facts whole and makes every graph fact cite its source rows, and against summary-routed memories it enters the graph at named anchors rather than at topic summaries. Its own ablation attributes most of its LongMemEval-S lead to the graph index (11.2 of 14.3 points), while the LoCoMo lead over HyperMem is within single-run noise, so the clearest evidence for this design is on the longer-history benchmark.
+
+[CertMem](../papers/2612.24625.md) questions an assumption shared by most systems in this topic, from [Mem0](../papers/2504.19413.md)'s add/update/delete to [Zep](../papers/2501.13956.md)'s edge invalidation: that every conflict has one winner. It keeps all versions and decides with database repair semantics, so an undated or unverified newer fact leaves the answer open instead of replacing the old one, and a value whose supporting fact changed is withdrawn even if nobody restated it. Its ablations put the gain in the semantics rather than in extraction: on the same extracted facts, newest-by-arrival gives 25.2% wrong answers on MEME against 6.8%. Two cautions: its partially ordered benchmark FC-PO is labeled by the same priority rule the method uses, and every benchmark it uses supplies source and time explicitly (reader notes). Compared with [EvoMemState](../papers/2611.03743.md), which also keeps superseded facts and conflict edges but lets a trained policy decide what applies, CertMem moves that decision out of any model.
 
 # Open Questions
 
@@ -72,3 +75,4 @@ EvoMemState sits between Zep's temporal graph and MemAdapter's post-retrieval co
 * The multimodal memory survey finds deployment-time policy evolution only in systems with explicit memory. For the text-centred systems here, which already keep explicit records, what would a feedback-updated write or maintenance policy look like, and how could it be validated on held-out sessions without a benchmark that interleaves writing, querying, and feedback?
 * EvoMemState and MemAdapter both add a memory-use step after retrieval, one trained and one prompted. On the same memory store and answer model, does a trained per-request policy beat a training-free one, and does either still help on memory-use benchmarks built by other groups?
 * MIRIX-2.0 bounds the evidence each question inspects but times only the configuration without AutoDream and never against history length. Does answer latency stay flat as the history grows, and what does consolidation cost at scale?
+* When source trust and valid time are not labeled by the channel, can a memory infer them reliably enough for repair-based answers to stay sound, and what should an agent do with an "undetermined" answer?

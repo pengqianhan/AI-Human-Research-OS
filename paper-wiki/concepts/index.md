@@ -50,11 +50,13 @@
 * [Humanity's Last Exam](humanitys-last-exam.md) - 2,500-question expert-written multimodal academic benchmark built to stay hard for frontier LLMs; agent papers usually report its text-only subset.
 * [HyperAgents](hyperagents.md) - Self-referential agents whose meta agent can edit both the task agent and itself; an extension of the Darwin Gödel Machine.
 * [JobBench](jobbench.md) - 65 end-to-end professional job tasks in seven occupational domains, with deliverables judged against a weighted rubric.
+* [LatentMAS](latentmas.md) - Training-free multi-agent framework in which agents pass last-layer hidden states and caches instead of text; a latent-communication baseline.
 * [LIBERO-Pro](libero-pro.md) - A perturbed variant of the LIBERO tabletop-manipulation benchmark that stress-tests a frozen vision-language-action policy under deployment perturbations such as instruction redirection and object-position swaps.
 * [LLM-as-a-Judge](llm-as-a-judge.md) - Using a language model to score, rank, or select other model outputs.
 * [LOCA-Bench](loca-bench.md) - Controllable context growth for agents: mock MCP environments scale from 8K to 256K of reachable information with task semantics fixed, scored by final-state evaluators.
 * [LoCoMo](locomo.md) - Very-long-term conversational memory benchmark spanning single-hop, multi-hop, open-domain, and temporal reasoning.
 * [LongMemEval](longmemeval.md) - 500-question, six-category benchmark for long-term interactive memory in chat assistants.
+* [MemoryAgentBench](memoryagentbench.md) - Incremental multi-turn benchmark for memory agents across retrieval, test-time learning, long-range understanding, and conflict resolution (FactConsolidation).
 * [MemSyco-Bench](memsyco-bench.md) - Five-task benchmark of memory-induced sycophancy: when a retrieved memory should influence an answer and how valid memory should be used.
 * [MemTrapBench](memtrapbench.md) - Benchmark of memory-induced cognitive traps (Reasoning Fixation and Belief Distortion), where accurate, relevant memories degrade reasoning on the current task.
 * [Meta-Harness](meta-harness.md) - Outer-loop optimization of executable agent-harness code by an agentic proposer reading past candidates' code, scores, and traces; the common baseline for automated harness evolution.

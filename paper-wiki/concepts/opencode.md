@@ -7,7 +7,7 @@ tags:
 - coding-agents
 - agent-harness-engineering
 - agent-harness
-timestamp: 2026-12-11T00:00:00Z
+timestamp: 2026-12-16T00:00:00Z
 ---
 
 # Definition
@@ -26,6 +26,7 @@ OpenCode (OpenCode Contributors, 2025) is an open-source coding-agent framework 
 * [Intent Contracts](../papers/2611.24025.md) - all three authorization interfaces (blind review, intent-visible review, contract execution) and the reference conditions are one OpenCode plugin sharing models, planner prompts and logging; the plugin's file-tool checks enforce declared write prefixes, but shell writes are not confined.
 * [Freehand](../papers/2612.02442.md) - one of the harnesses Freehand is compared against.
 * [OpticsLab](../papers/2612.13082.md) - runs GLM-5.3 in OpenCode with only the laboratory tools exposed.
+* [CertMem](../papers/2612.24625.md) - one of two agent harnesses; each memory is a remote MCP server; with GPT-6 Luna in opencode, CertMem's wrong answers are 6.8% on MEME and 1.5% on FC-PO.
 
 # Notes
 

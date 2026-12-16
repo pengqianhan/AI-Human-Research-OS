@@ -6,7 +6,7 @@ tags:
 - coding-agents
 - agent-harness-engineering
 - agent-harness
-timestamp: 2026-12-15T00:00:00Z
+timestamp: 2026-12-16T00:00:00Z
 ---
 
 # Definition
@@ -28,6 +28,7 @@ mini-swe-agent is a minimal agent harness associated with the SWE-agent project;
 * [Spec2Repo](../papers/2612.13254.md) - uses mini-swe-agent v2.4.6 as the minimal scaffold for six models; Claude Opus 5 reaches its best FCR (73.2%) under it, against 72.0% under Claude Code.
 * [CAMEL Framework](../papers/2612.18082.md) - compared harness on Terminal-Bench 2.0 with Claude Sonnet 4.5 (42.5%).
 * [ArtRL](../papers/2612.21970.md) - one of four harnesses unseen in training where ArtRL's policy still beats fixed-task RL.
+* [CertMem](../papers/2612.24625.md) - the second harness, with memory as a `mem` shell command outside the sandbox; on FC-PO in this harness CertMem has the fewest wrong answers but not the highest accuracy for two of three backbones.
 
 # Notes
 
