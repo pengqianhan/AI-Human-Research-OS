@@ -7,7 +7,7 @@ tags:
 - verification
 - agent-evaluation
 - long-horizon-agents
-timestamp: 2026-11-20T00:00:00Z
+timestamp: 2026-12-17T00:00:00Z
 ---
 
 # Scope
@@ -23,6 +23,7 @@ This topic tracks how extra compute at inference time, on a single task, raises 
 * [Harness²](../papers/2610.14224.md) - scales *harness edits for one task*: parallel recursion composes from k candidates of each scope and their runs, sequential recursion chains k edit steps; both rise monotonically from k = 1 to 5 on WorkBuddy-Bench Code and Office (parallel 76.5 to 80.8 and 79.5 to 83.4), while per-task revision without probes and retrieval memory gain less or inconsistently.
 * [What Does Multi-Turn RL Really Improve](../papers/2611.06483.md) - separates *sampling breadth* (K trajectories) from *interaction depth* (T turns per trajectory) in Pass@(K,T), and shows RL's advantage over the base model needs a large T even at k = 8; shrinking T can reverse it.
 * [CompoundingKernel](../papers/2611.19230.md) - in parallel kernel search, throughput rose 3.6x when one warm restart took builds out of the GPU lock, and an LLM controller beat a coded UCB tree on 35 of 38 problems at equal wall time by making 2.4x as many correct attempts, not by better picks; the report puts the limit on scale at reliable measurements per hour, not agent count.
+* [Toy Challenge](../papers/2612.26079.md) - raising reasoning effort from low to high lifts overall success by 5.6 to 25.2 points across six models but removes 30.2% of remaining failures on visible-cue tasks against 18.5% on exploration and rule-induction tasks; the top model leads while writing the fewest tokens per step (126).
 
 # Synthesis
 
@@ -35,6 +36,8 @@ Cost reporting differs across the three. Mid-Harness reports idealized parallel 
 Harness² adds another lever to this topic's four: compute spent on the harness for this one task. Parallel recursion widens the pool of candidate harnesses and their runs, and sequential recursion deepens a chain of edits, the harness analogue of AREX-2's rounds. Both rise monotonically from k = 1 to 5 on WorkBuddy-Bench, while Harness Scaling (per-task revision without probes) regresses between k = 2 and 3 and ReasoningBank's memory-aware scaling fluctuates. Like LLM-as-a-Verifier and Mid-Harness it ends with a selector over complete outputs, and its failure analysis repeats their lesson that selection is where gains leak: one case picks a 55-point output over a 95-point one. It reports cost as total tokens, a fourth unit beside the three already used here.
 
 What Does Multi-Turn RL Really Improve adds an interaction with training to this topic's levers. More turns per trajectory is worth more to an RL-trained policy than to its base model, and at small T the order can flip, so a budget curve depends on how the weights were trained and not only on the task. This fits AREX-2's finding that training changes how long extra rounds stay productive, though AREX-2 trains on improvement trajectories and this paper on task success (reader connection). Mid-Harness's verifiers are weakest on late, state-dependent steps, which is where the RL policy here gains its edge, so combining them could be complementary or redundant, and no paper here has tested it (reader inference).
+
+[Toy Challenge](../papers/2612.26079.md) varies a lever the other papers here hold fixed: reasoning per step rather than candidates, trajectories, or rounds. More thinking per step helps least where the agent must gather new evidence by acting, so for exploration and rule induction, compute spent on more or better-chosen interaction (probing, resetting, verifying) may matter more than longer deliberation; the paper does not test that alternative (reader inference).
 
 # Open Questions
 

@@ -6,7 +6,7 @@ tags:
 - world-models
 - agent-environments
 - environment-simulation
-timestamp: 2026-12-16T00:00:00Z
+timestamp: 2026-12-17T00:00:00Z
 ---
 
 # Scope
@@ -23,6 +23,7 @@ This topic tracks papers where a learned generative model plays the environment 
 * [TwinLab-Bench](../papers/2611.26248.md) - a coding agent stands in for a real laboratory, answering each experiment from that lab's raw records or deterministic calculators fitted to them, with noise, state, budget and scarce materials enforced by code; it deviates from the record on 2% of replayed requests against 41% for a language model given only the task description.
 * [CoWISE](../papers/2612.18226.md) - a world model that advises the agent before each real action and is rewarded by task outcome, with no term for matching the real observation.
 * [Just-in-Time Worlds (JiT-World)](../papers/2612.22951.md) - coding agents build the world as 3D boxes chunk by chunk ahead of the user and write programs for LLM-driven NPCs; the engine keeps all state and a streaming video model renders from projected 2D boxes, so off-screen changes appear when the camera returns.
+* [AuraWorld](../papers/2612.26709.md) - agents write a Three.js world from one image, then review the video model's renderings against the program's state and train a LoRA adapter for that world on the verified pairs, planning later rounds around its failures; control fidelity on one world rises from 81.30 to 95.95 over two rounds.
 
 # Synthesis
 
@@ -38,6 +39,8 @@ Like Memento 3, [CoWISE](../papers/2612.18226.md) uses a model to advise an agen
 
 [JiT-World](../papers/2612.22951.md) takes [AgentGarten](../papers/2610.12374.md)'s split, engine state with a video model as renderer, and moves the proxy from depth or normals to 2D boxes. Boxes say only where an entity is and how large, leaving shape and motion to the video model, which makes them about 9x faster for an agent to write than coarse meshes (1.52 s against 14.09 s per chunk) and learnable from boxes tracked in ordinary videos. The price is that the state no longer fixes appearance: what an entity looks like comes from text and retrieved history, so state-to-pixel fidelity is a new thing to measure, and the paper shows it only qualitatively (reader note). Like AgentGarten it is a world built for people to explore rather than one in which agents are trained, but its NPCs are themselves LLM agents acting on engine state.
 
+[AuraWorld](../papers/2612.26709.md) keeps AgentGarten's and JiT-World's split, program state with a video renderer, and adds the step neither takes: the agents that write the world also watch its rendered videos and retrain the renderer for that world on the outputs they accept. The renderer stops being a fixed component, and the state-to-pixel fidelity that JiT-World showed only qualitatively becomes a measured score (Control Fidelity against the proxy, Revisit Consistency on return). The evidence is narrower than the framing: the adapter is trained on the world it is tested in, so the gain is per-world specialization, and the model that runs production review is also one of the three judges (reader note).
+
 # Open Questions
 
 * Is replay transfer (Trace2Env's W2R and consistency ratio) the right general criterion for a simulated environment, and can it be applied when no real environment is available to replay in?
@@ -47,3 +50,4 @@ Like Memento 3, [CoWISE](../papers/2612.18226.md) uses a model to advise an agen
 * Memento 3 accepts a learned code model only when it replays the interaction record exactly. Could the same gate be applied to the trace-built or coding-agent-built environments in this topic (Trace2Env, CompoWorld) before agents train in them, and what replaces it when observations are too rich to match exactly?
 * TwinLab-Bench confines extrapolation to nearby settings with a written basis and shows that swapping one plausible extrapolation for another rarely changes outcomes. How far from recorded conditions can a record-backed twin answer before its readings stop being informative, and can that boundary be detected automatically per request?
 * When the proxy between state and renderer is as coarse as a 2D box, how often does the rendered view contradict the stored state (wrong object, wrong position after an off-screen move), and how should that be measured?
+* AuraWorld trains a renderer adapter per world from agent-reviewed outputs. Does an agent acting in such a world learn differently than in one rendered by a shared model, and does any of the adaptation carry to worlds the adapter never saw?

@@ -7,7 +7,7 @@ tags:
 - procedural-modeling
 - multimodal-agents
 - verifier-gated-generation
-timestamp: 2026-12-16T00:00:00Z
+timestamp: 2026-12-17T00:00:00Z
 ---
 
 # Scope
@@ -24,6 +24,7 @@ This topic tracks papers where an agent produces 3D content (a scene, an open wo
 * [LMBuild](../papers/2610.04292.md) - a benchmark rather than a method: agents retrieve, create (as CSG programs), and place parts for 200 named objects, declare joints, materials, and an assembly order, and are scored on 12 metrics from connectivity to MuJoCo-simulated operability; frontier APIs reach near-perfect collision scores but at most 42.7 on kinematics and 22.1 on operability, and three revision rounds with a rule-based checker add only about 2%.
 * [VibePrevisBench](../papers/2611.15789.md) - adds time to agent-built scenes: from a script, photos, a continuation frame, or a reference video, a coding agent writes a Blender program for a multi-shot, multi-person 4D scene and its graybox proxy video; a replayed, chance-corrected rule check against hidden facts plus a blind VLM screen check put the best of 11 agents at 77.7 overall, with camera height and move the most common failure.
 * [Just-in-Time Worlds (JiT-World)](../papers/2612.22951.md) - a construction agent writes regional plans and 3D box layouts per chunk as the user explores, the engine enforces support, collision, and passage and returns infeasible interiors for revision, and a video model renders the boxes; boxes take 1.52 s per chunk against 14.09 s for Three.js coarse meshes.
+* [AuraWorld](../papers/2612.26709.md) - a Scene Builder turns one reference image into a Three.js world with collision geometry and jointed parts, refined against rendered previews, and extends it when a planned task needs geometry or controls it lacks; extensions pass harness checks and are reused, and 98.6% of 144 proxy tasks pass with reuse, direct compilation, and procedural planning in place.
 
 # Synthesis
 

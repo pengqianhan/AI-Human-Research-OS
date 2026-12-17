@@ -6,7 +6,7 @@ tags:
 - agent-self-evolution
 - agent-skills
 - verification
-timestamp: 2026-12-14T00:00:00Z
+timestamp: 2026-12-17T00:00:00Z
 ---
 
 # Scope
@@ -57,6 +57,7 @@ This topic tracks papers about agents that adapt after deployment by building sk
 * [The Resolution Hypothesis](../papers/2611.23068.md) - a reproducibility study of seven frozen-weight evolution methods on six models (1,030 evolution runs) arguing that the loop is limited by identifying improvements, not proposing them: published margins (median 3.4 pp) sit inside single-run noise, the largest gains come from grader shortcuts, and on Terminal-Bench selection from one or two rollouts picks the better skill at chance.
 * [Agent Learning from Single-Feedback Deployment Experience](../papers/2611.35765.md) - deployment-time self-evolution under one feedback per task: on the DEAL streams, weight updates from self-scored reruns (SRE) give online gains of +10.66 and +4.54, memory retrieval (CASCADE) +2.49 and +0.92, and skill evolution (EvoSkill) -1.07 and -6.50 on a 4B executor that reads its skill files in under 1% of cases.
 * [RSI-Compass](../papers/2612.18769.md) - compares text-skill distillation, HyperAgents, and hill climbing on paired research tasks; the two that rewrite research code gain on the training task but lose on one scaled-up pair (-2.82 and -5.59), where text guidance gains 3.60.
+* [BOXBOX](../papers/2611.09218.md) - in-task self-evolution of the whole executable harness: the task agent decides when to stop and review its own trajectory, commits harness changes that a kernel hot-reloads with rollback, and later reviews run under the revised harness; reviews take a median 2.1% of the time budget and 13.8% of cost per run.
 
 # Synthesis
 

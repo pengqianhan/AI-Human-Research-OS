@@ -6,7 +6,7 @@ tags:
 - agent-benchmarks
 - agent-evaluation
 - behavioral-evaluation
-timestamp: 2026-12-15T00:00:00Z
+timestamp: 2026-12-17T00:00:00Z
 ---
 
 # Scope
@@ -55,6 +55,7 @@ This topic tracks papers where the main object is *measurement* of LLM agents: n
 * [RSI-Compass](../papers/2612.18769.md) - ten 2-8 hour research tasks in five Base-Near pairs that score how much an agent's own update transfers, with targets reset and system snapshots frozen between runs.
 * [LatentCommBench](../papers/2612.03355.md) - scores seven latent-communication methods on accuracy, latency, and bytes sent, and swaps messages between questions to test whether receivers use them.
 * [OpenPhysics-Bench](../papers/2612.18501.md) - 50 physics research tasks with milestone-capped scores above a frozen reference, 1,482 regression cases for the verifiers (1,066 adversarial), and trajectory audits; only 4 of 19 adjacent ranking gaps are statistically separated.
+* [Toy Challenge](../papers/2612.26079.md) - 107 real-toy interactive tasks played from images alone, split into using visible information (perception, control) and acquiring it (exploration, rule induction); the best of ten frontier models drops from 100.0% on L1 to 60.5% on L4, six stay below 15% on L4, and three of four completion claims come before the task is done.
 
 # Synthesis
 
@@ -116,3 +117,4 @@ Two coding benchmarks added on 2026-11-17 make the same observation about checka
 * ReproBridge-Bench counts a result only if an auditor cannot invalidate its execution, and its auditors miss 20% to 38% of human-identified invalid outcomes. How much do success rates on other execution benchmarks change when numerically correct answers are audited for how they were produced?
 * SWE-CoWork's colleagues are played by an OpenAI model and its trajectory reviewer is an evaluated OpenAI agent. How sensitive are interactive benchmarks' rankings to the family of the simulator and the reviewer, and should such benchmarks report a cross-family check by default?
 * Should agent benchmarks publish their own evaluation noise (the spread of repeated runs of a fixed agent) so that a claimed margin can be compared with the benchmark's resolution, as the Resolution Hypothesis study does for four benchmarks?
+* Toy Challenge's hardest level mixes rule induction with continuous-time physics (17 of 27 L4 tasks run on a fixed clock). How much of the drop at L4 is induction, and how much is acting under time?

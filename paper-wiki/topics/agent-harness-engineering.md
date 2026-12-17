@@ -7,7 +7,7 @@ tags:
 - harness-evolution
 - coding-agents
 - repository-understanding
-timestamp: 2026-12-15T00:00:00Z
+timestamp: 2026-12-17T00:00:00Z
 ---
 
 # Scope
@@ -76,6 +76,7 @@ This topic tracks work on the executable software layer around a foundation mode
 * [Freehand](../papers/2612.02442.md) - a harness that gives the model only a shell, its own memory, and a cost meter; it reports beating first-party harnesses in all 11 settings at 49% lower cost.
 * [TokenEconomizer](../papers/2610.22732.md) - external controller that adapts the prompt prefix, loaded tools, and stopping policy through interfaces the harness already exposes; tool pruning alone saves 13.2% and 17.7% in the two Claude Code settings.
 * [CAMEL Framework](../papers/2612.18082.md) - a harness reproduction of tau2-bench scores up to 7.9 points above the original on the same model, and the best tool-message format differs by model (user-assistant for Qwen3-32B, native tool calls for Qwen3.5-35B-A3B).
+* [BOXBOX](../papers/2611.09218.md) - the agent itself calls a `boxbox()` tool mid-task to review its trajectory and rewrite any part of its executable harness, which a kernel validates and hot-reloads with terminal, workspace, and conversation kept; on 50 four-hour PerfRace performance-optimization tasks it reaches 1.70x Speedup@4h against 1.44x frozen, 1.54x for controller-driven Harness Scaling, and 1.28x for offline Harness Evolution, whose selected harness falls below the frozen one.
 
 # Synthesis
 
@@ -119,6 +120,8 @@ Two 11-09 papers pull in different directions on what a harness should be. Benea
 
 [CAMEL Framework](../papers/2612.18082.md) adds two harness-effect observations from outside a harness-optimization paper. Reimplementing tau2-bench inside CAMEL with the same tools, databases, and user simulator raises GPT-5's retail Pass^4 from 58.80% to 66.67%, so a "reproduction" is itself a harness change. And on 200 HotpotQA questions, how tool calls are written back into the coordinator's history moves LLM-judged accuracy by 10.5 points for one model and 2.5 in the other direction for another. Both support this topic's view that the harness is part of the evaluated system.
 
+BOXBOX and [Harness²](../papers/2610.14224.md) both move harness optimization to deployment and agree that harnesses fitted offline transfer poorly, but they adapt at different grains. Harness² refines between attempts at a task, testing each edit against an unedited reference run, and carries only lessons forward; [BOXBOX](../papers/2611.09218.md) revises inside one four-hour run whenever the agent asks, with no reference run, and relies on PerfRace's Judge to show whether later submissions improve. Its offline baseline gives this topic a concrete mechanism for poor transfer: a submission gate learned on training tasks assumed a repository location and blocked 473 submissions on one test task. Its ablation also isolates who decides when to revise: reviews scheduled every 30 minutes reach a lower speedup at higher cost than reviews the agent requests (1.508 against 1.584 on 14 tasks), though the gap is small and has no reported interval (reader comparison).
+
 # Open Questions
 
 * How should agent-visible behavior be mapped to code when runtime dispatch, generated code, or external services defeat static analysis?
@@ -157,3 +160,4 @@ Two 11-09 papers pull in different directions on what a harness should be. Benea
 * Hybrid Computer Use's native-vocabulary effect is small but consistent across two models. Should tool schemas adapt to the model behind them, and do benchmark comparisons across vendors currently understate models whose calling conventions differ from the harness's?
 * Harness-S's siblings mostly add reminders, rules, and hooks. Do behaviors elicited by tool-level changes (a new API view or action space) also transfer into a policy that later runs without them, or only procedural habits such as paginating, checking schemas, and reading back after writes?
 * Per-task composition (HEELO's STITCH) and whole-benchmark evolution (the methods audited in Beneath the Surface) have not been compared on the same tasks and budget. Does composing validated primitives per task avoid the regressions that evolved harnesses show, or does it just move them into the selection step?
+* BOXBOX's kernel accepts a harness revision once it loads and takes over the task context. What behavioral checks (guards still present, submission rules unchanged) should a self-revised harness pass before activation, and what do they cost in speedup?
