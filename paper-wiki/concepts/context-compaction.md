@@ -6,7 +6,7 @@ tags:
 - context-engineering
 - long-context-reasoning
 - agent-harness-engineering
-timestamp: 2026-11-17T00:00:00Z
+timestamp: 2026-12-18T00:00:00Z
 ---
 
 # Definition
@@ -30,6 +30,8 @@ Context compaction is the harness or model operation that shrinks an agent's wor
 * [GTAGym](../papers/2611.13028.md) - its GTAVBench-AGI branch runs models in the Codex harness with automatic compaction instead of a ten-pair screenshot window; scores rise 0.9 to 10.0 points, and the analysis records Kimi-K3 swapping its objective after a compaction.
 * [SWE-CoWork](../papers/2611.20218.md) - names persistence across context compactions as one of four organizational capabilities and reports per-model median compaction counts; Claude-Opus-5.5 processes a median 47.57M input tokens without compacting.
 * [Freehand](../papers/2612.02442.md) - replaces threshold-based compaction with model-driven context self-management.
+* [REMORY](../papers/2610.11287.md) - keeps the harness summary and appends up to 4,096 learned soft tokens trained to close the gap to the full-history continuation; at an equal extra-position budget, more summary text adds nothing on SummHay while the learned tokens lift citation F1 by 4.04 points.
+* [Remembering Is Not Being Right](../papers/2612.11030.md) - daily compaction ends GPT-5.6 Terra's quiet stops (never-matched actions 672 to 12 of 1,403) but wrong counters rise from 39 to 179 failures; compaction rewrites the context without consulting the mailbox, and a single compaction on day 11 is followed by accuracy of 31% or less.
 
 # Notes
 

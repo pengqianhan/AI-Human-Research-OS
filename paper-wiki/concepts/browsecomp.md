@@ -7,7 +7,7 @@ tags:
 - benchmarks
 - web-agents
 - search-agents
-timestamp: 2026-12-15T00:00:00Z
+timestamp: 2026-12-18T00:00:00Z
 ---
 
 # Definition
@@ -27,6 +27,7 @@ BrowseComp (Wei et al., 2025) is a benchmark of short-answer questions deliberat
 * [VisSearch-Bench](../papers/2611.04894.md) - the text-only open-web reference in its benchmark comparison table; VisSearch-Bench adds images, set answers, and partial credit.
 * [AutoMaster](../papers/2611.26510.md) - the Lite-185 subset released by Traverse is the Search benchmark; gains over successful-trajectory SFT are +2.88 (4B, bootstrap interval includes zero) and +4.68 (9B) points.
 * [CAMEL Framework](../papers/2612.18082.md) - Eigent-Search with GPT-4.1-mini reaches 3.2%; other backbones were not run because of search API cost.
+* [REMORY](../papers/2610.11287.md) - full 1,266 tasks in Codex CLI, one run each: residual memory at compaction lifts Qwen3.8-27B from 74.0 to 77.0 and GLM-5.3-Flash from 84.9 to 89.0, and halves Qwen's tool errors.
 
 # Related
 

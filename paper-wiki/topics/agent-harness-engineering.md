@@ -7,7 +7,7 @@ tags:
 - harness-evolution
 - coding-agents
 - repository-understanding
-timestamp: 2026-12-17T00:00:00Z
+timestamp: 2026-12-18T00:00:00Z
 ---
 
 # Scope
@@ -77,6 +77,7 @@ This topic tracks work on the executable software layer around a foundation mode
 * [TokenEconomizer](../papers/2610.22732.md) - external controller that adapts the prompt prefix, loaded tools, and stopping policy through interfaces the harness already exposes; tool pruning alone saves 13.2% and 17.7% in the two Claude Code settings.
 * [CAMEL Framework](../papers/2612.18082.md) - a harness reproduction of tau2-bench scores up to 7.9 points above the original on the same model, and the best tool-message format differs by model (user-assistant for Qwen3-32B, native tool calls for Qwen3.5-35B-A3B).
 * [BOXBOX](../papers/2611.09218.md) - the agent itself calls a `boxbox()` tool mid-task to review its trajectory and rewrite any part of its executable harness, which a kernel validates and hot-reloads with terminal, workspace, and conversation kept; on 50 four-hour PerfRace performance-optimization tasks it reaches 1.70x Speedup@4h against 1.44x frozen, 1.54x for controller-driven Harness Scaling, and 1.28x for offline Harness Evolution, whose selected harness falls below the frozen one.
+* [Recurva](../papers/2612.29132.md) - re-runs Harness² as two nested loop layers: large CyberGym gains where an online crash check exists and baselines are low, no significant Harvey LAB gain where neither holds, and the solver never read the experience library it was given.
 
 # Synthesis
 

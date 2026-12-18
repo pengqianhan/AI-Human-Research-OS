@@ -6,7 +6,7 @@ tags:
 - context-engineering
 - llm-agents
 - agent-reliability
-timestamp: 2026-12-11T00:00:00Z
+timestamp: 2026-12-18T00:00:00Z
 ---
 
 # Scope
@@ -36,6 +36,8 @@ This topic tracks the design and runtime management of agent context: instructio
 * [SparseRead](../papers/2608.22237.md) - controls what external content is admitted before it enters context: the agent states a Read Intent, gets bounded anchored evidence with per-slot coverage, and a gate caps sparse exposure at one full view before falling back; 15.7 to 92.9% fewer tokens across six models and five scenarios with score preserved or improved in 29 of 30 settings.
 * [Nanolize](../papers/2612.10354.md) - lowers agent token cost by shrinking the repository itself instead of compressing prompts or trajectories; on Detectron2, agents using the rewrite spend 36.5% fewer tokens on understanding tasks and 35.1% fewer on end-to-end execution.
 * [TokenEconomizer](../papers/2610.22732.md) - treats the per-turn instruction prefix and tool schemas as cost to be earned by trace evidence; profiling finds 16 of 23 loaded tool schemas never called, and masking 19 cuts a first-request prompt from 43,351 to 16,295 tokens.
+* [REMORY](../papers/2610.11287.md) - adds a learned, unreadable channel to the post-compaction context: soft tokens after the summary, which at an equal position budget preserve source attribution that extra summary text does not (SummHay citation F1 +4.04 points at 5.2% of raw-context positions).
+* [Remembering Is Not Being Right](../papers/2612.11030.md) - compaction and agent-written files both preserve state and neither checks it against the source; daily compaction lifts GPT-5.6 Terra/Codex from 42.4% to 75.9% and replaces missed actions with wrong carried values, and rereading the mailbox helps only once compaction frees context.
 
 # Synthesis
 

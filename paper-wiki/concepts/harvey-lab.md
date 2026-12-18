@@ -8,7 +8,7 @@ tags:
 - legal-agents
 - professional-work
 - llm-as-a-judge
-timestamp: 2026-11-18T00:00:00Z
+timestamp: 2026-12-18T00:00:00Z
 ---
 
 # Definition
@@ -21,6 +21,7 @@ Harvey LAB, the Legal Agent Benchmark released by Harvey AI in 2026, evaluates a
 * [RRSI](../papers/2609.24972.md) - the agentic-workspace evolve suite: harnesses are evolved on 120 tasks and checked on 40 held-out tasks, then transferred to JobBench, GDPval, and APEX-Agents; Meta-Harness reaches the highest evolve-set score (93.0 against 89.4 for the starting harness) and RRSI ties it on held-out tasks (89.2).
 * [ToolSpace](../papers/2611.05036.md) - the weakest gains among its seven benchmarks at small sizes (0.0 at 8B, and 0.8 to 1.7 at 35B, 2.5 with RL), but GLM-5.2 goes from 13.3 to 27.5, above Claude Opus 5's 22.7.
 * [Self-Improvement Memory](../papers/2611.18856.md) - the agentic-workspace source benchmark; harnesses evolved on it continue on the mean of JobBench, GDPval, and APEX-Agents.
+* [Recurva](../papers/2612.29132.md) - Test-100 with a DeepSeek-V4.1-Flash solver and Kimi-K3 rubric judge; Harness² run in Recurva moves macro partial from 87.99 to 89.03 (interval covers zero), all from two rescued deliveries, while all-pass falls from 13% to 8%.
 
 # Notes
 

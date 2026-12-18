@@ -6,7 +6,7 @@ tags:
 - agent-memory
 - long-term-memory
 - retrieval
-timestamp: 2026-12-16T00:00:00Z
+timestamp: 2026-12-18T00:00:00Z
 ---
 
 # Scope
@@ -34,6 +34,8 @@ This topic tracks papers about persistent memory systems for LLM agents: how sal
 * [MIRIX-2.0](../papers/2611.12068.md) - keeps complete typed records as the system of record and indexes episodic and semantic ones with n-ary frames that cite their source rows; retrieval runs under per-operator budgets and AutoDream merges duplicate entity anchors without rewriting any record; 91.4% on LoCoMo (0.4 points over a rerun of HyperMem) and 72.6% on LongMemEval-S (14.3 points over it), from single runs.
 * [Self-Improvement Memory](../papers/2611.18856.md) - memory for the optimizer rather than the task agent: entries keyed by harness problem hold each attempted fix, its pre-registered prediction, its measured outcome, and where it was tested, read in full by proposer and selector.
 * [CertMem](../papers/2612.24625.md) - stores extracted facts as versions under keys, dependency rules, and deletions, ordered by a partial priority (trust, then valid time), and answers only what holds in every preferred repair, otherwise saying why it is undetermined; 1.0 to 14.0% wrong answers across 18 settings against up to 57% for baselines including Mem0 and Zep's invalidation rule.
+* [REMORY](../papers/2610.11287.md) - memory inside one long task rather than across sessions, and continuous rather than textual: at each compaction a separate network appends up to 4,096 soft tokens after the summary, trained through the frozen actor to match its full-history continuation; repeated tool outputs fall 17.9-29.8% and tool errors 25.3-49.7% across four actor-benchmark pairs.
+* [Remembering Is Not Being Right](../papers/2612.11030.md) - tests whether held state is correct rather than how it is retrieved: on an email case-work testbed with a reference for every action, models carry wrong counters, partly from records and programs they wrote unasked, and a silent edit to such a record reaches the next action in 23 of 30 cases.
 
 # Synthesis
 

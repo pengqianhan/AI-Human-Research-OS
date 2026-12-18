@@ -6,7 +6,7 @@ tags:
 - agent-benchmarks
 - agent-evaluation
 - behavioral-evaluation
-timestamp: 2026-12-17T00:00:00Z
+timestamp: 2026-12-18T00:00:00Z
 ---
 
 # Scope
@@ -56,6 +56,7 @@ This topic tracks papers where the main object is *measurement* of LLM agents: n
 * [LatentCommBench](../papers/2612.03355.md) - scores seven latent-communication methods on accuracy, latency, and bytes sent, and swaps messages between questions to test whether receivers use them.
 * [OpenPhysics-Bench](../papers/2612.18501.md) - 50 physics research tasks with milestone-capped scores above a frozen reference, 1,482 regression cases for the verifiers (1,066 adversarial), and trajectory audits; only 4 of 19 adjacent ranking gaps are statistically separated.
 * [Toy Challenge](../papers/2612.26079.md) - 107 real-toy interactive tasks played from images alone, split into using visible information (perception, control) and acquiring it (exploration, rule induction); the best of ten frontier models drops from 100.0% on L1 to 60.5% on L4, six stay below 15% on L4, and three of four completion claims come before the task is done.
+* [Remembering Is Not Being Right](../papers/2612.11030.md) - Vendor Onboarding: easy single steps, separate depth and breadth parameters, and a fixed open-loop event tape that scores every required action; 16 model-harness stacks range from 30.5% to 99.2% strict accuracy.
 
 # Synthesis
 

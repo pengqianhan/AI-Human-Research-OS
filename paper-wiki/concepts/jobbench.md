@@ -8,7 +8,7 @@ tags:
 - professional-work
 - long-horizon-agents
 - llm-as-a-judge
-timestamp: 2026-11-05T00:00:00Z
+timestamp: 2026-12-18T00:00:00Z
 ---
 
 # Definition
@@ -22,6 +22,7 @@ JobBench (Li et al., 2026, "JobBench: Aligning Agent Work with Human Will", arXi
 * [Atria Dawn](../papers/2609.15818.md) - listed among the General Agentic Intelligence benchmarks in its model-evaluation table, with scores reported as published on the official release website.
 * [Raven](../papers/2609.33439.md) - its new MAOB planning benchmark (140 requests from 137 occupations) is patterned on GDPval and JobBench without reusing their text.
 * [ToolSpace](../papers/2611.05036.md) - Qwen3.6-35B-A3B from 6.4 to 40.0, unchanged by RL, and GLM-5.2 from 43.4 to 57.5, below Claude Opus 5's 68.0.
+* [REMORY](../papers/2610.11287.md) - 65 tasks, five runs: residual memory at compaction lifts Qwen3.8-27B from 33.4 to 41.0, with token cost rising from $3.09 to $3.21 per task.
 
 # Notes
 

@@ -7,7 +7,7 @@ tags:
 - benchmarks
 - long-horizon-agents
 - business-operations
-timestamp: 2026-11-10T00:00:00Z
+timestamp: 2026-12-18T00:00:00Z
 ---
 
 # Definition
@@ -18,6 +18,7 @@ Vending-Bench (Backlund and Petersson, 2025, arXiv:2502.15840) is a simulated en
 
 * [AutoVend](../papers/2610.36980.md) - names Vending-Bench as the single-machine predecessor (with Vending-Bench 2 extending it to a simulated year and an Arena of competing agents) and extends the setting to 20 heterogeneous machines with a shared warehouse, lead times, and paid restocking visits.
 * [FDE-Gym](../papers/2610.22350.md) - cited among delivery-and-outcome benchmarks as an executable business simulation that replaces human judges.
+* [Remembering Is Not Being Right](../papers/2612.11030.md) - cited as a multi-day business simulation that poses one task, mixes step difficulty with depth and breadth of state, and reacts to the agent; Vendor Onboarding separates these and replays a fixed event tape.
 
 # Notes
 

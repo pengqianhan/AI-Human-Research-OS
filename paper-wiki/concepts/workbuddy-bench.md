@@ -8,7 +8,7 @@ tags:
 - coding-agents
 - office-automation
 - professional-work
-timestamp: 2026-10-14T00:00:00Z
+timestamp: 2026-12-18T00:00:00Z
 ---
 
 # Definition
@@ -20,6 +20,7 @@ WorkBuddy-Bench (Tencent WorkBuddy Bench Team, 2026, "Tencent WorkBuddy Bench: A
 * [Harness²](../papers/2610.14224.md) - main benchmark: test halves of 40, 35, and 25 tasks, Gemini 3.5 Flash as judge where needed; one improvement step raises the three-domain average by 3.0 to 11.5 points over the base harness, and it carries the budget, ablation, library, and component studies.
 * [NeoHorse-1](../papers/2609.08183.md) - one of four end-to-end agentic benchmarks for its 4B and 9B models, and the source of a code-repair case study in which the 9B model completes an edit-test-inspect-repair cycle the 4B model abandons.
 * [Raven](../papers/2609.33439.md) - the WorkBuddy code subset (80 tasks) is one of four Raven-Code benchmarks, run in the authors' AgentEval containers with official graders.
+* [Recurva](../papers/2612.29132.md) - Office categories (20 stream tasks) for a one-policy A/B on lesson admission; pooled test reward 0.639 seed, 0.675 unconditional, 0.684 held-out-gated, with intervals covering zero.
 
 # Notes
 
