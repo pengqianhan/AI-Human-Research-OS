@@ -6,7 +6,7 @@ tags:
 - autonomous-research
 - autonomous-optimization
 - hypothesis-refinement
-timestamp: 2026-12-15T00:00:00Z
+timestamp: 2026-12-19T00:00:00Z
 ---
 
 # Scope
@@ -33,6 +33,7 @@ This topic tracks systems that turn research objectives into iterative, agent-ru
 * [Fantastic ML Discoveries](../papers/2612.03329.md) - expert-verified tasks at the ML research frontier for testing autonomous research agents.
 * [RSI-Exam 1.0](../papers/2612.12838.md) - 1,520 unattended 12-hour research rollouts with full version histories; the five highest-ranked systems select versions with a self-built held-out evaluation in 35 of 40 coded rollouts, against 9 of 40 for the five lowest-ranked.
 * [OpenPhysics-Bench](../papers/2612.18501.md) - 50 physics tasks (41 open) scored by programmatic verifiers against a frozen literature reference; over 1,200 six-hour runs agents improve the reference on 30 open tasks, and independent re-checking and literature comparison keep 35 new results.
+* [AutoCV-Bench](../papers/2612.29408.md) - frontier models plan, train, and refine vision pipelines under a GPU budget; hidden distribution shift and trained multi-model pipelines stay hard.
 
 # Synthesis
 

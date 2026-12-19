@@ -7,7 +7,7 @@ tags:
 - red-teaming
 - mcp-security
 - jailbreak-evaluation
-timestamp: 2026-11-23T00:00:00Z
+timestamp: 2026-12-19T00:00:00Z
 ---
 
 # Scope
@@ -22,6 +22,7 @@ This topic tracks papers whose main object is not agent *capability* but agent *
 * [SPILLWAY](../papers/2611.07222.md) - a deterministic defense against indirect prompt injection: a call's target is admitted only if it was returned in a typed identity field of a read-only tool or named by the user, a rule-based sanitizer removes injected instructions before the model reads them, and a local judge may restore only refused targets outside the removed text; zero in-scope attack success on all 12 AgentDojo backbone-by-suite cells at the highest mean utility under attack of the defenses run.
 * [PIPETTE](../papers/2611.24362.md) - shows RL red-teamers with higher attack success can yield less robust agents after adversarial training, then couples a red-teamer rewarded for attack strategies a rolling dictionary cannot explain with an on-policy defender trained by task-alignment reasoning and a contrastive token-level reward; 0% to 10% attack success under adaptive search on 40 AgentDojo pairs.
 * [Intent Contracts](../papers/2611.24025.md) - takes tools away from the planning model: it submits a logged contract (goal, verbatim user quotation, scope) that code validates and a small trusted model checks before writing the one tool call itself; on AmPermBench every changed object is declared beforehand and bundled unrequested work no longer blocks the user's task, but unauthorized actions do not fall, because no trusted role can see the environment to check which objects the planner chose.
+* [ESPA](../papers/2612.29160.md) - on-device design that types context by provenance, keeps credentials out of the prompt, and pauses every network action for user approval; described and illustrated, with no attack-success results in the sections read.
 
 # Synthesis
 

@@ -7,7 +7,7 @@ tags:
 - agent-permissions
 - on-device-agents
 - user-trust
-timestamp: 2026-11-06T00:00:00Z
+timestamp: 2026-12-19T00:00:00Z
 ---
 
 # Scope
@@ -19,6 +19,7 @@ This topic tracks the personal agent as a kind of software: one agent that repre
 * [nanoMuse](../papers/2610.08699.md) - defines the personal agent, reads Meta's closed Muse from public documents and a copy of its production prompt with each statement source-tagged, and presents an open counterpart in which every device runs a whole agent behind its own permission gate, devices meet over an optional relay, memory is plain files, and the model is the person's choice; it reports sizes and cost estimates but no capability or safety measurements.
 * [Foundations of Proactive Agents](../papers/2609.37267.md) - evaluates personal agents (a model inside OpenClaw, Claude Code, or Codex) that run alongside a simulated user for several days with access to their messages, documents, and calendar, scoring task capability, when to compute and defer, and how far to proceed without approval.
 * [EvoMemState](../papers/2611.03743.md) - memory for a personal agent kept as traceable facts with source quotes, where later statements supersede earlier ones through typed edges instead of overwriting them, plus a trained policy that decides per request which memories apply; evaluated on single requests after synthetic dialogues, not on agents acting for a person over time.
+* [ESPA](../papers/2612.29160.md) - runs a 1.6T-parameter MoE model on a laptop with user-approved outbound actions, provenance-typed context, and out-of-band credentials; speed and exactness measured, task quality and attack resistance not.
 
 # Synthesis
 

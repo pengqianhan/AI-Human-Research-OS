@@ -6,7 +6,7 @@ tags:
 - coding-agents
 - software-engineering
 - agent-benchmarks
-timestamp: 2026-12-11T00:00:00Z
+timestamp: 2026-12-19T00:00:00Z
 ---
 
 # Scope
@@ -25,6 +25,7 @@ This topic tracks agents whose job is to change software: fixing, extending, or 
 * [Spec2Repo](../papers/2612.13254.md) - agents build a library from a behavioral specification and an empty workspace; 79.2% of runs submit with their own tests passing, yet those runs deliver no more capabilities than average, because the tests share the implementation's reading of the specification.
 * [Nanolize](../papers/2612.10354.md) - a controller, author, test-designer and deterministic-verifier pipeline that rewrites repositories from a behavioral specification; on nine Python repositories it cuts code tokens by 45.3% on average with 715/715 frozen checks passing, against 38.5% and 703/722 for single-agent Goal mode (both on Claude Fable 5.2).
 * [TokenEconomizer](../papers/2610.22732.md) - black-box cost controller for Claude Code, Codex, and Copilot CLI over chronological task streams; lowers cost in all 30 repository-setting cells on 277 SWE-Bench tasks (5.2-40.1%) with Pass@1 up in 4 of 5 settings.
+* [AutoCV-Bench](../papers/2612.29408.md) - compares a single OpenHands agent with a planner directing a fixed Claude Code implementer on computer vision engineering; delegation cuts cost by 59%.
 
 # Synthesis
 

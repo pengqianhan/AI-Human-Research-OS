@@ -7,7 +7,7 @@ tags:
 - coding-agents
 - vision-language-action
 - embodied-harness
-timestamp: 2026-11-23T00:00:00Z
+timestamp: 2026-12-19T00:00:00Z
 ---
 
 # Scope
@@ -22,6 +22,7 @@ This topic covers papers where a language-model agent, not only a learned visuom
 * [EmbodiedSWE](../papers/2609.27308.md) - coding agents write full `solve(env)` programs for 28 long-horizon, contact-rich simulated tasks (11%-82% solved across six frontier models), and one verified solution is diversified into many demonstrations that train a VLA, including a sim-only policy that completes a real lamp-disassembly task.
 * [Self-Evolving Coding Agents (HexaAnything)](../papers/2609.35432.md) - a coding agent keeps task state as an executable world program and calls a frozen XR-1 VLA as one tool, gated by a typed verifier that ignores the VLA's stop signal; RoboCasa365 Composite-Unseen rises from 34.3% to 38.3%, a Qwen3.8-27B planner fine-tuned on the harness's verified traces reaches 39.5%, and agent-revised tools raise three RoboDojo tasks to 80-100%.
 * [AgentRoboCritic](../papers/2611.26613.md) - GPT-6 Astra controls robots directly with numerical actions and states a local intent per action; an intent-grounded critic labels each of over 100,000 actions across 12 benchmarks, finding that 57.7% of failures are later recovered, Choice errors are 0.2%, and Grasp at closure and Alignment in tight-tolerance tasks are the main physical bottlenecks.
+* [Robota-RSI](../papers/2612.13193.md) - coding agents revise a shared robot-use harness (strategy plus executable library) with weights fixed, consolidate it into native skills, and adapt copies per task; transfers across backbones and to LIBERO-Long.
 
 # Synthesis
 

@@ -6,7 +6,7 @@ tags:
 - recursive-self-improvement
 - ai-safety
 - agent-self-evolution
-timestamp: 2026-12-18T00:00:00Z
+timestamp: 2026-12-19T00:00:00Z
 ---
 
 # Scope
@@ -34,6 +34,7 @@ This topic tracks papers that treat recursive self-improvement (RSI) — an AI s
 * [RSI-Compass](../papers/2612.18769.md) - separates one round of self-improvement from recursion and defines recursion as a difference-in-differences against a matched second-round control; v0.1 reports only the single-round tier, where evolving GLM 5.3 Flash helps in 13 of 15 transfer cells.
 * [ArtRL](../papers/2612.21970.md) - frontier coding agents rewrite the training tasks of a smaller policy online from its rollouts; the paper calls this a concrete step toward RSI, though the rewriting model is not the one being trained.
 * [Recurva](../papers/2612.29132.md) - infrastructure rather than an algorithm: each layer is a full improvement loop, an outer layer scores a candidate improver by running the inner loop, and method-visible feedback is kept apart from sealed held-out evaluation; re-running Harness² lifts CyberGym from 28.47% to 42.87% but not Harvey LAB, and no experiment yet shows an improved improver.
+* [Robota-RSI](../papers/2612.13193.md) - execution-guided revision of a robot-use harness with fixed model weights across pre-training, consolidation, and post-training stages.
 
 # Synthesis
 
