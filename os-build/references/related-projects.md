@@ -392,10 +392,6 @@ README list.
   Cowork, AI Scientist and other SoTA Agents just by editing config files.
   Support anthropic skills. An infinite-horizon agent framework designed for
   long-running, complex tasks.
-- [youtube-research-skills](https://github.com/TubeLabHQ/youtube-research-skills):
-  AI agent skills for YouTube research. Outlier videos, niche finding &
-  validation, competitor research, comment mining, title formulas, thumbnail
-  concepts, script breakdowns, monetization gaps & sponsor prospecting.
 - [labrat](https://github.com/fcakyon/labrat): PhD Research Skills for AI
   Agents: paper reproduction, experiment design, paper review, result comparison
   and more.
