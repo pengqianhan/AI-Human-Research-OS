@@ -157,6 +157,14 @@ models improve.
   sunrise: A comprehensive, cutting-edge open-source framework for
   next-generation Transformers/LLM, with compute-matched benchmarking and a
   platform for autonomous architecture research.
+- [AI-Scientist-v2](https://github.com/SakanaAI/AI-Scientist-v2): The AI
+  Scientist-v2: Workshop-Level Automated Scientific Discovery via Agentic Tree
+  Search.
+- [AI-Scientist](https://github.com/SakanaAI/AI-Scientist): The AI Scientist:
+  Towards Fully Automated Open-Ended Scientific Discovery.
+- [gameautoresearch.github.io](https://github.com/gameautoresearch/gameautoresearch.github.io):
+  Game Autoresearch Bench measures how well AI agents train game-playing
+  policies under a compute budget.
 
 ## Agent runtimes and operating systems
 
@@ -297,6 +305,9 @@ README list.
   Self-improvement (RSI). A modular framework for recursive harness evolution.
 - [hermit](https://github.com/Infini-AI-Lab/hermit): A framework for continual
   learning and recursive self-improvement through harness adapter evolution.
+- [OpenRSI](https://github.com/FrontisAI/OpenRSI): Executable, measurable, and
+  reproducible AI4AI toward recursive self-improvement. Home of OpenMLE and
+  Frontis-MA1.
 
 ## Skills and lists
 
@@ -381,6 +392,9 @@ README list.
   Cowork, AI Scientist and other SoTA Agents just by editing config files.
   Support anthropic skills. An infinite-horizon agent framework designed for
   long-running, complex tasks.
+- [labrat](https://github.com/fcakyon/labrat): PhD Research Skills for AI
+  Agents: paper reproduction, experiment design, paper review, result comparison
+  and more.
 
 ## Articles
 
