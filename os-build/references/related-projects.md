@@ -395,6 +395,9 @@ README list.
 - [labrat](https://github.com/fcakyon/labrat): PhD Research Skills for AI
   Agents: paper reproduction, experiment design, paper review, result comparison
   and more.
+- [Auto-Empirical-Research-Skills](https://github.com/brycewang-stanford/Auto-Empirical-Research-Skills):
+  Agent skills for reproducible empirical research in 8 social sciences: 1,100+
+  skills in 78 audited collections, plus a map of 23,000+ skills in 119 repos.
 
 ## Articles
 
