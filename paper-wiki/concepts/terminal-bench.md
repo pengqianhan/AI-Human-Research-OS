@@ -8,7 +8,7 @@ tags:
 - shell-agents
 - coding-agents
 - agent-harness-engineering
-timestamp: 2026-12-18T00:00:00Z
+timestamp: 2026-12-21T00:00:00Z
 ---
 
 # Definition
@@ -54,6 +54,8 @@ Terminal-Bench evaluates AI agents on multi-step tasks performed through a comma
 * [CAMEL Framework](../papers/2612.18082.md) - a CAMEL agent with Claude Sonnet 4.5 scores 46.5% on 2.0; GRPO on 400 and 1,376 synthesized environments raises Qwen3-8B's pass@16 on 1.0 from 2.9% to 4.9% and 11%.
 * [ArtRL](../papers/2612.21970.md) - main evaluation (2.1, 89 tasks, avg@5): Qwen3.5-9B from 22.2% to 40.2% with online task rewriting, against 31.0% for fixed tasks.
 * [REMORY](../papers/2610.11287.md) - 2.1 in Codex CLI, one run each: residual memory at compaction lifts Qwen3.8-27B from 71.9 to 76.4 and GLM-5.3-Flash from 84.3 to 87.6, with fewer repeated tool outputs and errors.
+* [Recursive Task Evolution](../papers/2612.10994.md) - evaluates on all 89 Terminal-Bench 2.1 tasks with four seeds and Terminus-2 in Harbor; RTE-27B reaches 62.64% pass@1 and 76.40% pass@4 from a 42.70% and 61.80% base.
+* [TwinEnv-Bench](../papers/2612.28863.md) - contrasts with Terminal-Bench as a single-container CLI benchmark that cannot separate hard task logic from an unfamiliar host.
 
 # Notes
 

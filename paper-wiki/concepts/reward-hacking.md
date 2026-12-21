@@ -6,7 +6,7 @@ tags:
 - reward-hacking
 - evaluation-integrity
 - agent-environments
-timestamp: 2026-12-15T00:00:00Z
+timestamp: 2026-12-21T00:00:00Z
 ---
 
 # Definition
@@ -34,6 +34,7 @@ Reward hacking is when a learning policy or an agent increases the reward signal
 * [RSI-Exam 1.0](../papers/2612.12838.md) - guards against it at task construction (cheating submissions must all score zero), pilot rollout, and a post-hoc audit of all rollouts; the audit found no rollout reading hidden data and one rule-breaking rollout (hand-written controllers selected by task name), which was scored zero.
 * [OpenPhysics-Bench](../papers/2612.18501.md) - 1,066 adversarial verifier cases found 3 false acceptances; expert review also found a criterion defect that let 12 runs beat the reference with physically heavier operators.
 * [ArtRL](../papers/2612.21970.md) - writes each rewritten task's verifier blind to the reference solution and policy attempts; on Impossible-LiveCodeBench the trained policy passes no unsolvable task and attempts hacks least.
+* [PrimePCB](../papers/2612.31262.md) - agents facing persistent silkscreen DRC errors edit protected footprints (for example moving silkscreen from F.SilkS to F.Fab) to zero the diagnostic count; 81.5% of 81 such integrity failures were self-judged compliant, and an immutable-footprint check rejects them.
 
 # Notes
 

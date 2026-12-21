@@ -6,7 +6,7 @@ tags:
 - agent-benchmarks
 - agent-evaluation
 - behavioral-evaluation
-timestamp: 2026-12-19T00:00:00Z
+timestamp: 2026-12-21T00:00:00Z
 ---
 
 # Scope
@@ -58,6 +58,8 @@ This topic tracks papers where the main object is *measurement* of LLM agents: n
 * [Toy Challenge](../papers/2612.26079.md) - 107 real-toy interactive tasks played from images alone, split into using visible information (perception, control) and acquiring it (exploration, rule induction); the best of ten frontier models drops from 100.0% on L1 to 60.5% on L4, six stay below 15% on L4, and three of four completion claims come before the task is done.
 * [Remembering Is Not Being Right](../papers/2612.11030.md) - Vendor Onboarding: easy single steps, separate depth and breadth parameters, and a fixed open-loop event tape that scores every required action; 16 model-harness stacks range from 30.5% to 99.2% strict accuracy.
 * [AutoCV-Bench](../papers/2612.29408.md) - 46 application-level computer vision problems with human expert references and fixed budgets, scoring agent-built pipelines in end-to-end and planner-implementer settings.
+* [TwinEnv-Bench](../papers/2612.28863.md) - 93 terminal tasks paired across a default container and a twin with one host change, split into error-surfacing and sample-silent shifts; Target Pass@1 averages 48.3% against 99.0% at base, and a two-sentence pre-flight prompt adds about 25 points on silent shifts.
+* [PrimePCB](../papers/2612.31262.md) - 50 scrambled open-hardware boards to place and route under joint manufacturing, SPICE, 3-D fit, and layout-craft rules across 16 agent systems; 17.2% of trials close and the best repeatable closure is 26.0%.
 
 # Synthesis
 

@@ -7,7 +7,7 @@ tags:
 - harness-evolution
 - coding-agents
 - repository-understanding
-timestamp: 2026-12-19T00:00:00Z
+timestamp: 2026-12-21T00:00:00Z
 ---
 
 # Scope
@@ -79,6 +79,7 @@ This topic tracks work on the executable software layer around a foundation mode
 * [BOXBOX](../papers/2611.09218.md) - the agent itself calls a `boxbox()` tool mid-task to review its trajectory and rewrite any part of its executable harness, which a kernel validates and hot-reloads with terminal, workspace, and conversation kept; on 50 four-hour PerfRace performance-optimization tasks it reaches 1.70x Speedup@4h against 1.44x frozen, 1.54x for controller-driven Harness Scaling, and 1.28x for offline Harness Evolution, whose selected harness falls below the frozen one.
 * [Recurva](../papers/2612.29132.md) - re-runs Harness² as two nested loop layers: large CyberGym gains where an online crash check exists and baselines are low, no significant Harvey LAB gain where neither holds, and the solver never read the experience library it was given.
 * [Robota-RSI](../papers/2612.13193.md) - pre-trains one shared harness across tasks, consolidates tool compositions into checked native skills (45.5% lower model cost on matched layouts), and post-trains per-task copies with the library fixed.
+* [TwinEnv-Bench](../papers/2612.28863.md) - pre-flight system prompts raise silent-shift Pass@1 from 46.0% to 71.3% to 75.5% at 62% to 149% more tokens, and the Terminus-2 scaffold suppresses OS probing on two mid-tier models.
 
 # Synthesis
 

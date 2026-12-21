@@ -6,7 +6,7 @@ tags:
 - agent-environments
 - environment-engineering
 - agent-reliability
-timestamp: 2026-12-15T00:00:00Z
+timestamp: 2026-12-21T00:00:00Z
 ---
 
 # Scope
@@ -42,6 +42,8 @@ This topic tracks papers where the main design object is not only the agent poli
 * [Agent-R2](../papers/2611.08219.md) - a task generator for office work grounded in real sources: O*NET-seeded workflows mined from web text, public files retrieved and verified as attachments, and instructions with 15-item rubrics checked against an expert solution; about 4k of 10k candidates survive, and a manual audit finds 85% completable from instruction and attachments.
 * [RepoFactory](../papers/2611.21152.md) - converts repositories into verifiable build-from-specification environments and improves them with a validity-gated objective over call-graph coupling and implementation scope, computed without solver rollouts; repair doubles yield from 33.8% to 69.4%.
 * [ArtRL](../papers/2612.21970.md) - executable tasks (environment, instruction, verifier, reference solution) that coding agents rewrite during RL; a separate agent writes each new verifier without seeing the solution, and a rewrite enters training only if the solution passes and an untouched workspace fails.
+* [Recursive Task Evolution](../papers/2612.10994.md) - builds new terminal environments from the learner's own failures: a missed skill is grafted into another task, or a task restarts from a state the learner reached, and a blind Verifier Author writes the checks; only 25.0% of audited grafts actually require the target skill.
+* [TwinEnv-Bench](../papers/2612.28863.md) - holds the task fixed and changes one verified host property (locale, mounts, permissions, quotas, services) between twin containers; nine models fall from 99.0% to 48.3% Pass@1, and failing runs on silent shifts stop at baseline effort.
 
 # Synthesis
 
@@ -67,6 +69,8 @@ CoworkEnv applies the verifier-first discipline of this topic's code worlds to m
 ToolSpace changes which object comes first. Most factories here build a world and derive its tools and tasks; ToolSpace mines a graph of tool relations from recorded executions and only then decides what state must exist. Only 22.5% of its environments get a database, and the rest initialize from recorded snapshots or replay recorded returns, a mixed point on this topic's fidelity axis with real interfaces, synthetic databases, and cached observations (reader mapping). CompoWorld is the closest comparison, since both walk a dependency graph to compose cross-service tasks and both fine-tune Qwen3.6-35B-A3B, though ToolSpace does not cite it. CompoWorld samples service-level graphs and checks final-state rubrics, while ToolSpace mines tool-level edges and adds assertions on intermediate snapshots. ToolSpace reports larger gains from that backbone (AutomationBench 8.2 to 45.8 with SFT on 34,376 samples, against 10.33 to 32.33 with 3K SFT samples plus RL), but data size, teacher, and evaluation runs differ, so the mined-versus-sampled question stays open. Its ablation isolates part of it inside one pipeline: LLM-judged edges cost 6.8 points on average, about as much as removing state edges. Cached returns raise a question for RL in particular. The paper specifies replay for matching calls, so what an exploring policy receives for a query the corpus never recorded decides how far this design supports on-policy training (reader question).
 
 [ArtRL](../papers/2612.21970.md) treats the environment set as something maintained during training, not finished before it. Its seed audit is also a data point on synthesized terminal tasks: 39.2% of 5,431 [CalibForge](../concepts/calibforge.md) candidates were removed as leaked, unfairly graded, or non-reproducible before any training. Its fix for grading drift, a verifier author who never sees the reference solution or the policy's attempts, is a reusable rule for any pipeline in which one agent builds both a task and its checker.
+
+Recursive Task Evolution and TwinEnv-Bench work on the same object, the container around a terminal agent, from opposite sides. RTE edits environments to train an agent, choosing each change from the learner's own errors and checking it with a verifier written blind to the target. TwinEnv-Bench edits one host property at a time to test an agent and shows that agents trained in uniform containers rarely inspect the host before submitting. Read together, they suggest that environment variation should enter training data, as TwinEnv-Bench itself proposes through OS-level domain randomization, and RTE's own audit shows how hard it is to make each environment change actually demand the skill it targets (one graft in four).
 
 # Open Questions
 

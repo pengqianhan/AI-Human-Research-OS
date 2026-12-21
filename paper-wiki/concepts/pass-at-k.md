@@ -6,7 +6,7 @@ tags:
 - metrics
 - test-time-scaling
 - agent-evaluation
-timestamp: 2026-12-15T00:00:00Z
+timestamp: 2026-12-21T00:00:00Z
 ---
 
 # Definition
@@ -23,6 +23,8 @@ Pass@K is the probability that at least one of K independently sampled attempts 
 * [Harness-S](../papers/2611.04277.md) - reports Pass@3 beside Avg@3; on SWE-Gym its Pass@3 gain over GRPO (14.37 points at 4B) is more than twice its Avg@3 gain.
 * [Beneath the Surface](../papers/2611.07624.md) - reports Avg@8 as reliability and Pass@8 as coverage for evolved harnesses; the two move in opposite directions in four of sixteen lineages.
 * [ArtRL](../papers/2612.21970.md) - pass@20 and pass@32 on Terminal-Bench 2.1 (65.2 against 61.8 and 58.4 at k=32) to argue that online task rewriting widens coverage, not only reliability.
+* [TwinEnv-Bench](../papers/2612.28863.md) - reports Pass@3 next to strict Pass^3; latent Pass@3 of 61.1% against Pass^3 of 31.2% shows a 30-point reliability gap under silent host shifts.
+* [PrimePCB](../papers/2612.31262.md) - reports pass@1, avg@3, and pass@3 with tasks closed in all three trials; the leader goes from 52% pass@1 to 76% pass@3 but closes only 12 of 50 tasks every time.
 
 # Notes
 

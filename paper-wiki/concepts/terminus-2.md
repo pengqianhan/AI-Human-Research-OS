@@ -8,7 +8,7 @@ tags:
 - agent-harness-engineering
 - terminal-agents
 - coding-agents
-timestamp: 2026-12-15T00:00:00Z
+timestamp: 2026-12-21T00:00:00Z
 ---
 
 # Definition
@@ -32,6 +32,8 @@ Terminus 2 is a general-purpose harness for terminal tasks distributed with Harb
 * [RSI-Compass](../papers/2612.18769.md) - a variant called Recovering Terminus 2, running GLM 5.3 Flash, is the starting harness that agents improve on two biomedical analysis tasks (seed scores 73.33 and 47.61).
 * [CAMEL Framework](../papers/2612.18082.md) - compared harness on Terminal-Bench 2.0 with Claude Sonnet 4.5 (42.8% against 46.5% for the CAMEL agent).
 * [ArtRL](../papers/2612.21970.md) - the training harness for all RL runs; the trained policy is then tested in four other harnesses.
+* [Recursive Task Evolution](../papers/2612.10994.md) - the evaluation scaffold in Harbor for the base model, RST-27B, and RTE-27B on Terminal-Bench 2.1.
+* [TwinEnv-Bench](../papers/2612.28863.md) - an external scaffold check: under Terminus-2, Hy4 Flash and DeepSeek V4.1 Flash score 19.7 and 24.0 points below the paper's bare loop as strict OS probing collapses, while GPT-6.1 Sol is within noise.
 
 # Notes
 

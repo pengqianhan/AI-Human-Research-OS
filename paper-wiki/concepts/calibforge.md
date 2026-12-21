@@ -7,7 +7,7 @@ tags:
 - agent-environments
 - terminal-agents
 - task-synthesis
-timestamp: 2026-12-15T00:00:00Z
+timestamp: 2026-12-21T00:00:00Z
 ---
 
 # Definition
@@ -18,6 +18,7 @@ CalibForge (arXiv 2608.06352, AweAI Team) is an autonomous terminal-task synthes
 
 * [ArtRL](../papers/2612.21970.md) - screens the 5,431 candidates, removing 39.2% as leaked, unfairly graded, or non-reproducible, and samples 1,235 seeds that its coding agents then rewrite online during RL.
 * [AutoMaster](../papers/2611.26510.md) - samples 1,000 CalibForge tasks as the terminal training domain for its skill-shaped SFT, evaluated on Terminal-Bench 2.1.
+* [Recursive Task Evolution](../papers/2612.10994.md) - compared in Table 1 as a difficulty-calibrating terminal-task synthesizer without learner-guided skill targeting or state reuse.
 
 # Notes
 

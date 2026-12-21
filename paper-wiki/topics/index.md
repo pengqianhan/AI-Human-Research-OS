@@ -26,6 +26,7 @@
 * [Game-playing agents](game-agents.md) - Papers about models and agents that play games — video games through game controls, or board, card, social-deduction, and sandbox games through text or tool interfaces — and the datasets and benchmarks that compare their planning, strategy, and action execution.
 * [GPU kernel optimization](gpu-kernel-optimization.md) - Papers about searching for and evaluating fast GPU kernels, including the cost of on-device measurement.
 * [GUI and computer-use agents](gui-computer-use-agents.md) - Papers about agents that perceive screen state and operate GUIs, desktops, or native applications directly.
+* [Hardware design agents](hardware-design-agents.md) - Papers about LLM agents that design physical hardware, such as circuit-board layout, chip design, and HDL, judged by manufacturing, electrical, and mechanical checks rather than by text or unit tests.
 * [LLM agents](llm-agents.md) - Papers about language-model agents, skills, verification, and autonomous task execution.
 * [LLM surrogate models](llm-surrogate-models.md) - Papers about using LLMs as predictive surrogates that forecast outcomes instead of generating or acting directly.
 * [Long-context reasoning](long-context-reasoning.md) - Papers about processing and reasoning over inputs that exceed, or degrade within, a model's usable context window.

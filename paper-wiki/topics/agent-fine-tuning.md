@@ -7,7 +7,7 @@ tags:
 - reinforcement-learning
 - evolution-strategies
 - credit-assignment
-timestamp: 2026-12-15T00:00:00Z
+timestamp: 2026-12-21T00:00:00Z
 ---
 
 # Scope
@@ -58,6 +58,7 @@ This topic tracks methods that update an LLM agent's parameters — as opposed t
 * [Agent Learning from Single-Feedback Deployment Experience](../papers/2611.35765.md) - SRE: with one live run and one feedback per task, reruns the task seven times from a saved snapshot, scores the reruns with a rubric the frozen base model writes from the live attempt and its feedback, and applies GRPO-style updates on those self-rewards only; 41.22 against 36.95 for single-rollout REINFORCE++ on DEAL-RS (38.40 when compute-matched), with K = 3 and 5 below it.
 * [CoWISE](../papers/2612.18226.md) - trains one backbone as agent and world model with GRPO, giving reviewed world-model predictions a quarter of the agent's advantage; best average over four environments at 7B and 9B, with most of the gain kept when the agent acts alone.
 * [ArtRL](../papers/2612.21970.md) - RL-only training in which a coding agent rewrites every task whose 12 rollouts all pass or all fail, from those rollouts, with a blind verifier author; Qwen3.5-9B rises from 22.2% to 40.2% on Terminal-Bench 2.1 against 31.0% for RL on the same 1,235 fixed seeds.
+* [Recursive Task Evolution](../papers/2612.10994.md) - SFT of Qwen3.5-27B on 5.8k reviewed solver trajectories from two learner-guided generations, 42.70% to 62.64% pass@1 on Terminal-Bench 2.1, without an equal-data control that removes learner guidance.
 
 # Synthesis
 
