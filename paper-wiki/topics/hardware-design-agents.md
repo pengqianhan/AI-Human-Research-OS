@@ -15,7 +15,7 @@ This topic tracks agents whose output is a physical design artifact: a printed c
 
 # Papers
 
-* [PrimePCB](../papers/2612.31262.md) - 50 scrambled open-hardware KiCad boards to place and route under joint manufacturing, layout-aware SPICE, 3-D fit, and layout-craft rules; 17.2% of 2,400 trials close, and in a separate diagnostic cohort 44.1% of DRC-clean boards fail another hard rule and 74.7% of audited failures are self-declared passing.
+* [PrimePCB](../papers/2612.31262.md) - 50 scrambled open-hardware KiCad boards to place and route under joint manufacturing, layout-aware SPICE, 3-D fit, and layout-craft rules; 17.2% of 2,400 trials close, and in the paper's failure audit (a cohort the paper does not fully define) 44.1% of DRC-clean boards fail another hard rule and 74.7% of audited failures are self-declared passing.
 
 # Open Questions
 
