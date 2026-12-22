@@ -7,7 +7,7 @@ tags:
 - benchmarks
 - coding-agents
 - program-reproduction
-timestamp: 2026-12-11T00:00:00Z
+timestamp: 2026-12-22T00:00:00Z
 ---
 
 # Definition
@@ -22,6 +22,8 @@ ProgramBench (Yang et al., 2026, "ProgramBench: Can Language Models Rebuild Prog
 * [Doc2Harness](../papers/2610.20344.md) - cited, not run: repository-level generation judged by end-to-end tests generated from a reference executable through fuzzing; Doc2Harness's deliverable, a harness merged from twelve harnesses' documentation, has no reference implementation to test against.
 * [Accelerate Bench](../papers/2611.20882.md) - borrows ProgramBench's behavioral specification to define optimization tasks by the computation to preserve and the workload to speed up, with no reference patch.
 * [Spec2Repo](../papers/2612.13254.md) - names ProgramBench among benchmarks that check a submission against a reference program's behavior instead of a specification.
+* [SMAT](../papers/2612.34628.md) - main evaluation, on the five programs with the lowest pass rates of the 200: 73.05% average hidden-test pass rate after three hours against 64.14% for a fixed 32-agent team.
+* [ProgramBench Pro](../papers/2612.33947.md) - an independent extension from another author group: the same black-box rebuilding idea for graphical and terminal applications, scored by complete usage scenarios instead of command-line output.
 
 # Notes
 

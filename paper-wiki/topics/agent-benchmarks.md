@@ -6,7 +6,7 @@ tags:
 - agent-benchmarks
 - agent-evaluation
 - behavioral-evaluation
-timestamp: 2026-12-21T00:00:00Z
+timestamp: 2026-12-22T00:00:00Z
 ---
 
 # Scope
@@ -60,6 +60,8 @@ This topic tracks papers where the main object is *measurement* of LLM agents: n
 * [AutoCV-Bench](../papers/2612.29408.md) - 46 application-level computer vision problems with human expert references and fixed budgets, scoring agent-built pipelines in end-to-end and planner-implementer settings.
 * [TwinEnv-Bench](../papers/2612.28863.md) - 93 terminal tasks paired across a default container and a twin with one host change, split into error-surfacing and sample-silent shifts; Target Pass@1 averages 48.3% against 99.0% at base, and a two-sentence pre-flight prompt adds about 25 points on silent shifts.
 * [PrimePCB](../papers/2612.31262.md) - 50 scrambled open-hardware boards to place and route under joint manufacturing, SPICE, 3-D fit, and layout-craft rules across 16 agent systems; 17.2% of trials close and the best repeatable closure is 26.0%.
+* [CyberPlayground](../papers/2612.18102.md) - blind repository audits with synthesized flaws and controlled project size, complexity, and flaw count; logging what each agent read separates unread code from unrecognized flaws.
+* [ProgramBench Pro](../papers/2612.33947.md) - 3,756 usage scenarios over 37 applications, graded by an agentic verifier plus scripts; the verifier is checked against 370 human labels (92.80% weighted agreement, 11.92% false acceptance).
 
 # Synthesis
 
@@ -95,6 +97,8 @@ Two 11-10 papers change what a benchmark's reference point is. AutoVend scores a
 
 Two coding benchmarks added on 2026-11-17 make the same observation about checkable outcomes. In [SWE-CoWork](../papers/2611.20218.md), the leading agents satisfy most individual fail-to-pass tests but rarely an entire assignment, and supplying the full specification raises partial delivery without adding a single completed task. In [Accelerate Bench](../papers/2611.20882.md), nearly every program passes correctness and agents are separated by how much runtime they remove. Both therefore score something past per-check correctness (complete delivery, size of speedup), and both pair outcome scores with process records: requirement-level loss stages in one, technique labels and controlled replays in the other. Accelerate Bench is also explicit about resolution, reporting which pairwise gaps survive task resampling and how much re-judging and rerunning move a score, a reporting practice most single-run benchmarks in this topic lack.
 
+[CyberPlayground](../papers/2612.18102.md) and [ProgramBench Pro](../papers/2612.33947.md) both explain misses by asking whether the agent ever looked. CyberPlayground logs the code that entered the model's input and finds unread and unrecognized flaws about equally common; ProgramBench Pro traces failed scenarios back through the logs and finds that 76.6% of a sample were never tried in the reference. Both also find runs ending well before the budget does. They differ in how they treat the grader: ProgramBench Pro publishes false-acceptance and false-rejection rates against humans, while CyberPlayground relies on executable proofs but does not report how many submitted findings failed them.
+
 # Open Questions
 
 * When does grading one next turn at a recorded decision point agree with executing the agent to the end? TraceDance's authors note that a planning-first response may act well later, and no paper here yet measures that gap.
@@ -122,3 +126,4 @@ Two coding benchmarks added on 2026-11-17 make the same observation about checka
 * SWE-CoWork's colleagues are played by an OpenAI model and its trajectory reviewer is an evaluated OpenAI agent. How sensitive are interactive benchmarks' rankings to the family of the simulator and the reviewer, and should such benchmarks report a cross-family check by default?
 * Should agent benchmarks publish their own evaluation noise (the spread of repeated runs of a fixed agent) so that a claimed margin can be compared with the benchmark's resolution, as the Resolution Hypothesis study does for four benchmarks?
 * Toy Challenge's hardest level mixes rule induction with continuous-time physics (17 of 27 L4 tasks run on a fixed clock). How much of the drop at L4 is induction, and how much is acting under time?
+* CyberPlayground logs which code entered the model's input. Could other search-heavy benchmarks report the same split between never seen and seen but missed, so that a low score points to its cause?

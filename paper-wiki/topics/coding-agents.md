@@ -6,7 +6,7 @@ tags:
 - coding-agents
 - software-engineering
 - agent-benchmarks
-timestamp: 2026-12-21T00:00:00Z
+timestamp: 2026-12-22T00:00:00Z
 ---
 
 # Scope
@@ -27,6 +27,8 @@ This topic tracks agents whose job is to change software: fixing, extending, or 
 * [TokenEconomizer](../papers/2610.22732.md) - black-box cost controller for Claude Code, Codex, and Copilot CLI over chronological task streams; lowers cost in all 30 repository-setting cells on 277 SWE-Bench tasks (5.2-40.1%) with Pass@1 up in 4 of 5 settings.
 * [AutoCV-Bench](../papers/2612.29408.md) - compares a single OpenHands agent with a planner directing a fixed Claude Code implementer on computer vision engineering; delegation cuts cost by 59%.
 * [Recursive Task Evolution](../papers/2612.10994.md) - trains a 27B terminal coding agent on tasks built from its own errors, reaching 62.64% pass@1 and 76.40% pass@4 on Terminal-Bench 2.1.
+* [SMAT](../papers/2612.34628.md) - self-managing agent teams that rebuild large programs and find hidden bugs; the lead over pooled independent runs is largest on FFmpeg (48.67% against 18.68%).
+* [ProgramBench Pro](../papers/2612.33947.md) - rebuild 37 mature web, desktop, and terminal applications in eight hours from black-box access; the best configuration passes 69.1% of usage scenarios, and agents that pass all their own tests can still score below 30.
 
 # Synthesis
 
@@ -34,9 +36,12 @@ The two 2026-11 benchmarks here make the same move from different directions: bo
 
 [RepoFactory](../papers/2611.21152.md) is the topic's first training-side paper. It targets the same gap the two benchmarks expose, delivering a whole working system rather than passing individual checks, by building 10,159 environments in which the agent rebuilds an entire repository from a specification. Its largest gain is on NL2Repo-Bench, whose task format matches the training environments; the gains on issue-resolution and terminal benchmarks are smaller (1.3 to 6.8 points). Like the benchmarks, it reports single runs.
 
+Two papers added on 2026-12-22 study rebuilding whole programs from behavior and agree that breadth of exploration is a main limit. In [ProgramBench Pro](../papers/2612.33947.md), turning off subagents costs Claude Sonnet 5.5 15.0 points, and exploration of the reference is the work that shrinks most. In [SMAT](../papers/2612.34628.md), a team that can recruit when it finds a gap passes far more FFmpeg tests than pooled separate runs. ProgramBench Pro also extends the delivery gap seen in SWE-CoWork to self-checking: agents test what they built, so behaviors they never noticed are missing from both the code and the tests.
+
 # Open Questions
 
 * Does explicit per-requirement tracking (owner, status, verification, handoff claim) close SWE-CoWork's gap between F2P and complete delivery, or does it only shift where requirements are lost?
 * How much of each benchmark's ranking is the harness? Both run most models in Claude Code and OpenAI models in Codex; running the same model in both would separate the two.
 * Accelerate Bench's agents rarely tune the build although replays show it can halve or double runtime. Would a harness that exposes build and runtime settings as first-class search dimensions change what agents optimize?
 * RepoFactory trains only by SFT on teacher trajectories although every environment has a verifier. Would RL from those verifiers keep improving after the teacher's level (55.9 on NL2Repo for Qwen3.8-Max), and do coupling and scope predict per-environment learning gain?
+* In ProgramBench Pro, 76.6% of sampled failures were behaviors never tried in the reference. Would an explicit list of input variants to probe close that gap more cheaply than adding subagents?

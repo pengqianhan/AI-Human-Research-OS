@@ -7,7 +7,7 @@ tags:
 - verification
 - agent-evaluation
 - long-horizon-agents
-timestamp: 2026-12-17T00:00:00Z
+timestamp: 2026-12-22T00:00:00Z
 ---
 
 # Scope
@@ -24,6 +24,7 @@ This topic tracks how extra compute at inference time, on a single task, raises 
 * [What Does Multi-Turn RL Really Improve](../papers/2611.06483.md) - separates *sampling breadth* (K trajectories) from *interaction depth* (T turns per trajectory) in Pass@(K,T), and shows RL's advantage over the base model needs a large T even at k = 8; shrinking T can reverse it.
 * [CompoundingKernel](../papers/2611.19230.md) - in parallel kernel search, throughput rose 3.6x when one warm restart took builds out of the GPU lock, and an LLM controller beat a coded UCB tree on 35 of 38 problems at equal wall time by making 2.4x as many correct attempts, not by better picks; the report puts the limit on scale at reliable measurements per hour, not agent count.
 * [Toy Challenge](../papers/2612.26079.md) - raising reasoning effort from low to high lifts overall success by 5.6 to 25.2 points across six models but removes 30.2% of remaining failures on visible-cue tasks against 18.5% on exploration and rule-induction tasks; the top model leads while writing the fewest tokens per step (126).
+* [SMAT](../papers/2612.34628.md) - compares one collaborating team with pass@k and Union@k of independent runs at matched cost; doubling independent FFmpeg runs from 8 to 16 adds under one point, while the team reaches 48.67%.
 
 # Synthesis
 
@@ -38,6 +39,8 @@ Harness² adds another lever to this topic's four: compute spent on the harness 
 What Does Multi-Turn RL Really Improve adds an interaction with training to this topic's levers. More turns per trajectory is worth more to an RL-trained policy than to its base model, and at small T the order can flip, so a budget curve depends on how the weights were trained and not only on the task. This fits AREX-2's finding that training changes how long extra rounds stay productive, though AREX-2 trains on improvement trajectories and this paper on task success (reader connection). Mid-Harness's verifiers are weakest on late, state-dependent steps, which is where the RL policy here gains its edge, so combining them could be complementary or redundant, and no paper here has tested it (reader inference).
 
 [Toy Challenge](../papers/2612.26079.md) varies a lever the other papers here hold fixed: reasoning per step rather than candidates, trajectories, or rounds. More thinking per step helps least where the agent must gather new evidence by acting, so for exploration and rule induction, compute spent on more or better-chosen interaction (probing, resetting, verifying) may matter more than longer deliberation; the paper does not test that alternative (reader inference).
+
+[SMAT](../papers/2612.34628.md) adds collaboration as a lever: compute goes to agents that build on each other's work inside one attempt. Its reference point, Union@k, needs no selector and credits every partial success, so it is a stronger bar than the best-of-k results above. The team clears it on four of five tightly coupled programs. On largely sequential Terminal-Bench tasks the gain over pass@k is small (2.98 points), which fits the idea that collaboration pays when work can be divided (reader inference).
 
 # Open Questions
 

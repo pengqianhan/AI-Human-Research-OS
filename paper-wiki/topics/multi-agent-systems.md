@@ -6,7 +6,7 @@ tags:
 - multi-agent-systems
 - coordination
 - shared-state
-timestamp: 2026-12-16T00:00:00Z
+timestamp: 2026-12-22T00:00:00Z
 ---
 
 # Scope
@@ -45,6 +45,7 @@ This topic tracks papers where multiple agents coordinate reasoning, experimenta
 * [LatentCommBench](../papers/2612.03355.md) - tests agents that exchange hidden states or KV caches instead of text; in its main tables none beats a single model or the matching text workflow on average, and most receivers ignore message content.
 * [CAMEL Framework](../papers/2612.18082.md) - an open-source framework whose Workforce decomposes tasks into a subtask tree, assigns workers through asynchronous channels, and retries or reassigns failures; in its one controlled comparison a multi-agent deep-research harness beats a single ReAct agent on LLM-judged accuracy in all 12 cells but on exact match in 10.
 * [More Agents, More Echo](../papers/2612.24280.md) - in hidden-profile tasks, agents repeat the facts they all share, so shared facts outweigh unique ones and accuracy falls as agents are added (30.0% to 10.2% from 4 to 17 Gemma agents); broadcasting 8-byte fact fingerprints so each agent relays only what others lack keeps Gemma at 91 to 95% at every agent count.
+* [SMAT](../papers/2612.34628.md) - every agent may recruit, pause, wake, or retire teammates and edit the shared board; on five ProgramBench programs one team passes 71.4% of hidden tests against 63.0% for the union of sixteen independent runs, at 35% lower cost.
 
 # Synthesis
 
@@ -70,6 +71,8 @@ AgentBaton adds a cost-driven form of collaboration: not agents with different r
 
 [More Agents, More Echo](../papers/2612.24280.md) gives a mechanism for a pattern several papers here report: more agents can make a system worse. When every agent holds the same facts, each added agent repeats them once more, so a decision that counts claims drifts toward common knowledge however good each agent is. Its fix is not a better coordinator but visible holdings, the machine form of "who knows what", and it runs on top of other protocols, including the latent relays that [LatentCommBench](../papers/2612.03355.md) found weak (with the back-channel, [LatentMAS](../concepts/latentmas.md) gains only 3 to 5 points, the least of any protocol). Its evidence comes from tasks built so that unique facts decide the answer; the reworded-holdings condition (Gemma 28.5% to 71.2%) is a better guide to what the idea gives when facts are not verbatim copies (reader note).
 
+[SMAT](../papers/2612.34628.md) takes the decentralization of [DeLM](../papers/2606.10662.md) one step further: peers share knowledge and also decide who is on the team. It answers part of the demand this topic raised with CAMEL and LatentCommBench, a fair reference at equal cost, by comparing one team with the pooled successes of sixteen independent runs. Its ablation suggests that control over team size matters more than editing shared notes on FFmpeg, and about equally on Pandoc. The evidence is narrow, though: five chosen programs, apparently one run each, and one program supplies most of the gain (reader observation).
+
 # Open Questions
 
 * How should shared state be represented so agents can reuse it without creating integration bottlenecks?
@@ -91,3 +94,4 @@ AgentBaton adds a cost-driven form of collaboration: not agents with different r
 * Do the structured reports, shared contexts, and debates used in this topic pass a message-swap test like LatentCommBench's, or do some gains come from extra computation and not from what agents tell each other?
 * How much of the gain reported for multi-agent workflows such as CAMEL's Workforce survives when the single-agent baseline gets the same retries, replanning, and number of samples?
 * Does relaying only what recipients lack still help when some shared facts carry signal and some unique facts are wrong, as in real team work rather than hidden-profile tasks?
+* SMAT lets any member recruit. What stops a team from over-recruiting when the harness cap is loose, and does the approach still work with weaker models that judge their own need for help less well?

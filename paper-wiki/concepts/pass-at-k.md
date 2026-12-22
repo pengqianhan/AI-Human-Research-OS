@@ -6,7 +6,7 @@ tags:
 - metrics
 - test-time-scaling
 - agent-evaluation
-timestamp: 2026-12-21T00:00:00Z
+timestamp: 2026-12-22T00:00:00Z
 ---
 
 # Definition
@@ -25,6 +25,7 @@ Pass@K is the probability that at least one of K independently sampled attempts 
 * [ArtRL](../papers/2612.21970.md) - pass@20 and pass@32 on Terminal-Bench 2.1 (65.2 against 61.8 and 58.4 at k=32) to argue that online task rewriting widens coverage, not only reliability.
 * [TwinEnv-Bench](../papers/2612.28863.md) - reports Pass@3 next to strict Pass^3; latent Pass@3 of 61.1% against Pass^3 of 31.2% shows a 30-point reliability gap under silent host shifts.
 * [PrimePCB](../papers/2612.31262.md) - reports pass@1, avg@3, and pass@3 with tasks closed in all three trials; the leader goes from 52% pass@1 to 76% pass@3 but closes only 12 of 50 tasks every time.
+* [SMAT](../papers/2612.34628.md) - treats beating pass@k at no greater cost as evidence of collective intelligence, and adds the stricter Union@k, which credits every test passed by any of k runs.
 
 # Notes
 
