@@ -20,7 +20,7 @@ NL2Repo-Bench (Ding et al., 2025, "NL2Repo-Bench: Towards Long-Horizon Repositor
 * [Doc2Harness](../papers/2610.20344.md) - cited, not run, among repository-generation benchmarks that rebuild released software and judge it with unit tests through a fixed interface.
 * [RepoFactory](../papers/2611.21152.md) - headline evaluation: fine-tuning Qwen3.5-35B-A3B on RepoFactory's full-repository environments raises NL2Repo from 23.8 to 46.4 (41.3 without environment evolution), under a Claude Code harness.
 * [Spec2Repo](../papers/2612.13254.md) - names NL2Repo-Bench among benchmarks whose input fixes much of the design and whose upstream tests depend on the reference solution's internal structure.
-* [Decentralized Agent Swarms](../papers/2612.31265.md) - 77 of 104 tasks that a gold solution passes offline, at 30 minutes each; eight Agensh agents do not beat one plain agent for either frontier model.
+* [Decentralized Agent Swarms](../papers/2612.31265.md) - 77 of 104 tasks that a gold solution passes offline, at 30 minutes each; eight Agensh agents do not beat one plain agent for either frontier model, while eight SimSwarm agents lift GLM-5.3-Flash from 49.7 to 56.1.
 
 # Notes
 

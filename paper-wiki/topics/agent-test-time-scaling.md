@@ -25,7 +25,7 @@ This topic tracks how extra compute at inference time, on a single task, raises 
 * [CompoundingKernel](../papers/2611.19230.md) - in parallel kernel search, throughput rose 3.6x when one warm restart took builds out of the GPU lock, and an LLM controller beat a coded UCB tree on 35 of 38 problems at equal wall time by making 2.4x as many correct attempts, not by better picks; the report puts the limit on scale at reliable measurements per hour, not agent count.
 * [Toy Challenge](../papers/2612.26079.md) - raising reasoning effort from low to high lifts overall success by 5.6 to 25.2 points across six models but removes 30.2% of remaining failures on visible-cue tasks against 18.5% on exploration and rule-induction tasks; the top model leads while writing the fewest tokens per step (126).
 * [SMAT](../papers/2612.34628.md) - compares one collaborating team with pass@k and Union@k of independent runs at matched cost; doubling independent FFmpeg runs from 8 to 16 adds under one point, while the team reaches 48.67%.
-* [Decentralized Agent Swarms](../papers/2612.31265.md) - scales the number of agents at a fixed time horizon; eight agents gain about 10 points on two-hour ProgramBench but little or nothing over one agent on NL2RepoBench, while making 14.1 to 60.0 times as many model calls.
+* [Decentralized Agent Swarms](../papers/2612.31265.md) - scales the number of agents at a fixed time horizon; with the Agensh harness and frontier models, eight agents gain about 10 points on two-hour ProgramBench but nothing over one agent on NL2RepoBench, while making 14.1 to 60.0 times as many model calls.
 
 # Synthesis
 
@@ -43,7 +43,7 @@ What Does Multi-Turn RL Really Improve adds an interaction with training to this
 
 [SMAT](../papers/2612.34628.md) adds collaboration as a lever: compute goes to agents that build on each other's work inside one attempt. Its reference point, Union@k, needs no selector and credits every partial success, so it is a stronger bar than the best-of-k results above. The team clears it on four of five tightly coupled programs. On largely sequential Terminal-Bench tasks the gain over pass@k is small (2.98 points), which fits the idea that collaboration pays when work can be divided (reader inference).
 
-[Decentralized Agent Swarms](../papers/2612.31265.md) is a caution about the collaboration lever. It fixes time, not compute, and still finds little gain on several benchmarks, and its headline percentages start from a one-agent swarm that already scores below the plain agent. A matched-compute reference such as SMAT's Union@k is what would tell collaboration apart from simply spending more (reader observation).
+[Decentralized Agent Swarms](../papers/2612.31265.md) is a caution about the collaboration lever. It fixes time, not compute, and still finds little gain in several model-harness settings, and its headline percentages start from a one-agent swarm that already scores below the plain agent. A matched-compute reference such as SMAT's Union@k is what would tell collaboration apart from simply spending more (reader observation).
 
 # Open Questions
 
