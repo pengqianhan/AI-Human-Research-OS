@@ -8,7 +8,7 @@ tags:
 - coding-agents
 - office-automation
 - professional-work
-timestamp: 2026-12-18T00:00:00Z
+timestamp: 2026-12-23T00:00:00Z
 ---
 
 # Definition
@@ -21,6 +21,7 @@ WorkBuddy-Bench (Tencent WorkBuddy Bench Team, 2026, "Tencent WorkBuddy Bench: A
 * [NeoHorse-1](../papers/2609.08183.md) - one of four end-to-end agentic benchmarks for its 4B and 9B models, and the source of a code-repair case study in which the 9B model completes an edit-test-inspect-repair cycle the 4B model abandons.
 * [Raven](../papers/2609.33439.md) - the WorkBuddy code subset (80 tasks) is one of four Raven-Code benchmarks, run in the authors' AgentEval containers with official graders.
 * [Recurva](../papers/2612.29132.md) - Office categories (20 stream tasks) for a one-policy A/B on lesson admission; pooled test reward 0.639 seed, 0.675 unconditional, 0.684 held-out-gated, with intervals covering zero.
+* [WorkX](../papers/2612.36899.md) - cloud-only comparison with Codex under GPT-6.1 Luna (medium) on 260 tasks: ahead on Web (58.43 against 53.04) and Office, behind on Code and Security. It reports a 60-task Security group that the Definition above does not list.
 
 # Notes
 

@@ -7,7 +7,7 @@ tags:
 - agent-permissions
 - on-device-agents
 - user-trust
-timestamp: 2026-12-19T00:00:00Z
+timestamp: 2026-12-23T00:00:00Z
 ---
 
 # Scope
@@ -20,6 +20,7 @@ This topic tracks the personal agent as a kind of software: one agent that repre
 * [Foundations of Proactive Agents](../papers/2609.37267.md) - evaluates personal agents (a model inside OpenClaw, Claude Code, or Codex) that run alongside a simulated user for several days with access to their messages, documents, and calendar, scoring task capability, when to compute and defer, and how far to proceed without approval.
 * [EvoMemState](../papers/2611.03743.md) - memory for a personal agent kept as traceable facts with source quotes, where later statements supersede earlier ones through typed edges instead of overwriting them, plus a trained policy that decides per request which memories apply; evaluated on single requests after synthetic dialogues, not on agents acting for a person over time.
 * [ESPA](../papers/2612.29160.md) - runs a 1.6T-parameter MoE model on a laptop with user-approved outbound actions, provenance-typed context, and out-of-band credentials; speed and exactness measured, task quality and attack resistance not.
+* [WorkX](../papers/2612.36899.md) - a desktop assistant that runs about half its turns on the user's machine; it measures cost, quality, speed, and heat, but not what private content reaches the cloud.
 
 # Synthesis
 
@@ -35,3 +36,4 @@ EvoMemState adds a measured memory design to a topic whose other papers are abou
 * What evaluation, run on real devices, would measure screen-operating personal agents on success, take-over frequency, and refusal of harmful steps together?
 * Who should hold the shared parts (a relay, synced conversation text, training data from opted-in chats), and what defaults are acceptable for training on personal conversations?
 * When a personal agent keeps superseded and disputed facts instead of deleting them, how should the person see and correct those states, and does showing them change what the person trusts the agent to do?
+* When part of a personal agent runs locally and part in the cloud, how should the user see and limit what earlier local turns pass on to the cloud model?

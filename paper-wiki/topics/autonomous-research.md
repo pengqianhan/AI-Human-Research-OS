@@ -6,7 +6,7 @@ tags:
 - autonomous-research
 - autonomous-optimization
 - hypothesis-refinement
-timestamp: 2026-12-19T00:00:00Z
+timestamp: 2026-12-23T00:00:00Z
 ---
 
 # Scope
@@ -34,6 +34,7 @@ This topic tracks systems that turn research objectives into iterative, agent-ru
 * [RSI-Exam 1.0](../papers/2612.12838.md) - 1,520 unattended 12-hour research rollouts with full version histories; the five highest-ranked systems select versions with a self-built held-out evaluation in 35 of 40 coded rollouts, against 9 of 40 for the five lowest-ranked.
 * [OpenPhysics-Bench](../papers/2612.18501.md) - 50 physics tasks (41 open) scored by programmatic verifiers against a frozen literature reference; over 1,200 six-hour runs agents improve the reference on 30 open tasks, and independent re-checking and literature comparison keep 35 new results.
 * [AutoCV-Bench](../papers/2612.29408.md) - frontier models plan, train, and refine vision pipelines under a GPU budget; hidden distribution shift and trained multi-model pipelines stay hard.
+* [Decentralized Agent Swarms](../papers/2612.31265.md) - tests swarms on research tasks: on six CPU tasks no swarm size differs significantly from one agent, new directions fall from 15% to 2% of ideas at twelve agents, and on two GPU training tasks (one run each) the swarm finishes behind a single agent.
 
 # Synthesis
 
@@ -67,3 +68,4 @@ FrontierPhysics and Into the Unknown reach a similar diagnosis from different se
 * Into the Unknown runs frontier agents in their native harnesses and finds no valid follow-up. Would a research harness from this topic (ARIS, AutoResearchClaw, AutoResearch) run on the same 15 problems raise the integrity pass rate, and would it also raise completeness and sufficiency, or only make the shortfalls honest?
 * In FrontierPhysics, GPT-6.1 Sol and GPT-6.1 Terra cost about a quarter as much per pass as the top configuration (reader calculation). For an autonomous research loop that can retry, does the better target become cost per verified pass rather than Pass@1, and how would that change which models these harnesses should use?
 * When an autonomous-research benchmark reports new results, how many survive an independent re-check outside the task's own verifier, and how often is the headline example one that has not been re-checked (as with OpenPhysics-Bench's low-density sphere packing)?
+* In Decentralized Agent Swarms, larger research swarms refine more and open fewer new directions, although new directions give the largest gains. Would assigning distinct starting directions, or separate graders and branches, let a swarm beat independent runs at equal compute?

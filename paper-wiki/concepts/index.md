@@ -1,6 +1,7 @@
 # Concept
 
 * [ACON (Agent Context Optimization)](acon.md) - Context-compression framework for long-horizon agents that condenses observations and histories under a guideline optimized from compression failures; a common compression baseline.
+* [Agensh](agensh.md) - Microsoft Research's multi-agent harness without a central orchestrator; base system and baseline for decentralized coding teams.
 * [Agent Workflow Memory](agent-workflow-memory.md) - Induces reusable multi-step workflows from an agent's past experience and supplies them to later tasks; a common baseline for procedure reuse in web and interactive agents.
 * [Agent World Model (AWM)](agent-world-model.md) - Synthesis of executable tool environments with persistent backend state for agentic RL, used as training data and as an environment-scaling baseline.
 * [Agent-World](agent-world.md) - Environment synthesis that mines databases from real service themes, validates generated tools against them, and co-evolves environments and policies.
@@ -45,6 +46,7 @@
 * [GISA](gisa.md) - General information-seeking benchmark with structured item, set, list, and table answers.
 * [GraphRAG](graphrag.md) - Microsoft's graph-based RAG that builds an LLM-extracted entity graph and community summaries over a corpus and answers global questions by map-reducing over them.
 * [GRPO](grpo.md) - Value-free RL algorithm that estimates advantage from a group of same-prompt responses rather than a learned critic.
+* [Harness-Bench](harness-bench.md) - Benchmark that runs several harnesses across several models on shared workflow tasks to measure harness effects.
 * [Harvey LAB](harvey-lab.md) - Harvey's 1,251-task legal-work benchmark across 24 practice areas, scored by an LLM judge against per-task criteria.
 * [HotpotQA](hotpotqa.md) - 113k Wikipedia-based multi-hop questions with sentence-level supporting facts, used as a short search task, a search-agent stress test, and a split-evidence communication task.
 * [Humanity's Last Exam](humanitys-last-exam.md) - 2,500-question expert-written multimodal academic benchmark built to stay hard for frontier LLMs; agent papers usually report its text-only subset.

@@ -7,7 +7,7 @@ tags:
 - computer-use-agents
 - desktop-automation
 - in-context-demonstration-learning
-timestamp: 2026-11-30T00:00:00Z
+timestamp: 2026-12-23T00:00:00Z
 ---
 
 # Scope
@@ -32,6 +32,7 @@ This topic tracks agents that act directly on graphical interfaces — desktops,
 * [GUI-JEV](../papers/2611.35786.md) - a screenshot-only policy that predicts up to four actions per backbone pass through classification heads and a patch pointer with an 8x8 offset, with no reasoning text; 97.72 and 79.95 on ScreenSpot-v2 and ScreenSpot-Pro, 48.84 at 1.65 s per step on its own typing-free benchmark (Qwen3.8-27B: 53.50), and 62.33 on OSWorld-Verified with GPT-5.6 Sol supplying typed text.
 * [OS-Omni](../papers/2611.34232.md) - a live cross-platform benchmark of long-horizon computer-use tasks with final-state evaluators, where the best agent reaches 68.5% macro success against 77.3% for humans and trails most on iOS and macOS.
 * [Lumine 2](../papers/2612.02332.md) - a pixels-to-keyboard-and-mouse agent that runs long sessions in games, with a two-timescale memory.
+* [MiniSkydive](../papers/2612.35593.md) - training-free desktop agent that acts without reasoning, verifies afterwards, and listens while acting; 47.5% on OSWorld-Verified in 18.4% fewer steps than a reasoning agent on the same backbone, and 453.0 of 1,000 on its own real-time benchmark against 814.7 for closed Skydive.
 
 # Synthesis
 
@@ -55,6 +56,8 @@ CarryOn brings context management into this topic's long-horizon desktop setting
 
 Hybrid Computer Use and OpenGCUA share the premise that the model should choose among interfaces, and they differ on how an action is composed. OpenGCUA writes each step as a program over GUI and shell, while HCU adds a structured AX tool with references, batches, wait steps, and diffs, and leaves code to the harness. Neither runs the other, and their numbers sit on different task sets (OpenGCUA on 82 offline OSWorld-v2 tasks, HCU on the 108-task full set), so which composition is better is open (reader comparison). HCU's tool-call analysis adds evidence this topic lacked on what models do with free choice: AX is 80% of desktop calls for GPT-5.4 and 68% for Grok 4.7, but 6% for Claude Opus 5.5, which still scores above GPT-5.4 under both interfaces and rarely switches channel after an error. Its ablations come from GPT-5.4 only, so "AX contributes most" may not transfer to a model that hardly uses it (reader inference). It also shows efficiency turning into score through a cap: Gemini 3.8 Flash's +12.90 comes mainly from tasks where the baseline hits the 100-step limit.
 
+MiniSkydive questions an assumption shared by most benchmarks here, that the screen waits while the agent thinks. On OSWorld-Verified it and a reasoning agent on the same backbone are level (170 against 168 strict successes of 360), but on games whose clock keeps running it leads by 110.2 of 1,000 points. Static benchmarks therefore hide the cost of slow reasoning. The evidence for the live setting is one self-built suite of 13 games with no reported repeats, so its size is uncertain (reader observation).
+
 # Open Questions
 
 * How should a demonstration-guided GUI agent transfer procedural structure across related-but-non-identical tasks (the variant-demo problem), rather than only replaying guidance from the same task?
@@ -73,3 +76,4 @@ Hybrid Computer Use and OpenGCUA share the premise that the model should choose 
 * MAI-Gym's clone-only RL widens the clone-to-real gap from 7.7 to 25.0 points even as real-app success rises. Which clone differences (layout, latency, pop-ups, login state) cause the widening, and would a few real-device rollouts mixed into training close it more cheaply than better clones?
 * CarryOn's Grounder can verify that a document exists and changed but not that it shows the right content. Could the screenshot-based verifiers GUI agents already use serve as stronger Grounder checks, and would that close the binary-score gap in its carrier ablation, where hiding the carriers scored higher on binary success (25.00% against 22.50%)?
 * Hybrid Computer Use has no ablation of its action guards, batches, wait steps, or diffs one at a time, and runs only with foreground input. Which of these drives its gain, and does the gain hold on a user-shared desktop with background delivery, as OpenGCUA's real-device section asks?
+* MiniSkydive moves reasoning after the action and keeps accuracy overall, but loses 14.9 points on spreadsheet tasks. Can an agent tell in advance which steps need reasoning first, and is acting first safe when an action cannot be undone?
