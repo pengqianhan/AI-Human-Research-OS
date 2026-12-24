@@ -6,7 +6,7 @@ tags:
 - agent-benchmarks
 - agent-evaluation
 - behavioral-evaluation
-timestamp: 2026-12-22T00:00:00Z
+timestamp: 2026-12-24T00:00:00Z
 ---
 
 # Scope
@@ -62,6 +62,7 @@ This topic tracks papers where the main object is *measurement* of LLM agents: n
 * [PrimePCB](../papers/2612.31262.md) - 50 scrambled open-hardware boards to place and route under joint manufacturing, SPICE, 3-D fit, and layout-craft rules across 16 agent systems; 17.2% of trials close and the best repeatable closure is 26.0%.
 * [CyberPlayground](../papers/2612.18102.md) - blind repository audits with synthesized flaws and controlled project size, complexity, and flaw count; logging what each agent read separates unread code from unrecognized flaws.
 * [ProgramBench Pro](../papers/2612.33947.md) - 3,756 usage scenarios over 37 applications, graded by an agentic verifier plus scripts; the verifier is checked against 370 human labels (92.80% weighted agreement, 11.92% false acceptance).
+* [WebsiteBench](../papers/2612.39766.md) - 70 local copies of real services rebuilt from browser access alone and scored by 46,916 hidden tests; the best model passes 26.1%, and tests are validated with planted defects, alternative correct versions, and a second machine.
 
 # Synthesis
 
@@ -127,3 +128,4 @@ Two coding benchmarks added on 2026-11-17 make the same observation about checka
 * Should agent benchmarks publish their own evaluation noise (the spread of repeated runs of a fixed agent) so that a claimed margin can be compared with the benchmark's resolution, as the Resolution Hypothesis study does for four benchmarks?
 * Toy Challenge's hardest level mixes rule induction with continuous-time physics (17 of 27 L4 tasks run on a fixed clock). How much of the drop at L4 is induction, and how much is acting under time?
 * CyberPlayground logs which code entered the model's input. Could other search-heavy benchmarks report the same split between never seen and seen but missed, so that a low score points to its cause?
+* WebsiteBench gives no credit unless two browser drivers agree and, for a quarter of browser tests, the normalized visual similarity reaches 0.99. How would scores and rankings change without the visual rule, and should strict benchmarks publish both?

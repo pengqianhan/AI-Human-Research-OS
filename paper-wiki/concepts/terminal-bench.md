@@ -8,7 +8,7 @@ tags:
 - shell-agents
 - coding-agents
 - agent-harness-engineering
-timestamp: 2026-12-23T00:00:00Z
+timestamp: 2026-12-24T00:00:00Z
 ---
 
 # Definition
@@ -58,6 +58,7 @@ Terminal-Bench evaluates AI agents on multi-step tasks performed through a comma
 * [TwinEnv-Bench](../papers/2612.28863.md) - contrasts with Terminal-Bench as a single-container CLI benchmark that cannot separate hard task logic from an unfamiliar host.
 * [SMAT](../papers/2612.34628.md) - 56 of the 66 Terminal-Bench 4.1 tasks over three rounds: 68.45% against 65.48% for pass@k of independent agents, a gap of five task-rounds in 168.
 * [Decentralized Agent Swarms](../papers/2612.31265.md) - 32 tasks of Terminal-Bench 2.1 at half the official timeout; results vary widely between runs (standard deviations up to 12.5 points).
+* [Agent-Venus](../papers/2612.39625.md) - 2.1 with Terminus 2 at 88.8 (125B) and 86.7 (35B), 1.2 points above and 0.9 below DeepSeek-V4.1-Flash-1017; on 4.1 with mini-SWE-agent 34.3 and 12.1, both behind DeepSeek's 39.4.
 
 # Notes
 

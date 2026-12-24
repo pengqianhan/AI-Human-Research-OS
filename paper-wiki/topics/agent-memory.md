@@ -6,7 +6,7 @@ tags:
 - agent-memory
 - long-term-memory
 - retrieval
-timestamp: 2026-12-18T00:00:00Z
+timestamp: 2026-12-24T00:00:00Z
 ---
 
 # Scope
@@ -36,6 +36,7 @@ This topic tracks papers about persistent memory systems for LLM agents: how sal
 * [CertMem](../papers/2612.24625.md) - stores extracted facts as versions under keys, dependency rules, and deletions, ordered by a partial priority (trust, then valid time), and answers only what holds in every preferred repair, otherwise saying why it is undetermined; 1.0 to 14.0% wrong answers across 18 settings against up to 57% for baselines including Mem0 and Zep's invalidation rule.
 * [REMORY](../papers/2610.11287.md) - memory inside one long task rather than across sessions, and continuous rather than textual: at each compaction a separate network appends up to 4,096 soft tokens after the summary, trained through the frozen actor to match its full-history continuation; repeated tool outputs fall 17.9-29.8% and tool errors 25.3-49.7% across four actor-benchmark pairs.
 * [Remembering Is Not Being Right](../papers/2612.11030.md) - tests whether held state is correct rather than how it is retrieved: on an email case-work testbed with a reference for every action, models carry wrong counters, partly from records and programs they wrote unasked, and a silent edit to such a record reaches the next action in 23 of 30 cases.
+* [MemoraX W1](../papers/2612.37536.md) - trains Qwen3.5-9B only to write add-only memories, rewarded by later question answering and output length; in a fixed harness the private-benchmark score rises from 56.54 to 75.54, against 64.99 for EverMemOS.
 
 # Synthesis
 
@@ -56,6 +57,8 @@ EvoMemState sits between Zep's temporal graph and MemAdapter's post-retrieval co
 [MIRIX-2.0](../papers/2611.12068.md) takes a position close to [EvoMemState](../papers/2611.03743.md) and opposite to fact-rewriting pipelines such as [Mem0](../papers/2504.19413.md): stored records are never rewritten, and consolidation only changes the index (it merges entity anchors). Against binary-triple graphs such as [Zep](../papers/2501.13956.md)'s Graphiti, it keeps n-ary facts whole and makes every graph fact cite its source rows, and against summary-routed memories it enters the graph at named anchors rather than at topic summaries. Its own ablation attributes most of its LongMemEval-S lead to the graph index (11.2 of 14.3 points), while the LoCoMo lead over HyperMem is within single-run noise, so the clearest evidence for this design is on the longer-history benchmark.
 
 [CertMem](../papers/2612.24625.md) questions an assumption shared by most systems in this topic, from [Mem0](../papers/2504.19413.md)'s add/update/delete to [Zep](../papers/2501.13956.md)'s edge invalidation: that every conflict has one winner. It keeps all versions and decides with database repair semantics, so an undated or unverified newer fact leaves the answer open instead of replacing the old one, and a value whose supporting fact changed is withdrawn even if nobody restated it. Its ablations put the gain in the semantics rather than in extraction: on the same extracted facts, newest-by-arrival gives 25.2% wrong answers on MEME against 6.8%. Two cautions: its partially ordered benchmark FC-PO is labeled by the same priority rule the method uses, and every benchmark it uses supplies source and time explicitly (reader notes). Compared with [EvoMemState](../papers/2611.03743.md), which also keeps superseded facts and conflict edges but lets a trained policy decide what applies, CertMem moves that decision out of any model.
+
+[MemoraX W1](../papers/2612.37536.md) trains the step that most systems here leave to a prompted model. Swapping only the writer inside one simple harness moves the private-benchmark score by 19.00 points, which suggests that some differences between memory systems come from what gets written and not from how it is organized. Two cautions apply: the training reward uses the same answer model and judge as the evaluation, and, unlike [CertMem](../papers/2612.24625.md) or [Zep](../papers/2501.13956.md), the writer stores corrections beside outdated facts without linking or resolving them (reader observation).
 
 # Open Questions
 
@@ -78,3 +81,4 @@ EvoMemState sits between Zep's temporal graph and MemAdapter's post-retrieval co
 * EvoMemState and MemAdapter both add a memory-use step after retrieval, one trained and one prompted. On the same memory store and answer model, does a trained per-request policy beat a training-free one, and does either still help on memory-use benchmarks built by other groups?
 * MIRIX-2.0 bounds the evidence each question inspects but times only the configuration without AutoDream and never against history length. Does answer latency stay flat as the history grows, and what does consolidation cost at scale?
 * When source trust and valid time are not labeled by the channel, can a memory infer them reliably enough for repair-based answers to stay sound, and what should an agent do with an "undetermined" answer?
+* MemoraX W1 is trained with the same answer model and judge that later score it. How much of a trained memory writer's gain survives when both are replaced, and does add-only writing still work on questions about facts that changed many times?

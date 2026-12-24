@@ -7,7 +7,7 @@ tags:
 - benchmarks
 - coding-agents
 - program-reproduction
-timestamp: 2026-12-23T00:00:00Z
+timestamp: 2026-12-24T00:00:00Z
 ---
 
 # Definition
@@ -25,6 +25,7 @@ ProgramBench (Yang et al., 2026, "ProgramBench: Can Language Models Rebuild Prog
 * [SMAT](../papers/2612.34628.md) - main evaluation, on the five programs with the lowest pass rates of the 200: 73.05% average hidden-test pass rate after three hours against 64.14% for a fixed 32-agent team.
 * [ProgramBench Pro](../papers/2612.33947.md) - an independent extension from another author group: the same black-box rebuilding idea for graphical and terminal applications, scored by complete usage scenarios instead of command-line output.
 * [Decentralized Agent Swarms](../papers/2612.31265.md) - the 32 programs with the lowest leaderboard scores at a two-hour adjusted horizon: eight Agensh agents reach 42.8 with GPT-6-Luna and 40.7 with GLM-5.3-Flash, against 31.7 and 30.5 for one agent.
+* [WebsiteBench](../papers/2612.39766.md) - cited as the closest prior setting: ProgramBench supplies an executable and documentation, WebsiteBench only a restricted browser.
 
 # Notes
 

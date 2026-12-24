@@ -7,7 +7,7 @@ tags:
 - red-teaming
 - mcp-security
 - jailbreak-evaluation
-timestamp: 2026-12-19T00:00:00Z
+timestamp: 2026-12-24T00:00:00Z
 ---
 
 # Scope
@@ -23,6 +23,7 @@ This topic tracks papers whose main object is not agent *capability* but agent *
 * [PIPETTE](../papers/2611.24362.md) - shows RL red-teamers with higher attack success can yield less robust agents after adversarial training, then couples a red-teamer rewarded for attack strategies a rolling dictionary cannot explain with an on-policy defender trained by task-alignment reasoning and a contrastive token-level reward; 0% to 10% attack success under adaptive search on 40 AgentDojo pairs.
 * [Intent Contracts](../papers/2611.24025.md) - takes tools away from the planning model: it submits a logged contract (goal, verbatim user quotation, scope) that code validates and a small trusted model checks before writing the one tool call itself; on AmPermBench every changed object is declared beforehand and bundled unrequested work no longer blocks the user's task, but unauthorized actions do not fall, because no trusted role can see the environment to check which objects the planner chose.
 * [ESPA](../papers/2612.29160.md) - on-device design that types context by provenance, keeps credentials out of the prompt, and pauses every network action for user approval; described and illustrated, with no attack-success results in the sections read.
+* [Agent-Venus](../papers/2612.39625.md) - trains resistance into the weights with matched clean, injected, and user-approved versions of the same workflow; RedTeamCUA attack success falls from 27.8% to 2.4% at 125B with higher task completion, while compliance with harmless requests drops on OR-Bench-AA.
 
 # Synthesis
 
@@ -36,6 +37,8 @@ nanoMuse is the first defense-side paper here, and its main lesson is a distinct
 
 [Intent Contracts](../papers/2611.24025.md) adds a measured limit to intent-based gating. Showing a reviewer the planner's stated intent cut unauthorized actions on original AmPermBench prompts (2/96 vs. 10/96), but once a benchmark ambiguity was clarified the gap closed, and every condition that acted, gated or not, changed a wrong target in 40-49% of the runs where it changed anything. All of those errors fell on ambiguous range references and none on exact IDs. A trusted model that sees only the user's words and the planner's claim can check consistency, not whether the named objects are the ones the user meant; that needs the environment.
 
+[Agent-Venus](../papers/2612.39625.md) joins PIPETTE on the trained-defense side. PIPETTE uses RL against a learned attacker; Agent-Venus uses supervised examples in which only the user's approval or the injected text changes. Its results show both the appeal and the cost of putting safety in the weights: on RedTeamCUA fewer attacks succeed and more tasks finish, while harmless questions are refused more often. It does not test which part of the training causes either effect, and it was not combined with an outside rule such as SPILLWAY's.
+
 # Open Questions
 
 * How should layer-paradigm matching generalize to attack surfaces not covered by AI-Infra-Guard's four layers, such as persistent agent memory or inter-agent/multi-agent communication channels?
@@ -47,3 +50,4 @@ nanoMuse is the first defense-side paper here, and its main lesson is a distinct
 * SPILLWAY's floor relies on tools returning identities in typed fields. How many real MCP servers do so, and what happens to a target-admission defense when addresses arrive in free-form strings or when the attacker can write a typed field by being a sender or contact?
 * PIPETTE's coverage measure rests on an LLM grader that has not been checked against human labels, and its red-teamers differ in dataset size as well as coverage. With size held equal, how much of the robustness gain does strategy coverage explain, and does a trained defender combined with a deterministic egress rule block the adaptive attacks that either one alone misses?
 * Intent Contracts shows that a trusted executor which cannot see the environment cannot catch a planner's over-broad reading of "my jobs" or "this range". Can read-only environment queries on the trusted side resolve such references before execution without reopening the channels the design closes?
+* Agent-Venus lowers attack success but also answers fewer harmless requests, more so at 35B (74.6 to 63.9). Do matched authorized variants reduce that cost, and should agent-security results always report refusal of legitimate tasks beside attack success?

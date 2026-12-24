@@ -7,7 +7,7 @@ tags:
 - benchmarks
 - gui-computer-use-agents
 - agent-harness-engineering
-timestamp: 2026-12-23T00:00:00Z
+timestamp: 2026-12-24T00:00:00Z
 ---
 
 # Definition
@@ -32,6 +32,7 @@ OSWorld evaluates computer-use agents on long-horizon, open-ended tasks executed
 * [GUI-JEV](../papers/2611.35786.md) - OSWorld-Verified with an external writer for typed text: 62.33 against 63.40 for Qwen-CUA at 2.72 times the speed and 23.23 points above the same-backbone base model; OSWorld-G grounding 75.58; introduces OSWorld-JEV, 129 typing-free tasks, as a complement.
 * [OS-Omni](../papers/2611.34232.md) - a cross-platform successor to the single-desktop OSWorld setting, with 300 v1 tasks across six platforms and persistent service state.
 * [MiniSkydive](../papers/2612.35593.md) - OSWorld-Verified, 360 tasks at a 30-step limit: 47.5% average score with DeepSeek-V4.1-Flash, against 47.2% for a reasoning agent and 19.4% for the real-time agent Freefall on the same backbone.
+* [Agent-Venus](../papers/2612.39625.md) - OSWorld-Verified at 85.9 (125B) and 83.1 (35B) from 74.2 and 61.2 for the base models, with 38.1% and 65.2% fewer generated tokens; OSWorld 2.1 at 70.4 and 68.5, where harnesses differ and some baselines come from another team's model card.
 
 # Notes
 

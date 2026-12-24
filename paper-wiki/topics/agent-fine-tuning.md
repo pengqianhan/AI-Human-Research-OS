@@ -7,7 +7,7 @@ tags:
 - reinforcement-learning
 - evolution-strategies
 - credit-assignment
-timestamp: 2026-12-21T00:00:00Z
+timestamp: 2026-12-24T00:00:00Z
 ---
 
 # Scope
@@ -59,6 +59,8 @@ This topic tracks methods that update an LLM agent's parameters — as opposed t
 * [CoWISE](../papers/2612.18226.md) - trains one backbone as agent and world model with GRPO, giving reviewed world-model predictions a quarter of the agent's advantage; best average over four environments at 7B and 9B, with most of the gain kept when the agent acts alone.
 * [ArtRL](../papers/2612.21970.md) - RL-only training in which a coding agent rewrites every task whose 12 rollouts all pass or all fail, from those rollouts, with a blind verifier author; Qwen3.5-9B rises from 22.2% to 40.2% on Terminal-Bench 2.1 against 31.0% for RL on the same 1,235 fixed seeds.
 * [Recursive Task Evolution](../papers/2612.10994.md) - SFT of Qwen3.5-27B on 5.8k reviewed solver trajectories from two learner-guided generations, 42.70% to 62.64% pass@1 on Terminal-Bench 2.1, without an equal-data control that removes learner guidance.
+* [MemoraX W1](../papers/2612.37536.md) - GRPO for a single component, the memory writer, with hidden questions answered by a frozen model as the reward; RL adds 11.62 points to the 7.38 from supervised training, and a second phase halves output length for 3.13 points on internal chunks.
+* [Agent-Venus](../papers/2612.39625.md) - supervised post-training only: data collection follows the model's failures and costly successes, faulty steps are masked but kept in context, and safety data returns in a short final stage; mean capability rises about 7 points at both 125B and 35B.
 
 # Synthesis
 
@@ -143,3 +145,4 @@ Maco-RL and SRE both work on the same GRPO-family weakness, a group that gives n
 * Maco-RL's mixed model beats three specialists, while One to More, More to One finds specialists plus on-policy distillation beat pooled RL. On one task pool and compute budget, which wins, and does the answer depend on how different the task types are?
 * SRE needs seven self-scored reruns per task to beat single-rollout RL on the live trajectory, and its judges are the frozen base model. Does the required group size fall with a stronger self-judge, or when the live trajectory is added to the group with its reward mapped onto the self-reward scale?
 * Given the same frontier-model budget, does rewriting tasks online from the policy's rollouts beat using that model offline to clean and harden tasks, or to write trajectories, before training?
+* Agent-Venus combines process audits, step masking, matched safety variants, and a final safety stage without testing any alone. Which of them carries the gain, and would RL on the same environments add to it?

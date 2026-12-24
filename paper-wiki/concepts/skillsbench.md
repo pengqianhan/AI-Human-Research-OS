@@ -7,7 +7,7 @@ tags:
 - benchmarks
 - agent-skills
 - paired-evaluation
-timestamp: 2026-11-05T00:00:00Z
+timestamp: 2026-12-24T00:00:00Z
 ---
 
 # Definition
@@ -23,6 +23,7 @@ SkillsBench (Li et al., 2026) measures whether Agent Skills, structured packages
 * [CompoWorld](../papers/2609.33665.md) - run with OpenHands and skills (Avg@3); training on composed environments adds 15.19 points over the backbone, peaking at 45.13 with 1K SFT examples and falling to 40.91 at 3K.
 * [ToolSpace](../papers/2611.05036.md) - one of seven evaluation benchmarks: Qwen3.6-35B-A3B from 30.7 to 42.4 (45.3 with RL) and GLM-5.2 from 56.7 to 67.8; 8B models stay at about 4 or below.
 * [FrontierPhysics](../papers/2611.06910.md) - runs on the same BenchFlow CLI that SkillsBench uses.
+* [Agent-Venus](../papers/2612.39625.md) - all 87 tasks with skills supplied, Codex harness, mean of three runs: 73.2 (125B) and 69.9 (35B) from 63.4 and 58.9 for the base models.
 
 # Notes
 

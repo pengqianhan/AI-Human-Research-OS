@@ -7,7 +7,7 @@ tags:
 - benchmarks
 - computer-use-agents
 - hybrid-interfaces
-timestamp: 2026-11-05T00:00:00Z
+timestamp: 2026-12-24T00:00:00Z
 ---
 
 # Definition
@@ -19,6 +19,7 @@ WeaveBench evaluates whether computer-use agents can orchestrate GUI, CLI, and c
 * [Hybrid Computer Use](../papers/2610.41432.md) - released HCU with GPT-5.4 (medium) reaches a mean score of 53.25 on all 114 tasks, against 46.37 for CUA Driver and 43.84 for the official OpenClaw baseline, at about half the cost; 24 tasks score at least 0.8 against 12 for CUA Driver.
 * [LongHorizon-Harness](../papers/2608.01964.md) - main evaluation with official tasks, workspaces, and judge templates: PassRate 51.8% to 80.7% with Qwen 3.7-Plus on a Claude Code backend.
 * [RecreationWorld](../papers/2609.22000.md) - one of five external benchmarks used to test out-of-distribution transfer after fine-tuning on recreation trajectories.
+* [Agent-Venus](../papers/2612.39625.md) - 83.6 (125B) and 79.0 (35B) with Qwen3.8-Max as judge, from 68.4 and 55.7 for the base models.
 
 # Notes
 
