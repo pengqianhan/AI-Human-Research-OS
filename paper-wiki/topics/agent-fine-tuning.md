@@ -7,7 +7,7 @@ tags:
 - reinforcement-learning
 - evolution-strategies
 - credit-assignment
-timestamp: 2026-12-24T00:00:00Z
+timestamp: 2026-12-25T00:00:00Z
 ---
 
 # Scope
@@ -61,6 +61,7 @@ This topic tracks methods that update an LLM agent's parameters — as opposed t
 * [Recursive Task Evolution](../papers/2612.10994.md) - SFT of Qwen3.5-27B on 5.8k reviewed solver trajectories from two learner-guided generations, 42.70% to 62.64% pass@1 on Terminal-Bench 2.1, without an equal-data control that removes learner guidance.
 * [MemoraX W1](../papers/2612.37536.md) - GRPO for a single component, the memory writer, with hidden questions answered by a frozen model as the reward; RL adds 11.62 points to the 7.38 from supervised training, and a second phase halves output length for 3.13 points on internal chunks.
 * [Agent-Venus](../papers/2612.39625.md) - supervised post-training only: data collection follows the model's failures and costly successes, faulty steps are masked but kept in context, and safety data returns in a short final stage; mean capability rises about 7 points at both 125B and 35B.
+* [RSI-Galaxy](../papers/2612.41368.md) - supervised training of Qwen3.6-27B on traces from task-specific harnesses; adding evolved traces only for tasks that standard retries never solve scores best (64.93 average against 56.55 for standard traces), while purely evolved traces tie on AutomationBench.
 
 # Synthesis
 
@@ -146,3 +147,4 @@ Maco-RL and SRE both work on the same GRPO-family weakness, a group that gives n
 * SRE needs seven self-scored reruns per task to beat single-rollout RL on the live trajectory, and its judges are the frozen base model. Does the required group size fall with a stronger self-judge, or when the live trajectory is added to the group with its reward mapped onto the self-reward scale?
 * Given the same frontier-model budget, does rewriting tasks online from the policy's rollouts beat using that model offline to clean and harden tasks, or to write trajectories, before training?
 * Agent-Venus combines process audits, step masking, matched safety variants, and a final safety stage without testing any alone. Which of them carries the gain, and would RL on the same environments add to it?
+* RSI-Galaxy's evolved traces add both harder tasks and shorter, better-ordered solutions. With standard retries extended until they cover the same tasks, how much of the gain over static traces would remain?

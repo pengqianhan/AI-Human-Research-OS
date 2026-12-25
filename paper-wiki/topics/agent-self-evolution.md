@@ -6,7 +6,7 @@ tags:
 - agent-self-evolution
 - agent-skills
 - verification
-timestamp: 2026-12-18T00:00:00Z
+timestamp: 2026-12-25T00:00:00Z
 ---
 
 # Scope
@@ -59,6 +59,7 @@ This topic tracks papers about agents that adapt after deployment by building sk
 * [RSI-Compass](../papers/2612.18769.md) - compares text-skill distillation, HyperAgents, and hill climbing on paired research tasks; the two that rewrite research code gain on the training task but lose on one scaled-up pair (-2.82 and -5.59), where text guidance gains 3.60.
 * [BOXBOX](../papers/2611.09218.md) - in-task self-evolution of the whole executable harness: the task agent decides when to stop and review its own trajectory, commits harness changes that a kernel hot-reloads with rollback, and later reviews run under the revised harness; reviews take a median 2.1% of the time budget and 13.8% of cost per run.
 * [Recurva](../papers/2612.29132.md) - separates method-visible feedback (X) from sealed held-out evaluation (Y); on WorkBuddy Bench Office, inner-loop edits gain +0.022 on X and nothing on Y, and a held-out admission gate decides within measurement noise.
+* [Multivac-RSI](../papers/2612.39353.md) - runs harness edits and weight updates under one fixed evaluator; harness edits worked on four chemistry cases and weight updates on 30 desktop tasks, with very unequal numbers of rounds.
 
 # Synthesis
 

@@ -7,7 +7,7 @@ tags:
 - harness-evolution
 - coding-agents
 - repository-understanding
-timestamp: 2026-12-21T00:00:00Z
+timestamp: 2026-12-25T00:00:00Z
 ---
 
 # Scope
@@ -80,6 +80,7 @@ This topic tracks work on the executable software layer around a foundation mode
 * [Recurva](../papers/2612.29132.md) - re-runs Harness² as two nested loop layers: large CyberGym gains where an online crash check exists and baselines are low, no significant Harvey LAB gain where neither holds, and the solver never read the experience library it was given.
 * [Robota-RSI](../papers/2612.13193.md) - pre-trains one shared harness across tasks, consolidates tool compositions into checked native skills (45.5% lower model cost on matched layouts), and post-trains per-task copies with the library fixed.
 * [TwinEnv-Bench](../papers/2612.28863.md) - pre-flight system prompts raise silent-shift Pass@1 from 46.0% to 71.3% to 75.5% at 62% to 149% more tokens, and the Terminus-2 scaffold suppresses OS probing on two mid-tier models.
+* [RSI-Galaxy](../papers/2612.41368.md) - evolves one harness per task by editing five modules around a fixed loop; within five revisions it solves 79.5% of a training pool against 47.8% for four standard attempts, and it lifts ReAct by 5.55 points on three benchmarks when revised on the test tasks themselves.
 
 # Synthesis
 
@@ -125,6 +126,8 @@ Two 11-09 papers pull in different directions on what a harness should be. Benea
 
 BOXBOX and [Harness²](../papers/2610.14224.md) both move harness optimization to deployment and agree that harnesses fitted offline transfer poorly, but they adapt at different grains. Harness² refines between attempts at a task, testing each edit against an unedited reference run, and carries only lessons forward; [BOXBOX](../papers/2611.09218.md) revises inside one four-hour run whenever the agent asks, with no reference run, and relies on PerfRace's Judge to show whether later submissions improve. Its offline baseline gives this topic a concrete mechanism for poor transfer: a submission gate learned on training tasks assumed a repository location and blocked 473 submissions on one test task. Its ablation also isolates who decides when to revise: reviews scheduled every 30 minutes reach a lower speedup at higher cost than reviews the agent requests (1.508 against 1.584 on 14 tasks), though the gap is small and has no reported interval (reader comparison).
 
+[RSI-Galaxy](../papers/2612.41368.md) and [Harness-S](../papers/2611.04277.md) use harness variety as a way to make training data and then throw the harnesses away. Harness-S calls on a fixed pool of 19 when the base harness fails, and RSI-Galaxy writes a new harness for each task. Both find it useful to add special harnesses mainly where the ordinary one fails. RSI-Galaxy also shows the risk of going further: a model trained only on evolved traces called tools that did not exist in the test interface (reader comparison).
+
 # Open Questions
 
 * How should agent-visible behavior be mapped to code when runtime dispatch, generated code, or external services defeat static analysis?
@@ -164,3 +167,4 @@ BOXBOX and [Harness²](../papers/2610.14224.md) both move harness optimization t
 * Harness-S's siblings mostly add reminders, rules, and hooks. Do behaviors elicited by tool-level changes (a new API view or action space) also transfer into a policy that later runs without them, or only procedural habits such as paginating, checking schemas, and reading back after writes?
 * Per-task composition (HEELO's STITCH) and whole-benchmark evolution (the methods audited in Beneath the Surface) have not been compared on the same tasks and budget. Does composing validated primitives per task avoid the regressions that evolved harnesses show, or does it just move them into the selection step?
 * BOXBOX's kernel accepts a harness revision once it loads and takes over the task context. What behavioral checks (guards still present, submission rules unchanged) should a self-revised harness pass before activation, and what do they cost in speedup?
+* RSI-Galaxy evolves each harness on the task it is scored on. Would a harness evolved on one task help on a similar unseen one, and how much of the gain sits in Tool modules that already contain the solution steps?

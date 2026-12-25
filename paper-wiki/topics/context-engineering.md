@@ -6,7 +6,7 @@ tags:
 - context-engineering
 - llm-agents
 - agent-reliability
-timestamp: 2026-12-19T00:00:00Z
+timestamp: 2026-12-25T00:00:00Z
 ---
 
 # Scope
@@ -39,6 +39,7 @@ This topic tracks the design and runtime management of agent context: instructio
 * [REMORY](../papers/2610.11287.md) - adds a learned, unreadable channel to the post-compaction context: soft tokens after the summary, which at an equal position budget preserve source attribution that extra summary text does not (SummHay citation F1 +4.04 points at 5.2% of raw-context positions).
 * [Remembering Is Not Being Right](../papers/2612.11030.md) - compaction and agent-written files both preserve state and neither checks it against the source; daily compaction lifts GPT-5.6 Terra/Codex from 42.4% to 75.9% and replaces missed actions with wrong carried values, and rereading the mailbox helps only once compaction frees context.
 * [ESPA](../papers/2612.29160.md) - Log-Structured Context keeps prompts append-only so the KV cache stays reusable, trims rarely in large steps, and folds overlong inputs by extraction instead of summarizing.
+* [State in Plain Words](../papers/2612.40097.md) - a 220-word handoff changes 29.0% of decisions; checking a draft against the original records reduces shifts in claim status, and warnings about open issues help agents hold back but also stop warranted action.
 
 # Synthesis
 
@@ -60,6 +61,8 @@ OpenVLHarness applies to multimodal tool outputs the move CarryOn makes for task
 
 [SparseRead](../papers/2608.22237.md) moves the control point earlier than the compression and state-externalization papers above: content is filtered at admission, by a stated intent, instead of being summarized once it is in the history. Its baselines put the two approaches side by side, with ACON and observation masking each losing score in five of 15 settings where admission control loses none. Two cautions: the bound it proves is on raw characters per reading episode, not on replayed or billed tokens, and its headline counts come without run counts or task counts.
 
+[State in Plain Words](../papers/2612.40097.md) adds a second question to this topic's concern with what to keep: how the kept text presents itself. [CarryOn](../papers/2610.18784.md) keeps references to objects, and [Remembering Is Not Being Right](../papers/2612.11030.md) shows agents acting on carried values they never check. Here the source is out of reach by design, and even an accurate list of open items changes behavior, because readers take its presence as a sign that it matters now. Together they favor short records that point to their source and state what would change each judgment (reader inference).
+
 # Open Questions
 
 * Which context-quality dimensions are causally distinct rather than correlated consequences of a generally better harness?
@@ -80,3 +83,4 @@ OpenVLHarness applies to multimodal tool outputs the move CarryOn makes for task
 * AutoSFT's executor returns only file paths, so the meta agent reads artifacts on demand. Does on-demand reading bring the same payloads back later (the base run spent 11.8% of its bytes rereading the run record), and would a fixed-size summary per round work better than paths?
 * CarryOn references task objects instead of recording their content, so continuation depends on each object still being as its carrier describes. When another process or a later agent action changes a referenced file, how should the runtime notice that the carrier is stale, and is a hash check at each fold enough?
 * OpenVLHarness's artifact registry lives for one query. Which artifacts (verified detections, fetched pages, generated tools) are worth keeping across queries, and would a handle to a web page then need the staleness checks that CarryOn's carriers raise?
+* State in Plain Words finds that a warning about open items makes agents cautious even when nothing blocks the decision. Would marking each open item as blocking or not blocking keep the benefit without the cost, and who should set that mark?

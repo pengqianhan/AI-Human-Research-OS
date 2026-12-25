@@ -8,7 +8,7 @@ tags:
 - tool-use
 - working-agents
 - workflow-automation
-timestamp: 2026-12-24T00:00:00Z
+timestamp: 2026-12-25T00:00:00Z
 ---
 
 # Definition
@@ -26,6 +26,7 @@ AutomationBench (Shepard and Salimans, 2026) evaluates agents on workflows that 
 * [ArtRL](../papers/2612.21970.md) - held-out test: full pass rises from 10.6% to 21.7% at 9B, against 16.2% for fixed-task RL.
 * [REMORY](../papers/2610.11287.md) - 600 tasks, five runs: residual memory at compaction lifts Qwen3.8-27B from 35.5 to 45.3, its largest gain among four benchmarks.
 * [Agent-Venus](../papers/2612.39625.md) - 63.7 (125B) and 59.8 (35B) on the 600 public tasks of v1.0.6, from 48.3 and 53.0 for the base models, with 105.3% and 75.3% more generated tokens.
+* [RSI-Galaxy](../papers/2612.41368.md) - strict full-pass rate on the 600 public tasks of v1.0.6: DeepSeek-V4.1-Flash-1017 goes from 60.00 to 66.33 on ReAct with per-task evolution on the same tasks; the trained Qwen3.6-27B goes from 14.17 to 52.33 (Hybrid).
 
 # Notes
 

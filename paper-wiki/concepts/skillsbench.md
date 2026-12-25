@@ -7,7 +7,7 @@ tags:
 - benchmarks
 - agent-skills
 - paired-evaluation
-timestamp: 2026-12-24T00:00:00Z
+timestamp: 2026-12-25T00:00:00Z
 ---
 
 # Definition
@@ -24,6 +24,7 @@ SkillsBench (Li et al., 2026) measures whether Agent Skills, structured packages
 * [ToolSpace](../papers/2611.05036.md) - one of seven evaluation benchmarks: Qwen3.6-35B-A3B from 30.7 to 42.4 (45.3 with RL) and GLM-5.2 from 56.7 to 67.8; 8B models stay at about 4 or below.
 * [FrontierPhysics](../papers/2611.06910.md) - runs on the same BenchFlow CLI that SkillsBench uses.
 * [Agent-Venus](../papers/2612.39625.md) - all 87 tasks with skills supplied, Codex harness, mean of three runs: 73.2 (125B) and 69.9 (35B) from 63.4 and 58.9 for the base models.
+* [RSI-Galaxy](../papers/2612.41368.md) - mean reward on all 87 tasks with skills enabled: 75.61 to 80.40 on ReAct with per-task evolution; in the OpenCode harness the trained Qwen3.6-27B goes from 40.37 to 62.92 (Hybrid), against 49.26 with standard traces.
 
 # Notes
 

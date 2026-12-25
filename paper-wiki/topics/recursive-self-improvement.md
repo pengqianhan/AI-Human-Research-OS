@@ -6,7 +6,7 @@ tags:
 - recursive-self-improvement
 - ai-safety
 - agent-self-evolution
-timestamp: 2026-12-19T00:00:00Z
+timestamp: 2026-12-25T00:00:00Z
 ---
 
 # Scope
@@ -35,6 +35,7 @@ This topic tracks papers that treat recursive self-improvement (RSI) — an AI s
 * [ArtRL](../papers/2612.21970.md) - frontier coding agents rewrite the training tasks of a smaller policy online from its rollouts; the paper calls this a concrete step toward RSI, though the rewriting model is not the one being trained.
 * [Recurva](../papers/2612.29132.md) - infrastructure rather than an algorithm: each layer is a full improvement loop, an outer layer scores a candidate improver by running the inner loop, and method-visible feedback is kept apart from sealed held-out evaluation; re-running Harness² lifts CyberGym from 28.47% to 42.87% but not Harvey LAB, and no experiment yet shows an improved improver.
 * [Robota-RSI](../papers/2612.13193.md) - execution-guided revision of a robot-use harness with fixed model weights across pre-training, consolidation, and post-training stages.
+* [Multivac-RSI](../papers/2612.39353.md) - a loop can be one step of another loop, so an upper layer rewrites the search algorithm below it while a gate controls budgets and test data; on Color Safety this lowered test error for one of three algorithms, raised it for one, and left one unchanged.
 
 # Synthesis
 
@@ -52,6 +53,8 @@ Two papers added on 2026-11-18 push on the two parts of the loop this topic keep
 
 [RSI-Compass](../papers/2612.18769.md) supplies the control that this topic's empirical papers lack. A second round that improves an already improved system does not show recursion, because the original system might have gained as much from the same experience; the protocol therefore evolves both and compares the gains. It complements [RSI-Exam](../papers/2612.12838.md), which holds the system fixed and scores the artifact. Neither paper measures recursion yet: RSI-Exam leaves it to other benchmarks, and RSI-Compass has specified the test but not run it.
 
+[Multivac-RSI](../papers/2612.39353.md) and [Recurva](../papers/2612.29132.md) arrive at almost the same design: loops that contain loops, versioned candidates, and test data the improver cannot see. They differ in what they tried. Recurva mostly lets its outer layer collect lessons, while Multivac-RSI lets it rewrite the lower loop's schedule and code. The sealed test matters in both, because it shows inner gains that do not carry over: Recurva's gated lessons add nothing on held-out validation, and Multivac-RSI's rewritten GEPA gets worse on test cases. Neither measures whether a revised improver makes later gains larger, which is the comparison [RSI-Compass](../papers/2612.18769.md) defines (reader comparison).
+
 # Open Questions
 
 * Is the Headroom-Closed Index stable under different choices of its entry-year-percentile anchor, or does it need cross-validation against an alternative progress metric before its cross-domain rankings (e.g., tool agents far behind mathematics) can be trusted quantitatively rather than only directionally?
@@ -68,3 +71,4 @@ Two papers added on 2026-11-18 push on the two parts of the loop this topic keep
 * SIM reads its whole record into the proposer's prompt, and the self-organized teacher plateaus after about 20 updates. Is the limit on longer self-improvement the improver's capability or the size of the text it can carry, and would a retrieval or compression step for improvement history change either result?
 * When RSI-Compass's two-branch test is run, will any current method show a larger second-round gain than its matched control, and are the repeats enough to detect it when single-round transfer effects are already close to run-to-run noise?
 * ArtRL's task author (Claude Opus 5.5) is not the policy it trains. Does online task rewriting still help when the policy rewrites its own tasks, which is what would make it recursive?
+* Multivac-RSI's upper layer improved GEPA on development cases and made it worse on test cases. How much held-out evidence should an upper loop need before it may rewrite the loop below it, and does the need grow with each added layer?
