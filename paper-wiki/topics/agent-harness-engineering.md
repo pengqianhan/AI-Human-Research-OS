@@ -7,7 +7,7 @@ tags:
 - harness-evolution
 - coding-agents
 - repository-understanding
-timestamp: 2026-12-25T00:00:00Z
+timestamp: 2026-12-26T00:00:00Z
 ---
 
 # Scope
@@ -81,6 +81,8 @@ This topic tracks work on the executable software layer around a foundation mode
 * [Robota-RSI](../papers/2612.13193.md) - pre-trains one shared harness across tasks, consolidates tool compositions into checked native skills (45.5% lower model cost on matched layouts), and post-trains per-task copies with the library fixed.
 * [TwinEnv-Bench](../papers/2612.28863.md) - pre-flight system prompts raise silent-shift Pass@1 from 46.0% to 71.3% to 75.5% at 62% to 149% more tokens, and the Terminus-2 scaffold suppresses OS probing on two mid-tier models.
 * [RSI-Galaxy](../papers/2612.41368.md) - evolves one harness per task by editing five modules around a fixed loop; within five revisions it solves 79.5% of a training pool against 47.8% for four standard attempts, and it lifts ReAct by 5.55 points on three benchmarks when revised on the test tasks themselves.
+* [RSIBench](../papers/2612.41450.md) - 28 searches over 18 editable modules of the Pi harness; the gate accepts 32 of 140 edits, and runs that changed execution code improved more consistently than runs that changed only prompts.
+* [Omni-Agent](../papers/2612.35524.md) - adds a perception layer to an unchanged model, with tools tied to eleven data layouts; hard-task perception rises by 10.1 points on average over the same models with generic tools.
 
 # Synthesis
 
@@ -128,6 +130,8 @@ BOXBOX and [Harness²](../papers/2610.14224.md) both move harness optimization t
 
 [RSI-Galaxy](../papers/2612.41368.md) and [Harness-S](../papers/2611.04277.md) use harness variety as a way to make training data and then throw the harnesses away. Harness-S calls on a fixed pool of 19 when the base harness fails, and RSI-Galaxy writes a new harness for each task. Both find it useful to add special harnesses mainly where the ordinary one fails. RSI-Galaxy also shows the risk of going further: a model trained only on evolved traces called tools that did not exist in the test interface (reader comparison).
 
+[RSIBench](../papers/2612.41450.md) and [RRSI](../papers/2609.24972.md) both have to decide on a harness edit from noisy scores. RRSI measures the noise first, by running the starting harness repeatedly, and builds that band into its accept rule. RSIBench compares each candidate with a cached score and has no noise estimate. In its one-module runs, accepted edits lowered held-out scores about as often as they raised them. Missing noise control is one possible reason, though no run compares the two rules (reader inference).
+
 # Open Questions
 
 * How should agent-visible behavior be mapped to code when runtime dispatch, generated code, or external services defeat static analysis?
@@ -168,3 +172,4 @@ BOXBOX and [Harness²](../papers/2610.14224.md) both move harness optimization t
 * Per-task composition (HEELO's STITCH) and whole-benchmark evolution (the methods audited in Beneath the Surface) have not been compared on the same tasks and budget. Does composing validated primitives per task avoid the regressions that evolved harnesses show, or does it just move them into the selection step?
 * BOXBOX's kernel accepts a harness revision once it loads and takes over the task context. What behavioral checks (guards still present, submission rules unchanged) should a self-revised harness pass before activation, and what do they cost in speedup?
 * RSI-Galaxy evolves each harness on the task it is scored on. Would a harness evolved on one task help on a similar unseen one, and how much of the gain sits in Tool modules that already contain the solution steps?
+* RSIBench's gate picks edits that mostly help when the model chooses the module, but in the one-module Terminal runs 8 accepted edits helped and 10 hurt. How many repeats of the unedited harness does a gate need before its choices predict held-out gains?

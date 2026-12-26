@@ -5,7 +5,7 @@ description: Using a language model to score, rank, or select other model output
 tags:
 - evaluation
 - llm-agents
-timestamp: 2026-12-25T00:00:00Z
+timestamp: 2026-12-26T00:00:00Z
 ---
 
 # Definition
@@ -76,6 +76,7 @@ LLM-as-a-judge uses a language model as the evaluator of candidate outputs — s
 * [CyberPlayground](../papers/2612.18102.md) - a spot-checked judge decides whether a report describes the target flaw, and Claude Opus 5.5 and GPT-6 Astra judge blind whether code looks synthetic (92.2% agreement, kappa 0.75).
 * [ProgramBench Pro](../papers/2612.33947.md) - Kimi K3 operates each submission and judges its screens; against 370 human labels it wrongly accepts 11.92% and wrongly rejects 3.73%, while GPT-6.1 Sol is stricter (6.43% and 10.07%).
 * [State in Plain Words](../papers/2612.40097.md) - up to three judges from different model families label whether a claim's status changed; 75.6% pairwise agreement overall, but a second judge confirms only 32.8% of drift votes, and there are no human labels.
+* [3DGameAgentBench](../papers/2612.41291.md) - three judges that may answer Unknown; pairs agree on 91.52% to 93.67% of the cases both decide, but decide only about half of all cases jointly.
 
 # Notes
 

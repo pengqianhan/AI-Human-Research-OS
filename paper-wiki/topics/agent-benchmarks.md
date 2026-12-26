@@ -6,7 +6,7 @@ tags:
 - agent-benchmarks
 - agent-evaluation
 - behavioral-evaluation
-timestamp: 2026-12-24T00:00:00Z
+timestamp: 2026-12-26T00:00:00Z
 ---
 
 # Scope
@@ -63,6 +63,8 @@ This topic tracks papers where the main object is *measurement* of LLM agents: n
 * [CyberPlayground](../papers/2612.18102.md) - blind repository audits with synthesized flaws and controlled project size, complexity, and flaw count; logging what each agent read separates unread code from unrecognized flaws.
 * [ProgramBench Pro](../papers/2612.33947.md) - 3,756 usage scenarios over 37 applications, graded by an agentic verifier plus scripts; the verifier is checked against 370 human labels (92.80% weighted agreement, 11.92% false acceptance).
 * [WebsiteBench](../papers/2612.39766.md) - 70 local copies of real services rebuilt from browser access alone and scored by 46,916 hidden tests; the best model passes 26.1%, and tests are validated with planted defects, alternative correct versions, and a second machine.
+* [RSIBench](../papers/2612.41450.md) - scores improvement and not a fixed ability, on 50 held-out tasks from four existing benchmarks; reruns of one model's unedited harness range from 33.33 to 66.67 on Terminal.
+* [3DGameAgentBench](../papers/2612.41291.md) - tests follow each user rule through changes and withdrawals in 65 games; 25 of 53 builds that passed all final-turn tests failed an earlier rule, with 13 of the 25 from one game.
 
 # Synthesis
 
@@ -100,6 +102,8 @@ Two coding benchmarks added on 2026-11-17 make the same observation about checka
 
 [CyberPlayground](../papers/2612.18102.md) and [ProgramBench Pro](../papers/2612.33947.md) both explain misses by asking whether the agent ever looked. CyberPlayground logs the code that entered the model's input and finds unread and unrecognized flaws about equally common; ProgramBench Pro traces failed scenarios back through the logs and finds that 76.6% of a sample were never tried in the reference. Both also find runs ending well before the budget does. They differ in how they treat the grader: ProgramBench Pro publishes false-acceptance and false-rejection rates against humans, while CyberPlayground relies on executable proofs but does not report how many submitted findings failed them.
 
+[3DGameAgentBench](../papers/2612.41291.md) and [RSIBench](../papers/2612.41450.md) both measure change over time, and both show that two end points are not enough. In the first, a failed final test looks like lost work until replay shows that the feature never worked. In the second, a rise from first to last harness can be smaller than the spread between reruns of the first. Each needs an extra measurement, a replay or a repeated baseline, before a difference can be explained (reader comparison).
+
 # Open Questions
 
 * When does grading one next turn at a recorded decision point agree with executing the agent to the end? TraceDance's authors note that a planning-first response may act well later, and no paper here yet measures that gap.
@@ -129,3 +133,4 @@ Two coding benchmarks added on 2026-11-17 make the same observation about checka
 * Toy Challenge's hardest level mixes rule induction with continuous-time physics (17 of 27 L4 tasks run on a fixed clock). How much of the drop at L4 is induction, and how much is acting under time?
 * CyberPlayground logs which code entered the model's input. Could other search-heavy benchmarks report the same split between never seen and seen but missed, so that a low score points to its cause?
 * WebsiteBench gives no credit unless two browser drivers agree and, for a quarter of browser tests, the normalized visual similarity reaches 0.99. How would scores and rankings change without the visual rule, and should strict benchmarks publish both?
+* 3DGameAgentBench replays saved builds and finds that most failures of earlier rules were there from the start. Should multi-turn benchmarks report features that never worked separately from features that were lost?

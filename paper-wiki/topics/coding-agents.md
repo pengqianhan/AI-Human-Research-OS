@@ -6,7 +6,7 @@ tags:
 - coding-agents
 - software-engineering
 - agent-benchmarks
-timestamp: 2026-12-24T00:00:00Z
+timestamp: 2026-12-26T00:00:00Z
 ---
 
 # Scope
@@ -30,6 +30,7 @@ This topic tracks agents whose job is to change software: fixing, extending, or 
 * [SMAT](../papers/2612.34628.md) - self-managing agent teams that rebuild large programs and find hidden bugs; the lead over pooled independent runs is largest on FFmpeg (48.67% against 18.68%).
 * [ProgramBench Pro](../papers/2612.33947.md) - rebuild 37 mature web, desktop, and terminal applications in eight hours from black-box access; the best configuration passes 69.1% of usage scenarios, and agents that pass all their own tests can still score below 30.
 * [WebsiteBench](../papers/2612.39766.md) - agents rebuild full websites in 16 hours without seeing the source; they pass up to 71.2% of page-response tests but at most 21.8% of browser workflow tests, and most stop long before the time limit.
+* [3DGameAgentBench](../papers/2612.41291.md) - multi-turn game building where users add, change, and withdraw rules; in 72 of 76 runs a changed rule held when introduced, and all 72 kept it to delivery.
 
 # Synthesis
 

@@ -9,7 +9,7 @@ tags:
 - game-development-agents
 - benchmark
 - coding-agents
-timestamp: 2026-10-08T00:00:00Z
+timestamp: 2026-12-26T00:00:00Z
 ---
 
 # Definition
@@ -22,6 +22,7 @@ GameCraft-Bench (Luo et al., 2026, "Can Agents Build Playable Games End-to-End i
 * [RSIAgent](../papers/2609.15364.md) - a generalization check on 40 sampled tasks against Play2Code across four base game generators, the precursor to RSIGame's full-benchmark study.
 * [RecreationWorld](../papers/2609.22000.md) - one of five out-of-distribution benchmarks on which models fine-tuned on application-recreation trajectories improve, run under a common Claude Code scaffold with one trial per task.
 * [Recursive Game Creator](../papers/2610.08621.md) - three refinement rounds on a 45-task subset chosen by Harness-of-Harness raise its overall score from 72.70 to 77.89, against 71.26 for the same model's baseline.
+* [3DGameAgentBench](../papers/2612.41291.md) - cited as a game benchmark with fixed requirements, in contrast to rules that change between requests; not used for evaluation.
 
 # Notes
 

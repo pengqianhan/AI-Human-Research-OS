@@ -6,7 +6,7 @@ resource: https://arxiv.org/abs/2603.28052
 tags:
 - agent-harness-engineering
 - harness-evolution
-timestamp: 2026-12-19T00:00:00Z
+timestamp: 2026-12-26T00:00:00Z
 ---
 
 # Definition
@@ -35,6 +35,7 @@ Meta-Harness (Lee, Nair, Zhang, Lee, Khattab, and Finn, arXiv:2603.28052, COLM 2
 * [RSI-Exam 1.0](../papers/2612.12838.md) - cites Meta-Harness as harness optimization around a model, one of the self-improvement methods it says are usually evaluated on different tasks and metrics and could share its fixed-budget hidden re-execution test.
 * [BOXBOX](../papers/2611.09218.md) - cited as offline executable-harness optimization; BOXBOX's starting harness (Terminus-KIRA) follows Meta-Harness's choice, and the paper argues that harnesses fitted offline do not carry over to long, open-ended tasks.
 * [Robota-RSI](../papers/2612.13193.md) - cites Meta-Harness for cross-model reuse of harness programs.
+* [RSIBench](../papers/2612.41450.md) - cited with AHE and Self-Harness as optimizing harness components from execution evidence; not run as a baseline.
 
 # Notes
 

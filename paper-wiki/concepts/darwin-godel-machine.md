@@ -10,7 +10,7 @@ tags:
 - agent-self-evolution
 - agent-harness-engineering
 - evolutionary-search
-timestamp: 2026-12-14T00:00:00Z
+timestamp: 2026-12-26T00:00:00Z
 ---
 
 # Definition
@@ -33,6 +33,7 @@ The Darwin Gödel Machine (Zhang, Hu, Lu, Lange, and Clune, arXiv:2505.22954; IC
 * [CompoundingKernel](../papers/2611.19230.md) - adopts DGM's archive with parent sampling, kept as one archive per GPU-kernel problem so that many lineages grow in parallel; an LLM controller rather than a fixed rule picks the parent.
 * [RSI-Exam 1.0](../papers/2612.12838.md) - cites the Darwin Gödel Machine as a method in which the agent modifies its own code; RSI-Exam instead holds each model-harness system fixed for a 12-hour run and scores the method it improves.
 * [RSI-Compass](../papers/2612.18769.md) - cites it among systems that modify their own scaffolds but validate on their own suites and budgets.
+* [RSIBench](../papers/2612.41450.md) - contrasted with DGM: DGM searches an archive of agents with branching, while RSIBench follows one inherited harness through a fixed number of revisions.
 
 # Notes
 

@@ -7,7 +7,7 @@ tags:
 - verification
 - agent-evaluation
 - long-horizon-agents
-timestamp: 2026-12-23T00:00:00Z
+timestamp: 2026-12-26T00:00:00Z
 ---
 
 # Scope
@@ -26,6 +26,7 @@ This topic tracks how extra compute at inference time, on a single task, raises 
 * [Toy Challenge](../papers/2612.26079.md) - raising reasoning effort from low to high lifts overall success by 5.6 to 25.2 points across six models but removes 30.2% of remaining failures on visible-cue tasks against 18.5% on exploration and rule-induction tasks; the top model leads while writing the fewest tokens per step (126).
 * [SMAT](../papers/2612.34628.md) - compares one collaborating team with pass@k and Union@k of independent runs at matched cost; doubling independent FFmpeg runs from 8 to 16 adds under one point, while the team reaches 48.67%.
 * [Decentralized Agent Swarms](../papers/2612.31265.md) - scales the number of agents at a fixed time horizon; with the Agensh harness and frontier models, eight agents gain about 10 points on two-hour ProgramBench but nothing over one agent on NL2RepoBench, while making 14.1 to 60.0 times as many model calls.
+* [Omni-Agent](../papers/2612.35524.md) - two extra runs locate disagreements, and a fresh judge re-measures only those parts of the file; the check corrects 422 items and breaks 11 with GPT-5.4-mini, but 7 and 7 with GPT-6.2-sol.
 
 # Synthesis
 
@@ -45,6 +46,8 @@ What Does Multi-Turn RL Really Improve adds an interaction with training to this
 
 [Decentralized Agent Swarms](../papers/2612.31265.md) is a caution about the collaboration lever. It fixes time, not compute, and still finds little gain in several model-harness settings, and its headline percentages start from a one-agent swarm that already scores below the plain agent. A matched-compute reference such as SMAT's Union@k is what would tell collaboration apart from simply spending more (reader observation).
 
+[Omni-Agent](../papers/2612.35524.md) uses extra runs differently from the best-of-k methods here. It does not choose among finished answers; it uses their disagreements to decide where to measure again, so a correct minority can win. The cost follows need: the judge is called in 87% of cases with GPT-5.4-mini and 15% with GPT-6.2-sol. The extra runs themselves are always paid for (reader comparison).
+
 # Open Questions
 
 * At a matched token or dollar budget, which lever gives the most success on the same benchmark: more actions per step, more trajectories, more rounds, or more reasoning effort for a single candidate? Mid-Harness lists the last comparison as untested.
@@ -54,3 +57,4 @@ What Does Multi-Turn RL Really Improve adds an interaction with training to this
 * RSIGame's development-time scaling depends on a monitor that can compare whole builds without the benchmark's rubric. AREX-2 and Mid-Harness use verifiers tied to the task's own success signal. When no cheap external verifier exists, how much of round-level scaling survives with a proxy monitor, and how should the proxy be audited (RSIGame uses a 20-task free-play study) before its best-checkpoint decisions are trusted?
 * At matched tokens, does editing the harness for a task (Harness²) beat sampling more trajectories under the original harness with the same selector? The paper specifies a Best-of-k baseline but reports no number for it in the text or tables.
 * If RL-trained policies need more turns to show their advantage, does action verification (Mid-Harness) or best-of-T selection recover that advantage at tight budgets, or does it only help policies trained under tight budgets, as BudgetMix does?
+* Omni-Agent compares re-measuring with voting on one small model, with different tools, judge, and token budget. At equal tokens and with the same judge, how much does a new measurement add over a vote?

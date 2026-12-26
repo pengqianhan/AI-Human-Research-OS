@@ -7,7 +7,7 @@ tags:
 - mcp
 - tool-use
 - agent-infrastructure
-timestamp: 2026-12-25T00:00:00Z
+timestamp: 2026-12-26T00:00:00Z
 ---
 
 # Definition
@@ -39,6 +39,7 @@ The Model Context Protocol (MCP) standardizes how a language-model application d
 * [CAMEL Framework](../papers/2612.18082.md) - consumes MCP servers as native tools, searches MCP registries at runtime, and exports toolkits and whole agents as MCP servers.
 * [CertMem](../papers/2612.24625.md) - serves its single `memory_query` tool, and every baseline memory, to opencode as remote MCP servers.
 * [RSI-Galaxy](../papers/2612.41368.md) - builds more than 10,000 tasks from more than 1,000 open-source MCP services and keeps only tasks that cannot be solved without the target server.
+* [Omni-Agent](../papers/2612.35524.md) - offers its perception tools and complete runs as an MCP server for Claude Code, Codex, and Cursor; the paper does not evaluate this route.
 
 # Related
 

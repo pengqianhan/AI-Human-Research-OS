@@ -6,7 +6,7 @@ tags:
 - recursive-self-improvement
 - ai-safety
 - agent-self-evolution
-timestamp: 2026-12-25T00:00:00Z
+timestamp: 2026-12-26T00:00:00Z
 ---
 
 # Scope
@@ -36,6 +36,7 @@ This topic tracks papers that treat recursive self-improvement (RSI) — an AI s
 * [Recurva](../papers/2612.29132.md) - infrastructure rather than an algorithm: each layer is a full improvement loop, an outer layer scores a candidate improver by running the inner loop, and method-visible feedback is kept apart from sealed held-out evaluation; re-running Harness² lifts CyberGym from 28.47% to 42.87% but not Harvey LAB, and no experiment yet shows an improved improver.
 * [Robota-RSI](../papers/2612.13193.md) - execution-guided revision of a robot-use harness with fixed model weights across pre-training, consolidation, and post-training stages.
 * [Multivac-RSI](../papers/2612.39353.md) - a loop can be one step of another loop, so an upper layer rewrites the search algorithm below it while a gate controls budgets and test data; on Color Safety this lowered test error for one of three algorithms, raised it for one, and left one unchanged.
+* [RSIBench](../papers/2612.41450.md) - a fixed-weight model edits its own Pi harness for five rounds and uses each accepted version to write the next; held-out gains average +0.55 to +8.33 points across seven models, without a control that isolates recursion.
 
 # Synthesis
 
@@ -55,6 +56,8 @@ Two papers added on 2026-11-18 push on the two parts of the loop this topic keep
 
 [Multivac-RSI](../papers/2612.39353.md) and [Recurva](../papers/2612.29132.md) arrive at almost the same design: loops that contain loops, versioned candidates, and test data the improver cannot see. They differ in what they tried. Recurva mostly lets its outer layer collect lessons, while Multivac-RSI lets it rewrite the lower loop's schedule and code. The sealed test matters in both, because it shows inner gains that do not carry over: Recurva's gated lessons add nothing on held-out validation, and Multivac-RSI's rewritten GEPA gets worse on test cases. Neither measures whether a revised improver makes later gains larger, which is the comparison [RSI-Compass](../papers/2612.18769.md) defines (reader comparison).
 
+[RSIBench](../papers/2612.41450.md) runs the loop that [RSI-Compass](../papers/2612.18769.md) describes but had not yet tested: the revised harness writes the next revision. It does not include RSI-Compass's matched control, so its gains show that repeated revision can help and not that an improved agent improves faster. It also shows how much noise such a control must overcome. One model's unedited harness scored from 33.33 to 66.67 on the same 15 tasks, a wider range than any gain in the main table (reader comparison).
+
 # Open Questions
 
 * Is the Headroom-Closed Index stable under different choices of its entry-year-percentile anchor, or does it need cross-validation against an alternative progress metric before its cross-domain rankings (e.g., tool agents far behind mathematics) can be trusted quantitatively rather than only directionally?
@@ -72,3 +75,4 @@ Two papers added on 2026-11-18 push on the two parts of the loop this topic keep
 * When RSI-Compass's two-branch test is run, will any current method show a larger second-round gain than its matched control, and are the repeats enough to detect it when single-round transfer effects are already close to run-to-run noise?
 * ArtRL's task author (Claude Opus 5.5) is not the policy it trains. Does online task rewriting still help when the policy rewrites its own tasks, which is what would make it recursive?
 * Multivac-RSI's upper layer improved GEPA on development cases and made it worse on test cases. How much held-out evidence should an upper loop need before it may rewrite the loop below it, and does the need grow with each added layer?
+* RSIBench's two 30-round runs accept nothing after round 4, with a cached score as the bar. If the current harness were re-measured before each comparison, would improvement continue, or have the models run out of useful edits?

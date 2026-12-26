@@ -7,7 +7,7 @@ tags:
 - agent-harness-engineering
 - harness-evolution
 - recursive-self-improvement
-timestamp: 2026-12-17T00:00:00Z
+timestamp: 2026-12-26T00:00:00Z
 ---
 
 # Definition
@@ -20,6 +20,7 @@ Self-Harness (Zhang, Zhang, Li, Zhang, Chen, Zhang, Bai, and Hu, arXiv:2606.0949
 * [Self-evolving Agent Harness](../papers/2610.18813.md) - placed in the survey's taxonomy among methods that patch selected executable components, and in its evolutionary mapping under elitist (1+λ) search, recombination, and Pareto selection; named as reusing a held-out regression split during search, which its admission bounds treat as violating fresh-validation independence.
 * [The Last AI Built by Humans](../papers/2609.11873.md) - the example for its L2 level, improvement-strategy autonomy: the objective stays externally fixed while the system diagnoses its own weaknesses and decides how to improve.
 * [BOXBOX](../papers/2611.09218.md) - its restricted-editing ablation follows Self-Harness by limiting each review to one of four areas (task guidance, tools and observability, context and memory, runtime control): 1.349 Speedup@4h against 1.584 for whole-harness edits on 14 PerfRace tasks.
+* [RSIBench](../papers/2612.41450.md) - described as sharing the principle that an updated harness proposes the next edit; the difference named is that Self-Harness uses its held-out split to accept edits, while RSIBench keeps it for the final score.
 
 # Notes
 
